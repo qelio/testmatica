@@ -1123,3 +1123,122 @@ async def test_class_works_for_class_teachers(client, fakes):
     assert (await client.get(f"/assignments/{own['id']}", headers=bearer(petr))).status_code == 200
     fakes.groups[gid]["shares"][str(petr)] = []
     assert (await client.get(f"/assignments/{own['id']}", headers=bearer(petr))).status_code == 404
+
+
+async def test_assignment_task_statuses(client, fakes):
+    """Статусы заданий попытки (решение №88): для класса из нескольких учеников отдаются педагогу в разных состояниях,
+    а ученикам — не отдаются."""
+    maria = uuid4()
+    olya, dima, katya, ivan = uuid4(), uuid4(), uuid4(), uuid4()
+    gid = await group_of(fakes, maria, olya, dima, katya, ivan)
+    tasks = await make_tasks(client, maria)
+    # 4 задания: выбор, короткий ответ, код, развёрнутый ответ.
+    choice_opt_ok = next(o["id"] for o in tasks[0]["options"] if o["is_correct"])
+    choice_opt_bad = next(o["id"] for o in tasks[0]["options"] if not o["is_correct"])
+    test = await make_test(client, maria, tasks)
+    a = await assign(client, maria, test, target_type="group", target_id=gid)
+
+    # 1) Оля: решает сейчас — ответила на 2 задания из 4.
+    att_olya = (await client.post(f"/assignments/{a['id']}/start", json={}, headers=student(olya))).json()
+    await client.put(
+        f"/attempts/{att_olya['id']}/answers/{tasks[0]['id']}",
+        json={"answer": {"option_ids": [choice_opt_ok]}},
+        headers=student(olya),
+    )
+    await client.put(
+        f"/attempts/{att_olya['id']}/answers/{tasks[1]['id']}",
+        json={"answer": {"text": "3.5"}},
+        headers=student(olya),
+    )
+
+    # 2) Дима: сдал — 1-е неверно, 2-е верно, 3-е пусто, 4-е (развёрнутый) ждёт проверки.
+    att_dima = (await client.post(f"/assignments/{a['id']}/start", json={}, headers=student(dima))).json()
+    await client.put(
+        f"/attempts/{att_dima['id']}/answers/{tasks[0]['id']}",
+        json={"answer": {"option_ids": [choice_opt_bad]}},
+        headers=student(dima),
+    )
+    await client.put(
+        f"/attempts/{att_dima['id']}/answers/{tasks[1]['id']}",
+        json={"answer": {"text": "3.5"}},
+        headers=student(dima),
+    )
+    await client.put(
+        f"/attempts/{att_dima['id']}/answers/{tasks[3]['id']}",
+        json={"answer": {"text": "Подробное решение"}},
+        headers=student(dima),
+    )
+    await client.post(f"/attempts/{att_dima['id']}/submit", headers=student(dima))
+
+    # 3) Катя: сдала, развёрнутый ответ оценён частично (0.5).
+    att_katya = (await client.post(f"/assignments/{a['id']}/start", json={}, headers=student(katya))).json()
+    await client.put(
+        f"/attempts/{att_katya['id']}/answers/{tasks[0]['id']}",
+        json={"answer": {"option_ids": [choice_opt_ok]}},
+        headers=student(katya),
+    )
+    await client.put(
+        f"/attempts/{att_katya['id']}/answers/{tasks[3]['id']}",
+        json={"answer": {"text": "Частичное решение"}},
+        headers=student(katya),
+    )
+    await client.post(f"/attempts/{att_katya['id']}/submit", headers=student(katya))
+    katya_full = (await client.get(f"/attempts/{att_katya['id']}", headers=bearer(maria))).json()
+    long_sub_id = katya_full["tasks"][3]["result"]["id"]
+    await client.post(f"/submissions/{long_sub_id}/review", json={"score": 0.5, "comment": "Почти"}, headers=bearer(maria))
+
+    # 4) Иван: ещё не начинал.
+    teacher_view = (await client.get(f"/assignments/{a['id']}", headers=bearer(maria))).json()
+    by_id = {s["student_id"]: s for s in teacher_view["students"]}
+    assert by_id[str(olya)]["attempts"][0]["task_statuses"] == ["answered", "answered", "empty", "empty"]
+    assert by_id[str(dima)]["attempts"][0]["task_statuses"] == ["incorrect", "correct", "empty", "pending"]
+    assert by_id[str(katya)]["attempts"][0]["task_statuses"] == ["correct", "empty", "empty", "partial"]
+    assert by_id[str(ivan)]["attempts"] == []
+
+    # Ученику task_statuses не отдаётся.
+    student_view = (await client.get(f"/assignments/{a['id']}", headers=student(dima))).json()
+    assert student_view["students"][0]["attempts"][0]["task_statuses"] is None
+
+
+async def test_add_students_to_assignment(client, fakes):
+    """Добавление отдельных привязанных учеников в уже назначенный тест (решение №89)."""
+    maria = uuid4()
+    olya, dima, extra1, extra2, stranger = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    gid = await group_of(fakes, maria, olya, dima)
+    await link(maria, extra1)
+    await link(maria, extra2)
+    tasks = await make_tasks(client, maria)
+    t1 = await make_test(client, maria, tasks[:2])
+    t2 = await make_test(client, maria, tasks[2:])
+    a = await assign(client, maria, t1, target_type="group", target_id=gid, variant_test_ids=[t2["id"]])
+
+    # Непривязанного ученика добавить нельзя.
+    bad = await client.post(
+        f"/assignments/{a['id']}/add-students",
+        json={"student_ids": [str(stranger)]},
+        headers=bearer(maria),
+    )
+    assert bad.status_code == 404
+
+    # Добавляем двух привязанных учеников (одному задаём вариант вручную, второму — авто) и дублируем уже добавленную Олю.
+    resp = await client.post(
+        f"/assignments/{a['id']}/add-students",
+        json={"student_ids": [str(olya), str(extra1), str(extra2)], "variants": {str(extra1): 2}},
+        headers=bearer(maria),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    by_id = {s["student_id"]: s for s in body["students"]}
+    assert set(by_id) == {str(olya), str(dima), str(extra1), str(extra2)}
+    assert by_id[str(extra1)]["variant"] == 2
+    assert by_id[str(extra2)]["variant"] in (1, 2)
+
+    # Ушло событие только по новым ученикам (без Оли).
+    [added_evt] = await outbox("assessment.assignment.students_added")
+    assert set(added_evt["data"]["student_ids"]) == {str(extra1), str(extra2)}
+
+    # Добавленный ученик видит работу и может начать её проходить.
+    started = await client.post(f"/assignments/{a['id']}/start", json={}, headers=student(extra1))
+    assert started.status_code == 200
+
+

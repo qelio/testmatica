@@ -105,9 +105,9 @@ const REMARK = [remarkGfm, remarkMath, remarkDirective, remarkAlign, remarkBr];
 const REHYPE = [rehypeKatex];
 
 /** Текст материала: Markdown + таблицы + формулы ($…$ и $$…$$). Сырой HTML не выполняется. */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, compact = false }: { text: string; compact?: boolean }) {
   return (
-    <div className="prose-tm">
+    <div className={compact ? "prose-tm prose-tm-sm" : "prose-tm"}>
       <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={COMPONENTS}>
         {normalizeDisplayMath(text)}
       </ReactMarkdown>

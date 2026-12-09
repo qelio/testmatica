@@ -1259,6 +1259,8 @@ export type CourseTest = {
   review?: "new" | "changed" | null;
 };
 
+export type TaskDotStatus = "correct" | "incorrect" | "partial" | "pending" | "answered" | "empty";
+
 export type AttemptBrief = {
   id: string;
   number: number;
@@ -1281,6 +1283,8 @@ export type AttemptBrief = {
   percent: number | null;
   grade: number | null;
   checked: boolean;
+  /** Педагогу — статус каждого задания попытки для карточек контроля. */
+  task_statuses?: TaskDotStatus[] | null;
 };
 export type Assignment = {
   id: string;
@@ -1612,6 +1616,9 @@ export const assessment = {
   submitAttempt: (attemptId: string) => api<Attempt>(`${AS}/attempts/${attemptId}/submit`, { method: "POST" }),
   /** Удалить назначенный тест целиком (попытки и оценки в журнале — тоже). */
   deleteAssignment: (id: string) => api<void>(`${AS}/assignments/${id}`, { method: "DELETE" }),
+  /** Добавить отдельных привязанных учеников в уже назначенную работу (решение №89). */
+  addStudents: (id: string, body: { student_ids: string[]; variants?: Record<string, number> }) =>
+    api<Assignment>(`${AS}/assignments/${id}/add-students`, { method: "POST", body }),
   /** Убрать работу у учеников: перечисленных и/или у всех несдавших. */
   removeStudents: (id: string, body: { student_ids?: string[]; not_submitted?: boolean }) =>
     api<{ removed: number; deleted: boolean }>(`${AS}/assignments/${id}/remove-students`, { method: "POST", body }),

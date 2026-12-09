@@ -38,6 +38,7 @@ from ..models import (
     Test,
 )
 from ..schemas import (
+    AddStudentsIn,
     AssignIn,
     AssignmentOut,
     AssignmentPart,
@@ -107,10 +108,10 @@ def copy_of(test: Test, theme: str) -> dict:
     }
 
 
-def distribute(student_ids: list[UUID], count: int, manual: dict[UUID, int]) -> dict[UUID, int]:
+def distribute(student_ids: list[UUID], count: int, manual: dict[UUID, int], initial: list[int] | None = None) -> dict[UUID, int]:
     """Варианты ученикам (решение №48): заданные вручную — как есть, остальным — поровну и вперемешку."""
     out = {s: manual[s] for s in student_ids if s in manual}
-    used = [0] * count
+    used = list(initial) if initial is not None else [0] * count
     for v in out.values():
         used[v - 1] += 1
     rnd = random.SystemRandom()
@@ -213,7 +214,88 @@ async def _correct(session: AsyncSession, attempt_ids: list[UUID]) -> dict[UUID,
     return dict(rows.all())
 
 
-def _brief(t: Attempt, answered: int, correct: dict[UUID, int] | None = None, a: Assignment | None = None) -> AttemptBrief:
+async def _task_statuses(session: AsyncSession, rows: list[Attempt]) -> dict[UUID, list[str]]:
+    """Статус каждого задания попытки по порядку task_order — для карточек контроля педагога."""
+    if not rows:
+        return {}
+    in_prog_ids = [t.id for t in rows if t.status == IN_PROGRESS]
+    sub_ids = [t.id for t in rows if t.status == SUBMITTED]
+
+    drafts: dict[tuple[UUID, UUID], tuple[dict, list]] = {}
+    checks: dict[tuple[UUID, UUID], list[str]] = {}
+    if in_prog_ids:
+        for aid, tid, ans, files in (
+            await session.execute(
+                select(AttemptAnswer.attempt_id, AttemptAnswer.task_id, AttemptAnswer.answer, AttemptAnswer.files)
+                .where(AttemptAnswer.attempt_id.in_(in_prog_ids))
+            )
+        ).all():
+            drafts[(aid, tid)] = (ans or {}, files or [])
+        for aid, tid, status in (
+            await session.execute(
+                select(Submission.context_id, Submission.task_id, Submission.status)
+                .where(Submission.context_type == "check", Submission.context_id.in_(in_prog_ids))
+                .order_by(Submission.created_at)
+            )
+        ).all():
+            checks.setdefault((aid, tid), []).append(status)
+
+    subs: dict[tuple[UUID, UUID], tuple[str, float | None]] = {}
+    if sub_ids:
+        for aid, tid, status, score in (
+            await session.execute(
+                select(Submission.context_id, Submission.task_id, Submission.status, Submission.score)
+                .where(Submission.context_type == "assignment", Submission.context_id.in_(sub_ids))
+                .order_by(Submission.created_at)
+            )
+        ).all():
+            subs[(aid, tid)] = (status, score)
+
+    out: dict[UUID, list[str]] = {}
+    for t in rows:
+        statuses: list[str] = []
+        for raw_tid in t.task_order:
+            tid = UUID(raw_tid)
+            if t.status == IN_PROGRESS:
+                chk = checks.get((t.id, tid))
+                if chk:
+                    if any(s == CORRECT for s in chk):
+                        statuses.append("correct")
+                    elif chk[-1] == CHECKING:
+                        statuses.append("pending")
+                    else:
+                        statuses.append("incorrect")
+                else:
+                    ans, files = drafts.get((t.id, tid), ({}, []))
+                    has_ans = bool(files) or any(
+                        bool(v.strip()) if isinstance(v, str) else bool(v) for v in ans.values()
+                    )
+                    statuses.append("answered" if has_ans else "empty")
+            else:
+                sub = subs.get((t.id, tid))
+                if sub is None:
+                    statuses.append("empty")
+                else:
+                    st, sc = sub
+                    if st == CORRECT:
+                        statuses.append("correct")
+                    elif st == REVIEWED:
+                        statuses.append("correct" if (sc or 0) >= 1 else "partial" if (sc or 0) > 0 else "incorrect")
+                    elif st in (INCORRECT, ERROR):
+                        statuses.append("incorrect")
+                    else:
+                        statuses.append("pending")
+        out[t.id] = statuses
+    return out
+
+
+def _brief(
+    t: Attempt,
+    answered: int,
+    correct: dict[UUID, int] | None = None,
+    a: Assignment | None = None,
+    task_statuses: dict[UUID, list[str]] | None = None,
+) -> AttemptBrief:
     return AttemptBrief(
         id=t.id, number=t.number, status=t.status, started_at=t.started_at, submitted_at=t.submitted_at,
         auto_submitted=t.auto_submitted, finished_by_teacher=t.finished_by_teacher, screen_sharing=t.screen_sharing,
@@ -222,6 +304,7 @@ def _brief(t: Attempt, answered: int, correct: dict[UUID, int] | None = None, a:
         ends_at=t.ends_at if t.status == IN_PROGRESS else None,
         current_ends_at=attempts.current_ends_at(t, a) if a is not None and t.status == IN_PROGRESS else None, score=t.score, max_score=t.max_score,
         percent=t.percent, grade=t.grade, checked=t.checked,
+        task_statuses=task_statuses.get(t.id) if task_statuses is not None else None,
     )
 
 
@@ -243,8 +326,9 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
     all_attempts = (await session.execute(query)).scalars().all()
     await _sync_open(session, a, list(all_attempts))
     answered = await _answered(session, [t.id for t in all_attempts])
-    # Педагогу — сколько верно у каждой сданной попытки; ученику — только когда работа проверена.
+    # Педагогу — сколько верно у каждой сданной попытки и статусы заданий; ученику — только когда работа проверена.
     correct = await _correct(session, [t.id for t in all_attempts if t.status == SUBMITTED and (teacher_view or t.checked)])
+    task_statuses = await _task_statuses(session, list(all_attempts)) if teacher_view else None
     alerts: dict[UUID, int] = {}
     if a.proctoring and teacher_view:
         alerts = dict((await session.execute(
@@ -257,7 +341,7 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
             AssignmentStudentOut(
                 student_id=r.student_id, full_name=names.get(r.student_id, "Ученик"), allowed_attempts=r.allowed_attempts,
                 variant=attempts.variant_of(a, r.student_id),
-                attempts=[_brief(t, answered.get(t.id, 0), correct if teacher_view or t.checked else None, a)
+                attempts=[_brief(t, answered.get(t.id, 0), correct if teacher_view or t.checked else None, a, task_statuses)
                           for t in all_attempts if t.student_id == r.student_id],
                 proctor_alerts=alerts.get(r.student_id, 0),
             )
@@ -585,6 +669,52 @@ async def _delete(session: AsyncSession, a: Assignment, principal: Principal) ->
         {"assignment_id": str(a.id), "title": a.title, "teacher_id": str(a.teacher_id), "student_ids": student_ids},
         actor_id=principal.user_id,
     )
+
+
+@router.post("/assignments/{assignment_id}/add-students", response_model=AssignmentOut)
+async def add_students(
+    assignment_id: UUID, body: AddStudentsIn, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)
+) -> AssignmentOut:
+    """Добавить отдельных привязанных учеников в уже назначенную работу (решение №89)."""
+    a, is_teacher = await _assignment(session, assignment_id, principal, write=True)
+    if not is_teacher or a.kind == SELF:
+        raise ApiError(404, "assignment_not_found", "Задание не найдено")
+    existing = {r.student_id for r in a.students}
+    to_add: list[UUID] = []
+    for sid in body.student_ids:
+        if sid in existing or sid in to_add:
+            continue
+        if not await access.linked(session, principal.user_id, sid):
+            raise ApiError(404, "student_not_found", "Ученик не привязан к вам")
+        to_add.append(sid)
+    if not to_add:
+        return await assignment_out(session, a, principal, teacher_view=True)
+
+    numbers: dict[UUID, int] = {}
+    if a.variants:
+        count = len(a.variants)
+        if any(not 1 <= v <= count for v in body.variants.values()):
+            raise ApiError(422, "variant_invalid", "Такого варианта в работе нет")
+        initial = [0] * count
+        for r in a.students:
+            v = r.variant or 1
+            if 1 <= v <= count:
+                initial[v - 1] += 1
+        numbers = distribute(to_add, count, body.variants, initial=initial)
+
+    for sid in to_add:
+        a.students.append(AssignmentStudent(student_id=sid, allowed_attempts=a.max_attempts or 1, variant=numbers.get(sid)))
+    await session.flush()
+    await outbox.event(
+        session, "assessment.assignment.students_added",
+        {"assignment_id": str(a.id), "title": a.title, "kind": a.kind, "teacher_id": str(a.teacher_id),
+         "student_ids": [str(s) for s in to_add], "deadline": a.deadline.isoformat() if a.deadline else None,
+         "opens_at": a.opens_at.isoformat() if a.opens_at else None,
+         "lesson_id": str(a.lesson_id) if a.lesson_id else None},
+        actor_id=principal.user_id,
+    )
+    await session.commit()
+    return await assignment_out(session, a, principal, teacher_view=True)
 
 
 @router.post("/assignments/{assignment_id}/remove-students", response_model=RemovedOut)

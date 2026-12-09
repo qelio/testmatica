@@ -133,6 +133,10 @@ body {
   line-height: 1.65;
   font-size: 16px;
 }
+.prose-tm.prose-tm-sm {
+  line-height: 1.45;
+  font-size: 12.5px;
+}
 .prose-tm > * + * {
   margin-top: 0.8em;
 }

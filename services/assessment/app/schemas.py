@@ -605,6 +605,10 @@ class AttemptBrief(BaseModel):
     percent: float | None
     grade: int | None
     checked: bool
+    task_statuses: list[str] | None = Field(
+        None,
+        description="Педагогу — статус каждого задания попытки (correct / incorrect / partial / pending / answered / empty)",
+    )
 
 
 class VariantOut(BaseModel):
@@ -723,6 +727,10 @@ class AttemptOut(BaseModel):
     percent: float | None
     grade: int | None
     checked: bool
+    task_statuses: list[str] | None = Field(
+        None,
+        description="Педагогу — статус каждого задания попытки (correct / incorrect / partial / pending / answered / empty)",
+    )
     needs_review: bool = Field(False, description="Работу проверяет педагог (файлы с решением)")
     results_hidden: bool = Field(False, description="Ученику: «верно/неверно» и разбор — после проверки педагогом (решение №49)")
     reviewed_at: datetime | None = None
@@ -741,6 +749,16 @@ class AttemptStatusOut(BaseModel):
     status: str
     screen_ok: bool
     finished_by_teacher: bool
+
+
+class AddStudentsIn(BaseModel):
+    """Добавить отдельных привязанных учеников в уже назначенную работу."""
+
+    student_ids: list[UUID] = Field(min_length=1, max_length=100)
+    variants: dict[UUID, int] = Field(
+        default_factory=dict,
+        description="Номер варианта (с 1) для конкретных учеников; остальным — поровну",
+    )
 
 
 class RemoveStudentsIn(BaseModel):

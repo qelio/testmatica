@@ -1,20 +1,45 @@
 "use client";
 
+import { Info, LayoutGrid, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AssignmentEdit } from "@/components/assignment-edit";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
+import { ProctorAlertsIcon, ProctorProvider, ProctorScreenSlot } from "@/components/proctor-inline";
+import { StudentAttemptModal } from "@/components/student-attempt-modal";
 import { ThemeScope } from "@/components/theme-scope";
 import { Alert, Badge, Button, Field, Modal, Spinner } from "@/components/ui";
-import { type Assignment, assessment } from "@/lib/api";
+import { type Assignment, assessment, classroom, type TaskDotStatus } from "@/lib/api";
 import { attemptsText, bestAttempt, fmtLimit, KIND_LABELS, lastAttempt, studentStatus, summary } from "@/lib/assignments";
 import { useAuth } from "@/lib/auth";
 import { fmtDateTime, fromInputs } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
+
+type StudentRowData = Assignment["students"][number];
+type ViewMode = "cards" | "table";
+type SortMode = "status" | "alpha" | "score";
+
+const DOT_STYLES: Record<TaskDotStatus, string> = {
+  correct: "bg-ok border-ok/60",
+  incorrect: "bg-danger border-danger/60",
+  partial: "bg-sun border-sun/70",
+  pending: "bg-sun/75 border-sun",
+  answered: "bg-brand border-brand/70",
+  empty: "bg-muted border-line",
+};
+
+const DOT_LABELS: Record<TaskDotStatus, string> = {
+  correct: "верно",
+  incorrect: "ошибка",
+  partial: "частично",
+  pending: "на проверке",
+  answered: "есть ответ",
+  empty: "нет ответа",
+};
 
 export default function AssignmentPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,89 +62,162 @@ export default function AssignmentPage() {
 
   if (a.error) return <Alert>{a.error}</Alert>;
   if (!a.data) return <Spinner />;
-  // Ученик видит работу в оформлении теста (решение №42); таблица результатов педагога — в обычном.
+  // Ученик видит работу в оформлении теста (решение №42); контроль педагога — в обычном.
   return (
-    <ThemeScope page theme={isTeacher ? null : a.data.settings.theme} className={`mx-auto ${isTeacher ? "max-w-5xl" : "max-w-3xl"}`}>
-    <div className="space-y-5">
-      <Link href="/dashboard/assignments" className="text-sm text-fg-soft hover:text-fg">
-        ← {isTeacher ? "Назначение тестов" : "Назначенные тесты"}
-      </Link>
-      <Header a={a.data} isTeacher={isTeacher} />
-      {isTeacher ? <TeacherPanel a={a.data} reload={a.reload} /> : <StudentPanel a={a.data} />}
-    </div>
+    <ThemeScope page theme={isTeacher ? null : a.data.settings.theme} className={`mx-auto ${isTeacher ? "max-w-6xl" : "max-w-3xl"}`}>
+      <div className="space-y-5">
+        <Link href="/dashboard/assignments" className="text-sm text-fg-soft hover:text-fg">
+          ← {isTeacher ? "Назначение тестов" : "Назначенные тесты"}
+        </Link>
+        <Header a={a.data} isTeacher={isTeacher} />
+        {isTeacher ? <TeacherPanel a={a.data} reload={a.reload} /> : <StudentPanel a={a.data} />}
+      </div>
     </ThemeScope>
   );
 }
 
 function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
+  const [infoOpen, setInfoOpen] = useState(false);
+
+  const briefMeta = [
+    a.target_title,
+    a.deadline ? `до ${fmtDateTime(a.deadline)}` : null,
+    isTeacher && a.variants ? `вариантов: ${a.variants.length}` : `заданий: ${a.tasks_count}`,
+    !a.variants ? fmtLimit(a.settings) : fmtLimit(a.variants[0].settings),
+    a.proctoring ? "с прокторингом" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div>
+    <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-semibold tracking-tight">{a.title}</h1>
         <Badge tone={a.kind === "live" ? "brand" : "neutral"}>{KIND_LABELS[a.kind]}</Badge>
         {a.not_open_yet && a.opens_at && <Badge>откроется {fmtDateTime(a.opens_at)}</Badge>}
         {a.kind === "live" && !a.closed && !a.not_open_yet && <Badge tone="brand">идёт сейчас</Badge>}
         {a.closed && <Badge>завершён</Badge>}
         {a.overdue && !a.closed && <Badge tone="warn">срок прошёл</Badge>}
+
+        {/* Подробности работы (педагог, ссылки на тесты/варианты, параметры) — в поповере по наведению */}
+        <div
+          className="relative"
+          onMouseEnter={() => setInfoOpen(true)}
+          onMouseLeave={() => setInfoOpen(false)}
+        >
+          <button
+            type="button"
+            onFocus={() => setInfoOpen(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) setInfoOpen(false);
+            }}
+            onClick={() => setInfoOpen((v) => !v)}
+            aria-label="Подробности работы"
+            className="grid h-6 w-6 place-items-center rounded-lg text-fg-soft hover:bg-muted hover:text-fg"
+          >
+            <Info size={15} />
+          </button>
+
+          {infoOpen && (
+            <div className="absolute top-full left-0 z-30 w-80 pt-1.5 sm:w-96">
+              <div className="space-y-2 rounded-xl border border-line bg-surface p-3.5 text-xs shadow-lg">
+                <div className="space-y-1 text-fg-soft">
+                  <div>
+                    <span className="text-fg font-medium">Кому:</span> {a.target_title}
+                  </div>
+                  <div>
+                    <span className="text-fg font-medium">Педагог:</span> {a.teacher_name}
+                  </div>
+                  {a.module && (
+                    <div>
+                      <span className="text-fg font-medium">Тема:</span>{" "}
+                      <Link href={`/dashboard/library/module/${a.module.id}`} className="text-brand-text hover:underline">
+                        {a.module.title}
+                      </Link>
+                    </div>
+                  )}
+                  {isTeacher && !a.variants && (
+                    <div>
+                      <span className="text-fg font-medium">Тест:</span>{" "}
+                      <Link href={`/dashboard/tests/${a.test_id}`} className="text-brand-text hover:underline">
+                        {a.test_title}
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                {isTeacher && a.variants && (
+                  <div className="space-y-1 border-t border-line pt-2">
+                    <div className="font-medium text-fg">Варианты</div>
+                    <ul className="space-y-1">
+                      {a.variants.map((v) => (
+                        <li key={v.number} className="leading-snug">
+                          <span className="font-medium text-fg">В{v.number}:</span>{" "}
+                          <Link href={`/dashboard/tests/${v.test_id}`} className="text-brand-text hover:underline">
+                            {v.test_title}
+                          </Link>
+                          <span className="block text-[11px] text-fg-soft">
+                            {[
+                              `заданий: ${v.tasks_count}`,
+                              `баллов: ${v.max_score}`,
+                              fmtLimit(v.settings),
+                              `учеников: ${a.students.filter((s) => s.variant === v.number).length}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="border-t border-line pt-2 text-[11px] text-fg-soft">
+                  {[
+                    a.opens_at ? `открыт с ${fmtDateTime(a.opens_at)}` : null,
+                    a.deadline ? `сдать до ${fmtDateTime(a.deadline)}` : null,
+                    attemptsText(a),
+                    !a.variants ? `баллов: ${a.max_score}` : null,
+                    a.grade_to_journal ? "оценка в журнал" : null,
+                    a.result_after_review ? (isTeacher ? "оценка — после вашей проверки" : "оценка — после проверки педагогом") : null,
+                    a.proctoring ? "с прокторингом" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight">{a.title}</h1>
-      {a.module && (
-        <p className="mt-1 text-sm">
-          Тема:{" "}
-          <Link href={`/dashboard/library/module/${a.module.id}`} className="text-brand-text hover:underline">
-            {a.module.title}
-          </Link>
-        </p>
-      )}
-      {isTeacher && !a.variants && (
-        <p className="mt-1 text-sm">
-          Тест:{" "}
-          <Link href={`/dashboard/tests/${a.test_id}`} className="text-brand-text hover:underline">
-            {a.test_title}
-          </Link>
-        </p>
-      )}
-      {isTeacher && a.variants && (
-        <ul className="mt-1 space-y-0.5 text-sm">
-          {a.variants.map((v) => (
-            <li key={v.number}>
-              Вариант {v.number}:{" "}
-              <Link href={`/dashboard/tests/${v.test_id}`} className="text-brand-text hover:underline">
-                {v.test_title}
-              </Link>
-              <span className="text-fg-soft">
-                {" "}
-                {[
-                  "",
-                  `заданий: ${v.tasks_count}`,
-                  `баллов: ${v.max_score}`,
-                  fmtLimit(v.settings),
-                  `учеников: ${a.students.filter((s) => s.variant === v.number).length}`,
-                ]
-                  .filter((x) => x !== null)
-                  .join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-1 text-sm text-fg-soft">
-        {[
-          a.target_title,
-          a.teacher_name,
-          a.opens_at && !a.not_open_yet ? `открыт с ${fmtDateTime(a.opens_at)}` : null,
-          a.deadline ? `сдать до ${fmtDateTime(a.deadline)}` : null,
-          attemptsText(a),
-          isTeacher && a.variants ? `вариантов: ${a.variants.length}` : `заданий: ${a.tasks_count}`,
-          isTeacher && a.variants ? null : `баллов: ${a.max_score}`,
-          isTeacher && a.variants ? null : fmtLimit(a.settings),
-          a.grade_to_journal ? "оценка в журнал" : null,
-          a.result_after_review ? (isTeacher ? "оценка — после вашей проверки" : "оценка — после проверки педагогом") : null,
-          a.proctoring ? "с прокторингом" : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+
+      <p className="text-xs text-fg-soft">{briefMeta}</p>
     </div>
+  );
+}
+
+function statusRank(row: StudentRowData): number {
+  const last = lastAttempt(row);
+  if (last?.status === "in_progress") return 0;
+  if (row.attempts.some((t) => t.status === "submitted" && !t.checked)) return 1;
+  if (bestAttempt(row)) return 2;
+  return 3;
+}
+
+function tasksCountFor(a: Assignment, row: StudentRowData): number {
+  if (a.variants && row.variant) {
+    const v = a.variants.find((x) => x.number === row.variant);
+    if (v) return v.tasks_count;
+  }
+  return a.tasks_count;
+}
+
+function canReassignRow(a: Assignment, row: StudentRowData): boolean {
+  const last = lastAttempt(row);
+  return (
+    last?.status !== "in_progress" &&
+    (!!last || a.overdue || a.closed) &&
+    (a.max_attempts === null ? a.overdue || a.closed : row.attempts.length >= row.allowed_attempts)
   );
 }
 
@@ -127,8 +225,45 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
   const [error, setError] = useState<string>();
   const [closing, setClosing] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [addingStudents, setAddingStudents] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("cards");
+  const [sortMode, setSortMode] = useState<SortMode>("alpha");
+  const [variantFilter, setVariantFilter] = useState<number | null>(null);
+  const [showScreens, setShowScreens] = useState(false);
+  const [opened, setOpened] = useState<{ studentId: string; taskIndex: number } | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<StudentRowData | null>(null);
   const router = useRouter();
+
   const s = summary(a);
+  const notStarted = a.students.filter((r) => r.attempts.length === 0).length;
+
+  const visibleStudents = useMemo(() => {
+    const list = variantFilter ? a.students.filter((r) => r.variant === variantFilter) : [...a.students];
+    if (sortMode === "status") {
+      list.sort((x, y) => statusRank(x) - statusRank(y) || x.full_name.localeCompare(y.full_name, "ru"));
+    } else if (sortMode === "score") {
+      const scoreOf = (r: StudentRowData) => bestAttempt(r)?.percent ?? -1;
+      list.sort((x, y) => scoreOf(y) - scoreOf(x) || x.full_name.localeCompare(y.full_name, "ru"));
+    } else {
+      list.sort((x, y) => x.full_name.localeCompare(y.full_name, "ru"));
+    }
+    return list;
+  }, [a.students, sortMode, variantFilter]);
+
+  const openedRow = opened ? a.students.find((r) => r.student_id === opened.studentId) ?? null : null;
+
+  async function removeOne(row: StudentRowData) {
+    const warn = row.attempts.length ? " Его попытки и оценка за этот тест будут удалены." : "";
+    if (!window.confirm(`Убрать тест у ученика ${row.full_name}?${warn}`)) return;
+    try {
+      const res = await assessment.removeStudents(a.id, { student_ids: [row.student_id] });
+      if (res.deleted) router.replace("/dashboard/assignments");
+      else reload();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   return (
     <div className="space-y-4">
       {error && <Alert>{error}</Alert>}
@@ -142,64 +277,85 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           }}
         />
       )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-surface px-5 py-3 text-sm">
-        <span>
-          Сдали: <b>{s.submitted}</b> из {s.total}
-        </span>
-        {s.inProgress > 0 && <span className="text-brand-text">решают сейчас: {s.inProgress}</span>}
-        {s.toReview > 0 && <span className="text-tutor">ждут вашей проверки: {s.toReview}</span>}
-        {s.avg !== null && <span>средний результат: {s.avg}%</span>}
-        {a.proctoring && (
-          <Link
-            href={`/dashboard/assignments/${a.id}/proctoring`}
-            className="rounded-xl bg-brand px-3 py-1.5 font-medium text-on-brand hover:bg-brand-strong"
-          >
-            Наблюдение{s.inProgress ? ` · решают ${s.inProgress}` : ""}
-          </Link>
-        )}
-        <span className="ml-auto flex flex-wrap gap-2">
-          <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
-            Изменить параметры
-          </Button>
-          {s.total - s.submitted > 0 && (
-            <Button
-              variant="ghost"
-              className="h-9"
-              onClick={async () => {
-                const n = s.total - s.submitted;
-                if (!window.confirm(`Убрать тест у всех, кто его не сдал (${n})? Начатые ими попытки будут удалены.`)) return;
-                try {
-                  const res = await assessment.removeStudents(a.id, { not_submitted: true });
-                  if (res.deleted) router.replace("/dashboard/assignments");
-                  else reload();
-                } catch (e) {
-                  setError(errorText(e));
-                }
-              }}
-            >
-              Убрать у не сдавших
-            </Button>
-          )}
+      {addingStudents && (
+        <AddStudentsModal
+          a={a}
+          onClose={() => setAddingStudents(false)}
+          onAdded={() => {
+            setAddingStudents(false);
+            reload();
+          }}
+        />
+      )}
+      {openedRow && (
+        <StudentAttemptModal
+          assignment={a}
+          row={openedRow}
+          initialTaskIndex={opened?.taskIndex ?? 0}
+          onClose={() => setOpened(null)}
+          onChanged={reload}
+        />
+      )}
+      {reassignTarget && (
+        <ReassignModal
+          a={a}
+          row={reassignTarget}
+          onClose={() => setReassignTarget(null)}
+          onDone={() => {
+            setReassignTarget(null);
+            reload();
+          }}
+          onError={setError}
+        />
+      )}
+
+      {/* Верхняя панель действий */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" className="h-9" onClick={() => setAddingStudents(true)}>
+          <UserPlus size={15} />
+          Добавить учеников
+        </Button>
+        <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
+          Изменить параметры
+        </Button>
+        {s.total - s.submitted > 0 && (
           <Button
             variant="ghost"
-            className="h-9 text-danger"
+            className="h-9"
             onClick={async () => {
-              if (!window.confirm(`Удалить тест «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
+              const n = s.total - s.submitted;
+              if (!window.confirm(`Убрать тест у всех, кто его не сдал (${n})? Начатые ими попытки будут удалены.`)) return;
               try {
-                await assessment.deleteAssignment(a.id);
-                router.replace("/dashboard/assignments");
+                const res = await assessment.removeStudents(a.id, { not_submitted: true });
+                if (res.deleted) router.replace("/dashboard/assignments");
+                else reload();
               } catch (e) {
                 setError(errorText(e));
               }
             }}
           >
-            Удалить тест
+            Убрать у не сдавших
           </Button>
-        </span>
+        )}
+        <Button
+          variant="ghost"
+          className="h-9 text-danger"
+          onClick={async () => {
+            if (!window.confirm(`Удалить тест «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
+            try {
+              await assessment.deleteAssignment(a.id);
+              router.replace("/dashboard/assignments");
+            } catch (e) {
+              setError(errorText(e));
+            }
+          }}
+        >
+          Удалить тест
+        </Button>
         {a.kind === "live" && !a.closed && (
           <Button
-            variant="secondary"
-            className="h-9"
+            variant="primary"
+            className="ml-auto h-9"
             loading={closing}
             onClick={async () => {
               if (!window.confirm("Завершить тест? Незавершённые работы сдадутся с тем, что ученики успели ответить.")) return;
@@ -218,33 +374,590 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-line text-left text-xs text-fg-soft">
-              <th className="px-4 py-2.5 font-medium">Ученик</th>
-              {a.variants && <th className="px-3 py-2.5 text-center font-medium">Вариант</th>}
-              <th className="px-3 py-2.5 font-medium">Статус</th>
-              <th className="px-3 py-2.5 text-center font-medium">Баллы</th>
-              <th className="px-3 py-2.5 text-center font-medium">Оценка</th>
-              <th className="px-3 py-2.5 font-medium">Сдано</th>
-              <th className="px-3 py-2.5 font-medium">Попытки</th>
-              <th className="px-3 py-2.5" aria-label="Действия" />
-            </tr>
-          </thead>
-          <tbody>
-            {a.students.map((row) => (
-              <StudentRow key={row.student_id} a={a} row={row} onChanged={reload} onError={setError} />
+
+      {/* Сводные карточки-метрики */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <MetricCard
+          value={`${s.inProgress} / ${s.total}`}
+          label="решают сейчас"
+          accent={s.inProgress > 0 ? "text-brand-text" : undefined}
+        />
+        <MetricCard
+          value={`${s.submitted} / ${s.total}`}
+          label="сдали работу"
+          accent={s.submitted > 0 ? "text-ok" : undefined}
+        />
+        <MetricCard
+          value={String(s.toReview)}
+          label="ждут проверки"
+          accent={s.toReview > 0 ? "text-tutor" : undefined}
+        />
+        <MetricCard value={String(notStarted)} label="ещё не начинали" />
+        <MetricCard value={s.avg !== null ? `${s.avg}%` : "—"} label="средний результат" />
+      </div>
+
+      {/* Переключатели вида, сортировки, вариантов и легенда */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs">
+        <div className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+          <button
+            type="button"
+            onClick={() => setViewMode("cards")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+              viewMode === "cards" ? "bg-brand text-on-brand" : "text-fg-soft hover:text-fg"
+            }`}
+          >
+            <LayoutGrid size={14} />
+            Карточки
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+              viewMode === "table" ? "bg-brand text-on-brand" : "text-fg-soft hover:text-fg"
+            }`}
+          >
+            <Table2 size={14} />
+            Таблица
+          </button>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+          {(
+            [
+              ["alpha", "По алфавиту"],
+              ["status", "По статусу"],
+              ["score", "По баллам"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSortMode(key)}
+              className={`rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                sortMode === key ? "bg-muted text-fg" : "text-fg-soft hover:text-fg"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {a.variants && (
+          <div className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+            <button
+              type="button"
+              onClick={() => setVariantFilter(null)}
+              className={`rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                variantFilter === null ? "bg-muted text-fg" : "text-fg-soft hover:text-fg"
+              }`}
+            >
+              Все
+            </button>
+            {a.variants.map((v) => (
+              <button
+                key={v.number}
+                type="button"
+                onClick={() => setVariantFilter(v.number)}
+                className={`rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                  variantFilter === v.number ? "bg-muted text-fg" : "text-fg-soft hover:text-fg"
+                }`}
+              >
+                В{v.number}
+              </button>
             ))}
-          </tbody>
-        </table>
+          </div>
+        )}
+
+        {a.proctoring && viewMode === "cards" && (
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5 font-medium text-fg hover:bg-muted/60">
+            <input
+              type="checkbox"
+              checked={showScreens}
+              onChange={(e) => setShowScreens(e.target.checked)}
+              className="h-3.5 w-3.5 accent-brand"
+            />
+            Показывать экраны
+          </label>
+        )}
+
+        {viewMode === "cards" && (
+          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-soft">
+            <LegendDot status="correct" label="верно" />
+            <LegendDot status="incorrect" label="ошибка" />
+            <LegendDot status="partial" label="частично / проверка" />
+            <LegendDot status="answered" label="есть ответ" />
+            <LegendDot status="empty" label="нет ответа" />
+          </div>
+        )}
+      </div>
+
+      {/* Сетка карточек учеников или классическая таблица */}
+      <ProctorProvider assignmentId={a.id} enabled={a.proctoring && showScreens && viewMode === "cards"} onError={setError}>
+        {viewMode === "cards" ? (
+          <div className={`grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 ${showScreens ? "lg:grid-cols-3 xl:grid-cols-4" : "lg:grid-cols-4 xl:grid-cols-5"}`}>
+            {visibleStudents.map((row) => (
+              <StudentCard
+                key={row.student_id}
+                a={a}
+                row={row}
+                onOpen={(taskIndex = 0) => setOpened({ studentId: row.student_id, taskIndex })}
+                onReassign={() => setReassignTarget(row)}
+                onRemove={() => void removeOne(row)}
+                onChanged={reload}
+                onError={setError}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-line text-left text-xs text-fg-soft">
+                  <th className="px-4 py-2.5 font-medium">Ученик</th>
+                  {a.variants && <th className="px-3 py-2.5 text-center font-medium">Вариант</th>}
+                  <th className="px-3 py-2.5 font-medium">Статус</th>
+                  <th className="px-3 py-2.5 text-center font-medium">Баллы</th>
+                  <th className="px-3 py-2.5 text-center font-medium">Оценка</th>
+                  <th className="px-3 py-2.5 font-medium">Сдано</th>
+                  <th className="px-3 py-2.5" aria-label="Действия" />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleStudents.map((row) => (
+                  <StudentTableRow
+                    key={row.student_id}
+                    a={a}
+                    row={row}
+                    onOpen={() => setOpened({ studentId: row.student_id, taskIndex: 0 })}
+                    onReassign={() => setReassignTarget(row)}
+                    onRemove={() => void removeOne(row)}
+                    onChanged={reload}
+                    onError={setError}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </ProctorProvider>
+    </div>
+  );
+}
+
+function MetricCard({ value, label, accent }: { value: string; label: string; accent?: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
+      <div className={`text-lg font-semibold leading-tight tracking-tight tabular-nums ${accent ?? "text-fg"}`}>{value}</div>
+      <div className="mt-0.5 text-[11px] text-fg-soft">{label}</div>
+    </div>
+  );
+}
+
+function LegendDot({ status, label }: { status: TaskDotStatus; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`inline-block h-2.5 w-2.5 rounded-[3px] border ${DOT_STYLES[status]}`} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+/** Карточка ученика в сетке контроля: прогресс по заданиям, статус, иконки действий, клик — окно решений. */
+function StudentCard({
+  a,
+  row,
+  onOpen,
+  onReassign,
+  onRemove,
+  onChanged,
+  onError,
+}: {
+  a: Assignment;
+  row: StudentRowData;
+  onOpen: (taskIndex?: number) => void;
+  onReassign: () => void;
+  onRemove: () => void;
+  onChanged: () => void;
+  onError: (e: string) => void;
+}) {
+  const [offset] = useState(() => (a.server_time ? new Date(a.server_time).getTime() - Date.now() : 0));
+  const [finishing, setFinishing] = useState(false);
+  const st = rowStatus(a, row);
+  const last = lastAttempt(row);
+  const shown = last?.status === "in_progress" ? last : (bestAttempt(row) ?? last);
+  const canReassign = canReassignRow(a, row);
+
+  // Статусы заданий: из показанной попытки или пустые ячейки по числу заданий варианта.
+  const totalTasks = shown?.total ?? tasksCountFor(a, row);
+  const statuses: TaskDotStatus[] =
+    shown?.task_statuses && shown.task_statuses.length > 0
+      ? shown.task_statuses
+      : Array.from({ length: totalTasks }, () => "empty");
+
+  const cardTone =
+    last?.status === "in_progress"
+      ? "border-brand/45 bg-surface hover:border-brand"
+      : row.attempts.some((t) => t.status === "submitted" && !t.checked)
+        ? "border-sun/60 bg-sun/5 hover:border-sun"
+        : bestAttempt(row) && (bestAttempt(row)?.grade ?? 0) >= 4
+          ? "border-ok/30 bg-ok/5 hover:border-ok/60"
+          : "border-line bg-surface hover:border-fg-soft/40";
+
+  async function finishAttempt() {
+    if (!last || last.status !== "in_progress") return;
+    if (!window.confirm(`Завершить работу ученика ${row.full_name}? Сохранённые ответы уйдут на проверку, продолжить он не сможет.`)) return;
+    setFinishing(true);
+    try {
+      await assessment.finishAttempt(last.id);
+      onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setFinishing(false);
+    }
+  }
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(0)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(0);
+        }
+      }}
+      className={`group flex cursor-pointer flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${cardTone}`}
+    >
+      {/* Верхняя строка: имя, вариант и маленькие иконки действий без текста */}
+      <div className="flex items-start gap-1.5">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-semibold leading-snug text-fg group-hover:text-brand-text" title={row.full_name}>
+            {row.full_name}
+          </div>
+          {a.variants && (
+            <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+              {row.attempts.length ? (
+                <span className="inline-block rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-soft tabular-nums">
+                  Вариант {row.variant}
+                </span>
+              ) : (
+                <select
+                  value={row.variant ?? 1}
+                  onChange={async (e) => {
+                    try {
+                      await assessment.setVariant(a.id, row.student_id, Number(e.target.value));
+                      onChanged();
+                    } catch (err) {
+                      onError(errorText(err));
+                    }
+                  }}
+                  className="h-5 rounded-md border border-line bg-surface px-1 text-[10px] font-medium text-fg-soft"
+                  aria-label={`Вариант ученика ${row.full_name}`}
+                >
+                  {a.variants.map((v) => (
+                    <option key={v.number} value={v.number}>
+                      Вариант {v.number}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Маленькие кнопки-иконки без текста */}
+        <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          {a.proctoring && (
+            <ProctorAlertsIcon attemptId={shown?.id} studentId={row.student_id} count={row.proctor_alerts} />
+          )}
+          {last?.status === "in_progress" && (
+            <button
+              type="button"
+              disabled={finishing}
+              onClick={() => void finishAttempt()}
+              title="Завершить работу ученика"
+              aria-label={`Завершить работу ученика ${row.full_name}`}
+              className="grid h-6 w-6 place-items-center rounded-md text-danger hover:bg-danger/10 disabled:opacity-50"
+            >
+              <Square size={12} />
+            </button>
+          )}
+          {canReassign && (
+            <button
+              type="button"
+              onClick={onReassign}
+              title="Переназначить"
+              aria-label={`Переназначить тест ученику ${row.full_name}`}
+              className="grid h-6 w-6 place-items-center rounded-md text-fg-soft hover:bg-muted hover:text-fg"
+            >
+              <RotateCcw size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRemove}
+            title="Убрать тест у ученика"
+            aria-label={`Убрать тест у ученика ${row.full_name}`}
+            className="grid h-6 w-6 place-items-center rounded-md text-fg-soft hover:bg-danger/10 hover:text-danger"
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Экран прокторинга прямо в карточке (если включён чекбокс «Показывать экраны») */}
+      {a.proctoring && <ProctorScreenSlot studentId={row.student_id} name={row.full_name} status={last?.status} />}
+
+      {/* Индикаторы заданий */}
+      <div className="flex flex-wrap gap-1">
+        {statuses.map((dot, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen(idx);
+            }}
+            title={`№${idx + 1} — ${DOT_LABELS[dot]}`}
+            aria-label={`Задание ${idx + 1}: ${DOT_LABELS[dot]}`}
+            className={`h-3 w-3 rounded-[3px] border transition-transform hover:scale-115 ${DOT_STYLES[dot]}`}
+          />
+        ))}
+      </div>
+
+      {/* Нижняя строка: статус, баллы/оценка или таймер */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={st.tone}>{st.text}</Badge>
+          {last?.status === "in_progress" && (
+            <span className="text-fg-soft tabular-nums">
+              {last.answered}/{last.total}
+            </span>
+          )}
+          {shown?.status === "submitted" && shown.score != null && (
+            <span className="text-fg-soft tabular-nums">
+              {shown.score}/{shown.max_score} б.
+            </span>
+          )}
+          {row.attempts.length > 1 && (
+            <span className="text-fg-soft">· ×{row.attempts.length}</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
+            <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} inline />
+          )}
+          {shown?.checked && shown.grade && (
+            <span
+              className={`text-sm font-bold tabular-nums ${
+                (shown.grade ?? 0) >= 4 ? "text-ok" : (shown.grade ?? 0) === 3 ? "text-fg" : "text-danger"
+              }`}
+              title="Оценка"
+            >
+              {shown.grade}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/** Обратный отсчёт в строке ученика: сколько осталось на тест (или на текущее задание). */
-function RowTimer({ until, offset, perTask }: { until: string; offset: number; perTask: boolean }) {
+/** Модальное окно добавления отдельных привязанных учеников в уже назначенную работу (решение №89). */
+function AddStudentsModal({
+  a,
+  onClose,
+  onAdded,
+}: {
+  a: Assignment;
+  onClose: () => void;
+  onAdded: () => void;
+}) {
+  const list = useLoad(() => classroom.students(), []);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Record<string, number | null>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const existing = useMemo(() => new Set(a.students.map((s) => s.student_id)), [a.students]);
+  const available = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (list.data ?? [])
+      .filter((s) => s.status === "active" && !existing.has(s.student_id))
+      .filter((s) => !q || s.full_name.toLowerCase().includes(q) || (s.login?.toLowerCase().includes(q) ?? false))
+      .sort((x, y) => x.full_name.localeCompare(y.full_name, "ru"));
+  }, [list.data, existing, query]);
+
+  const pickedIds = Object.keys(selected);
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = { ...prev };
+      if (id in next) delete next[id];
+      else next[id] = null;
+      return next;
+    });
+  }
+
+  async function submit() {
+    if (!pickedIds.length) return;
+    setBusy(true);
+    setError(undefined);
+    const variants: Record<string, number> = {};
+    for (const [sid, v] of Object.entries(selected)) {
+      if (v) variants[sid] = v;
+    }
+    try {
+      await assessment.addStudents(a.id, {
+        student_ids: pickedIds,
+        ...(Object.keys(variants).length ? { variants } : {}),
+      });
+      onAdded();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Добавить учеников в тест">
+      <div className="space-y-3">
+        {error && <Alert>{error}</Alert>}
+        {list.error && <Alert>{list.error}</Alert>}
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Поиск по фамилии, имени или логину…"
+          aria-label="Поиск учеников"
+          className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+        />
+        {!list.data ? (
+          <div className="grid place-items-center py-6">
+            <Spinner />
+          </div>
+        ) : available.length === 0 ? (
+          <p className="py-6 text-center text-sm text-fg-soft">
+            {query.trim() ? "Никого не найдено." : "Все ваши ученики уже добавлены в этот тест."}
+          </p>
+        ) : (
+          <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+            {available.map((s) => {
+              const checked = s.student_id in selected;
+              return (
+                <li key={s.student_id} className="flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted/50">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(s.student_id)}
+                      className="h-4 w-4 accent-brand"
+                    />
+                    <span className="truncate">{s.full_name}</span>
+                  </label>
+                  {a.variants && checked && (
+                    <select
+                      value={selected[s.student_id] ?? ""}
+                      onChange={(e) =>
+                        setSelected((prev) => ({
+                          ...prev,
+                          [s.student_id]: e.target.value ? Number(e.target.value) : null,
+                        }))
+                      }
+                      aria-label={`Вариант для ${s.full_name}`}
+                      className="h-7 rounded-lg border border-line bg-surface px-2 text-xs"
+                    >
+                      <option value="">Вариант: авто</option>
+                      {a.variants.map((v) => (
+                        <option key={v.number} value={v.number}>
+                          Вариант {v.number}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <span className="text-xs text-fg-soft">
+            {pickedIds.length > 0 ? `Выбрано: ${pickedIds.length}` : "Выберите одного или нескольких учеников"}
+          </span>
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" className="h-9" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button type="button" className="h-9" loading={busy} disabled={!pickedIds.length} onClick={() => void submit()}>
+              Добавить
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Модальное окно переназначения теста ученику. */
+function ReassignModal({
+  a,
+  row,
+  onClose,
+  onDone,
+  onError,
+}: {
+  a: Assignment;
+  row: StudentRowData;
+  onClose: () => void;
+  onDone: () => void;
+  onError: (e: string) => void;
+}) {
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("20:00");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <Modal open onClose={onClose} title="Переназначить тест">
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await assessment.reassign(a.id, row.student_id, date ? fromInputs(date, time).toISOString() : null);
+            onDone();
+          } catch (err) {
+            onError(errorText(err));
+            setBusy(false);
+          }
+        }}
+      >
+        <p className="text-sm text-fg-soft">
+          <b className="text-fg">{row.full_name}</b>:{" "}
+          {a.max_attempts === null ? "снова сможет проходить тест;" : "получит ещё одну попытку;"} прошлые попытки сохранятся.
+          {a.deadline && " Если общий срок прошёл — задайте новый."}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Новый срок" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Field label="Время" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Отмена
+          </Button>
+          <Button type="submit" loading={busy}>
+            Переназначить
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Обратный отсчёт в строке/карточке ученика: сколько осталось на тест (или на текущее задание). */
+function RowTimer({ until, offset, perTask, inline = false }: { until: string; offset: number; perTask: boolean; inline?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -253,15 +966,18 @@ function RowTimer({ until, offset, perTask }: { until: string; offset: number; p
   const left = Math.max(0, Math.ceil((new Date(until).getTime() - (now + offset)) / 1000));
   const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   return (
-    <span className={`mt-1 block font-mono text-xs tabular-nums ${left < 60 ? "text-danger" : "text-fg-soft"}`} title={perTask ? "Осталось на задание" : "Осталось времени"}>
+    <span
+      className={`${inline ? "" : "mt-1 block"} font-mono text-xs tabular-nums ${left < 60 ? "text-danger" : "text-fg-soft"}`}
+      title={perTask ? "Осталось на задание" : "Осталось времени"}
+    >
       ⏱ {text}
-      {perTask && " на задание"}
+      {perTask && !inline && " на задание"}
     </span>
   );
 }
 
-/** Короткий статус для таблицы: оценка и баллы — в своих колонках. */
-function rowStatus(a: Assignment, row: Assignment["students"][number]): { text: string; tone: "ok" | "warn" | "neutral" | "brand" } {
+/** Короткий статус для карточки/таблицы: оценка и баллы — отдельно. */
+function rowStatus(a: Assignment, row: StudentRowData): { text: string; tone: "ok" | "warn" | "neutral" | "brand" } {
   const last = lastAttempt(row);
   if (last?.status === "in_progress") return { text: "Решает", tone: "brand" };
   if (row.attempts.some((t) => t.status === "submitted" && !t.checked)) return { text: "Ждёт проверки", tone: "warn" };
@@ -271,172 +987,134 @@ function rowStatus(a: Assignment, row: Assignment["students"][number]): { text: 
   return { text: "Не начал", tone: "neutral" };
 }
 
-function StudentRow({
+function StudentTableRow({
   a,
   row,
+  onOpen,
+  onReassign,
+  onRemove,
   onChanged,
   onError,
 }: {
   a: Assignment;
-  row: Assignment["students"][number];
+  row: StudentRowData;
+  onOpen: () => void;
+  onReassign: () => void;
+  onRemove: () => void;
   onChanged: () => void;
   onError: (e: string) => void;
 }) {
   const st = rowStatus(a, row);
-  const router = useRouter();
-  // Поправка на расхождение часов педагога и сервера — для таймера.
   const [offset] = useState(() => (a.server_time ? new Date(a.server_time).getTime() - Date.now() : 0));
   const last = lastAttempt(row);
-  // В колонках — засчитанная (лучшая проверенная) попытка, а пока её нет — последняя.
   const shown = bestAttempt(row) ?? last;
-  const [reassigning, setReassigning] = useState(false);
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("20:00");
-  // Без лимита попыток переназначать нечего — разве что продлить срок.
-  const canReassign =
-    last?.status !== "in_progress" && (!!last || a.overdue || a.closed) && (a.max_attempts === null ? a.overdue || a.closed : row.attempts.length >= row.allowed_attempts);
+  const canReassign = canReassignRow(a, row);
   const cell = "px-3 py-2.5 align-middle";
 
   return (
-    <>
-      <tr className="border-b border-line/70 last:border-0 hover:bg-muted/40">
-        <td className="px-4 py-2.5 align-middle">
-          <Link href={`/dashboard/students/${row.student_id}`} className="font-medium whitespace-nowrap hover:underline">
-            {row.full_name}
-          </Link>
-          {a.proctoring && row.proctor_alerts > 0 && (
-            <span className="mt-0.5 block">
-              <Badge tone="warn">нарушений: {row.proctor_alerts}</Badge>
-            </span>
-          )}
-        </td>
-        {a.variants && (
-          <td className={`${cell} text-center`}>
-            {row.attempts.length ? (
-              <span className="font-medium tabular-nums" title="Ученик уже начал — вариант не поменять">
-                {row.variant}
-              </span>
-            ) : (
-              <select
-                value={row.variant ?? 1}
-                onChange={async (e) => {
-                  try {
-                    await assessment.setVariant(a.id, row.student_id, Number(e.target.value));
-                    onChanged();
-                  } catch (err) {
-                    onError(errorText(err));
-                  }
-                }}
-                className="h-8 rounded-lg border border-line bg-surface px-1.5 text-sm"
-                aria-label={`Вариант ученика ${row.full_name}`}
-              >
-                {a.variants.map((v) => (
-                  <option key={v.number} value={v.number}>
-                    {v.number}
-                  </option>
-                ))}
-              </select>
-            )}
-          </td>
-        )}
-        <td className={cell}>
-          <Badge tone={st.tone}>{st.text}</Badge>
-          {last?.status === "in_progress" && (
-            <span className="mt-1 flex items-center gap-2 text-xs whitespace-nowrap text-fg-soft">
-              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
-                <span className="block h-full bg-brand" style={{ width: `${(last.answered / Math.max(1, last.total)) * 100}%` }} />
-              </span>
-              {last.answered} из {last.total}
-            </span>
-          )}
-          {last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
-            <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} />
-          )}
-        </td>
-        <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>
-          {shown?.status === "submitted" && shown.score != null ? `${shown.score} из ${shown.max_score}` : "—"}
-        </td>
-        <td className={`${cell} text-center`}>
-          {shown?.checked && shown.grade ? (
-            <span className={`text-base font-semibold ${(shown.grade ?? 0) >= 4 ? "text-ok" : (shown.grade ?? 0) === 3 ? "" : "text-danger"}`}>{shown.grade}</span>
-          ) : (
-            "—"
-          )}
-        </td>
-        <td className={`${cell} whitespace-nowrap text-fg-soft`}>
-          {shown?.submitted_at ? fmtDateTime(shown.submitted_at) : "—"}
-          {shown?.auto_submitted && <span className="block text-xs">время вышло</span>}
-          {shown?.finished_by_teacher && <span className="block text-xs">завершили вы</span>}
-        </td>
-        <td className={cell}>
-          <span className="flex gap-x-2 whitespace-nowrap">
-            {row.attempts.map((t) => (
-              <Link key={t.id} href={`/dashboard/attempts/${t.id}`} className="text-brand-text hover:underline">
-                {row.attempts.length > 1 ? `№${t.number}` : "открыть"}
-              </Link>
-            ))}
-            {!row.attempts.length && <span className="text-fg-soft">—</span>}
+    <tr onClick={onOpen} className="cursor-pointer border-b border-line/70 last:border-0 hover:bg-muted/40">
+      <td className="px-4 py-2.5 align-middle">
+        <span className="font-medium whitespace-nowrap text-fg hover:text-brand-text">{row.full_name}</span>
+        {a.proctoring && row.proctor_alerts > 0 && (
+          <span className="mt-0.5 block">
+            <Badge tone="warn">нарушений: {row.proctor_alerts}</Badge>
           </span>
-        </td>
-        <td className={`${cell} text-right whitespace-nowrap`}>
-          {last?.status === "in_progress" && <FinishButton attemptId={last.id} name={row.full_name} onDone={onChanged} onError={onError} />}
-          {canReassign && !reassigning && (
-            <button className="text-sm text-fg-soft hover:text-fg" onClick={() => setReassigning(true)}>
-              Переназначить
-            </button>
-          )}
-          <button
-            className="ml-3 text-sm text-fg-soft hover:text-danger"
-            title="Убрать тест у этого ученика"
-            onClick={async () => {
-              const warn = row.attempts.length ? " Его попытки и оценка за этот тест будут удалены." : "";
-              if (!window.confirm(`Убрать тест у ученика ${row.full_name}?${warn}`)) return;
-              try {
-                const res = await assessment.removeStudents(a.id, { student_ids: [row.student_id] });
-                if (res.deleted) router.replace("/dashboard/assignments");
-                else onChanged();
-              } catch (e) {
-                onError(errorText(e));
-              }
-            }}
-          >
-            Убрать
-          </button>
-        </td>
-      </tr>
-      {reassigning && (
-        <tr className="border-b border-line/70">
-          <td colSpan={a.variants ? 8 : 7} className="px-4 py-3">
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
+        )}
+      </td>
+      {a.variants && (
+        <td className={`${cell} text-center`} onClick={(e) => e.stopPropagation()}>
+          {row.attempts.length ? (
+            <span className="font-medium tabular-nums" title="Ученик уже начал — вариант не поменять">
+              {row.variant}
+            </span>
+          ) : (
+            <select
+              value={row.variant ?? 1}
+              onChange={async (e) => {
                 try {
-                  await assessment.reassign(a.id, row.student_id, date ? fromInputs(date, time).toISOString() : null);
-                  setReassigning(false);
+                  await assessment.setVariant(a.id, row.student_id, Number(e.target.value));
                   onChanged();
                 } catch (err) {
                   onError(errorText(err));
                 }
               }}
+              className="h-8 rounded-lg border border-line bg-surface px-1.5 text-sm"
+              aria-label={`Вариант ученика ${row.full_name}`}
             >
-              <p className="w-full text-sm text-fg-soft">
-                {row.full_name}: {a.max_attempts === null ? "снова сможет проходить тест;" : "сможет пройти ещё раз;"} прошлые попытки сохранятся.
-                {a.deadline && " Если общий срок прошёл — задайте новый."}
-              </p>
-              <Field label="Новый срок" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              <Field label="Время" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
-              <Button type="submit" className="h-11">
-                Переназначить
-              </Button>
-              <Button type="button" variant="ghost" className="h-11" onClick={() => setReassigning(false)}>
-                Отмена
-              </Button>
-            </form>
-          </td>
-        </tr>
+              {a.variants.map((v) => (
+                <option key={v.number} value={v.number}>
+                  {v.number}
+                </option>
+              ))}
+            </select>
+          )}
+        </td>
       )}
-    </>
+      <td className={cell}>
+        <Badge tone={st.tone}>{st.text}</Badge>
+        {last?.status === "in_progress" && (
+          <span className="mt-1 flex items-center gap-2 text-xs whitespace-nowrap text-fg-soft">
+            <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span className="block h-full bg-brand" style={{ width: `${(last.answered / Math.max(1, last.total)) * 100}%` }} />
+            </span>
+            {last.answered} из {last.total}
+          </span>
+        )}
+        {last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
+          <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} />
+        )}
+      </td>
+      <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>
+        {shown?.status === "submitted" && shown.score != null ? `${shown.score} из ${shown.max_score}` : "—"}
+      </td>
+      <td className={`${cell} text-center`}>
+        {shown?.checked && shown.grade ? (
+          <span className={`text-base font-semibold ${(shown.grade ?? 0) >= 4 ? "text-ok" : (shown.grade ?? 0) === 3 ? "" : "text-danger"}`}>
+            {shown.grade}
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td className={`${cell} whitespace-nowrap text-fg-soft`}>
+        {shown?.submitted_at ? fmtDateTime(shown.submitted_at) : "—"}
+        {shown?.auto_submitted && <span className="block text-xs">время вышло</span>}
+        {shown?.finished_by_teacher && <span className="block text-xs">завершили вы</span>}
+      </td>
+      <td className={`${cell} text-right whitespace-nowrap`} onClick={(e) => e.stopPropagation()}>
+        <div className="inline-flex items-center gap-1">
+          {last?.status === "in_progress" && (
+            <FinishButton
+              attemptId={last.id}
+              name={row.full_name}
+              onDone={onChanged}
+              onError={onError}
+              className="mr-1 text-xs text-danger hover:underline"
+            />
+          )}
+          {canReassign && (
+            <button
+              type="button"
+              onClick={onReassign}
+              title="Переназначить"
+              aria-label={`Переназначить тест ученику ${row.full_name}`}
+              className="grid h-7 w-7 place-items-center rounded-lg text-fg-soft hover:bg-muted hover:text-fg"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRemove}
+            title="Убрать тест у ученика"
+            aria-label={`Убрать тест у ученика ${row.full_name}`}
+            className="grid h-7 w-7 place-items-center rounded-lg text-fg-soft hover:bg-danger/10 hover:text-danger"
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </td>
+    </tr>
   );
 }
 
