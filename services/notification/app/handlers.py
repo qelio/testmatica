@@ -311,7 +311,7 @@ async def on_assessment_event(envelope: Envelope, session: AsyncSession) -> None
         session.add(Notification(user_id=UUID(d["student_id"]), kind="submission_reviewed",
                                  title=f"Педагог проверил решение: «{d['task_title']}» — {percent}%", body=d.get("comment") or "",
                                  payload={"submission_id": d["submission_id"], "task_id": d["task_id"]}))
-    elif t == "assessment.assignment.created":
+    elif t in ("assessment.assignment.created", "assessment.assignment.students_added"):
         title = {"live": "Тест на уроке", "homework": "Новое ДЗ", "test": "Новый тест"}.get(d["kind"], "Новый тест")
         # Время открытия и дедлайн — в payload: интерфейс покажет их в часовом поясе ученика.
         for sid in d["student_ids"]:

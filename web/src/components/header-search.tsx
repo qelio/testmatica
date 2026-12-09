@@ -22,7 +22,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function HeaderSearch({ roles }: { roles: string[] }) {
+export function HeaderSearch({ roles, className = "" }: { roles: string[]; className?: string }) {
   const router = useRouter();
   const key = roles.join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- состав ролей задан строкой key
@@ -114,7 +114,7 @@ export function HeaderSearch({ roles }: { roles: string[] }) {
 
   return (
     // На телефоне поле раскрывается под шапкой во всю ширину, на широком экране стоит по центру.
-    <div ref={root} className="flex min-w-0 flex-1 justify-end md:justify-center">
+    <div ref={root} className={`flex min-w-0 flex-1 justify-end md:justify-center ${className}`}>
       <button
         type="button"
         className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-fg-soft hover:bg-muted hover:text-fg md:hidden"
