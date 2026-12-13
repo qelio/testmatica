@@ -1083,7 +1083,7 @@ function A4Canvas({
               } as React.CSSProperties
             }
           >
-            <LogoMark className="h-full w-auto" />
+            <LogoMark className="h-full w-auto" santa={false} />
           </span>
         </span>
       </div>

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { LegalBar } from "@/components/legal-bar";
+import { HeaderSnow } from "@/components/header-snow";
 import { Logo } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { ThemeToggle } from "@/lib/theme";
@@ -104,10 +105,12 @@ export function PublicShell({ children, wide = false, widerContent = false }: { 
   return (
     <div className={`flex flex-1 flex-col ${wide ? "relative" : ""}`}>
       {wide && <span aria-hidden className="tm-scroll-line fixed inset-x-0 top-0 z-50 h-[3px]" />}
-      <header className={wide ? "absolute inset-x-0 top-4 z-20 mx-auto max-w-[1446px] px-3 sm:px-6 lg:px-7" : "border-b border-line bg-surface"}>
+      <header className={wide ? "absolute inset-x-0 top-4 z-20 mx-auto max-w-[1446px] px-3 sm:px-6 lg:px-7" : "relative border-b border-line bg-surface"}>
+        {!wide && <HeaderSnow />}
         <div
-          className={`flex items-center ${wide ? "h-[68px] gap-1.5 rounded-full border border-line/70 bg-surface/70 px-4 shadow-lg shadow-brand/10 backdrop-blur-xl lg:gap-4 lg:px-6" : "mx-auto h-18 max-w-6xl gap-4 px-4 sm:px-6"}`}
+          className={`relative z-10 flex items-center ${wide ? "h-[68px] gap-1.5 rounded-full border border-line/70 bg-surface/70 px-4 shadow-lg shadow-brand/10 backdrop-blur-xl lg:gap-4 lg:px-6" : "mx-auto h-18 max-w-6xl gap-4 px-4 sm:px-6"}`}
         >
+          {wide && <HeaderSnow rounded />}
           <Logo compact live={wide} />
           {/* Разделы — по центру между логотипом и переключателем темы; на узком экране прокручиваются. */}
           {wide ? (

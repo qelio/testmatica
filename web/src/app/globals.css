@@ -626,3 +626,43 @@ main:has(.tm-code.tm-page) { background: #f4f7fb url("data:image/svg+xml,%3Csvg 
   font: 700 28px var(--font-jetbrains), ui-monospace, monospace;
   line-height: 1;
 }
+
+/* Зимние снежинки в шапке сайта. */
+.tm-snow-layer {
+  color: rgba(14, 165, 233, 0.55);
+}
+
+:root[data-theme="dark"] .tm-snow-layer {
+  color: rgba(186, 230, 253, 0.7);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tm-snow-layer {
+    color: rgba(186, 230, 253, 0.7);
+  }
+}
+
+@keyframes tm-snow-fall {
+  0% {
+    transform: translate3d(0, -18px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 36px, 0) rotate(140deg);
+  }
+  100% {
+    transform: translate3d(0, 88px, 0) rotate(280deg);
+  }
+}
+
+.tm-snowflake {
+  position: absolute;
+  top: 0;
+  will-change: transform;
+  animation: tm-snow-fall linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-snowflake {
+    display: none;
+  }
+}
