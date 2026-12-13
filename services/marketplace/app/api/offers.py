@@ -1,6 +1,7 @@
 """Наборы в группы (ТЗ, раздел 4): карточка группы, запись учеников, запуск при минимуме, недобор."""
 
 from datetime import UTC, date, datetime
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -341,6 +342,7 @@ class OfferPromoIn(BaseModel):
     enabled: bool = False
     text: str = Field("", max_length=220)
     button_text: str = Field("Записаться", max_length=40)
+    dismiss_mode: Literal["forever", "session"] = "forever"
     target_group_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
 
@@ -349,6 +351,7 @@ class OfferPromoOut(BaseModel):
     enabled: bool
     text: str
     button_text: str
+    dismiss_mode: Literal["forever", "session"] = "forever"
     target_group_ids: list[UUID]
     dismissed_count: int = 0
     updated_at: datetime | None = None
@@ -359,6 +362,7 @@ class ActivePromoOut(BaseModel):
     title: str
     text: str
     button_text: str
+    dismiss_mode: Literal["forever", "session"] = "forever"
     tutor_name: str
     seats_left: int
 
@@ -392,6 +396,7 @@ async def get_offer_promo(
         enabled=promo.enabled,
         text=promo.text,
         button_text=promo.button_text,
+        dismiss_mode="session" if promo.dismiss_mode == "session" else "forever",
         target_group_ids=list(promo.target_group_ids or []),
         dismissed_count=dismissed,
         updated_at=promo.updated_at,
@@ -435,6 +440,7 @@ async def save_offer_promo(
             enabled=body.enabled,
             text=text,
             button_text=btn,
+            dismiss_mode=body.dismiss_mode,
             target_group_ids=group_ids,
         )
         session.add(promo)
@@ -442,6 +448,7 @@ async def save_offer_promo(
         promo.enabled = body.enabled
         promo.text = text
         promo.button_text = btn
+        promo.dismiss_mode = body.dismiss_mode
         promo.target_group_ids = group_ids
         promo.updated_at = datetime.now(UTC)
 
@@ -457,6 +464,7 @@ async def save_offer_promo(
         enabled=promo.enabled,
         text=promo.text,
         button_text=promo.button_text,
+        dismiss_mode="session" if promo.dismiss_mode == "session" else "forever",
         target_group_ids=list(promo.target_group_ids or []),
         dismissed_count=dismissed,
         updated_at=promo.updated_at,
@@ -518,7 +526,8 @@ async def active_promos(
 
     out: list[ActivePromoOut] = []
     for promo, o in rows:
-        if o.id in enrolled or o.id in dismissed:
+        mode = "session" if promo.dismiss_mode == "session" else "forever"
+        if o.id in enrolled or (mode == "forever" and o.id in dismissed):
             continue
         cnt = counts.get(o.id, 0)
         if not joinable(o, cnt):
@@ -529,6 +538,7 @@ async def active_promos(
                 title=o.title,
                 text=promo.text,
                 button_text=promo.button_text or "Записаться",
+                dismiss_mode=mode,
                 tutor_name=names.get(o.tutor_id, "Преподаватель"),
                 seats_left=max(0, o.max_students - cnt),
             )

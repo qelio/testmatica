@@ -181,3 +181,13 @@ async def test_offer_promo_targeting_and_dismiss(client, fakes):
     assert (await client.get("/promos/active", headers=bearer(s_in, STUDENT))).json() == []
     promo_state = (await client.get(f"/offers/{o['id']}/promo", headers=bearer(maria))).json()
     assert promo_state["dismissed_count"] == 1
+
+    # При переключении на режим «При каждом входе» (session) плашка снова отдаётся ученику.
+    sess = await client.put(
+        f"/offers/{o['id']}/promo",
+        json={"enabled": True, "text": "Открыт набор в группу ОГЭ!", "button_text": "Записаться", "dismiss_mode": "session", "target_group_ids": [g1]},
+        headers=bearer(maria),
+    )
+    assert sess.status_code == 200 and sess.json()["dismiss_mode"] == "session"
+    again = (await client.get("/promos/active", headers=bearer(s_in, STUDENT))).json()
+    assert len(again) == 1 and again[0]["dismiss_mode"] == "session"
