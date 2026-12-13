@@ -139,3 +139,18 @@ async def group_limit(teacher_id: UUID = Query(), session: AsyncSession = Depend
             raise
         return GroupLimit(allowed=False, message=e.message)
     return GroupLimit(allowed=True)
+
+
+@router.get("/students/{student_id}/groups", response_model=list[UUID])
+async def student_groups(student_id: UUID, session: AsyncSession = Depends(db.session)) -> list[UUID]:
+    """Активные неархивные классы/группы ученика — для таргетированной рекламы наборов в marketplace (решение №92)."""
+    rows = await session.execute(
+        select(GroupMember.group_id)
+        .join(Group, Group.id == GroupMember.group_id)
+        .where(
+            GroupMember.student_id == student_id,
+            GroupMember.left_at.is_(None),
+            Group.archived_at.is_(None),
+        )
+    )
+    return list(rows.scalars().all())

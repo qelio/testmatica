@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { OfferPromoCard } from "@/components/offer-promo-card";
 import { OfferForm, seatsText } from "@/components/offers";
 import { Alert, Badge, Button, Field, Spinner } from "@/components/ui";
 import { classroom, type GroupOffer, marketplace } from "@/lib/api";
@@ -177,6 +178,7 @@ export default function ManageOfferPage() {
           <OfferForm offer={o} onSaved={() => { setEditing(false); offer.reload(); }} />
         </section>
       )}
+      {o.status !== "cancelled" && o.status !== "closed" && <OfferPromoCard offer={o} />}
     </div>
   );
 }

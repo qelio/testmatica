@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ConsentGate } from "@/components/consent-gate";
 import { HeaderRoleSwitch, MessagesButton, NotificationBell, UserMenu } from "@/components/header-menus";
 import { HeaderSearch } from "@/components/header-search";
+import { PromoBanner } from "@/components/promo-banner";
 import { Logo } from "@/components/ui";
 import { APP_VERSION } from "@/lib/version";
 import { chat, CHAT_READ, type Conversation, support } from "@/lib/api";
@@ -45,6 +46,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
 
   return (
     <div className="flex flex-1 flex-col">
+      <PromoBanner enabled={role === "student"} />
       <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
         <div className={`flex h-18 items-center gap-2 px-3 sm:gap-3 sm:px-6 ${hasRoleSwitch ? "max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-3" : ""}`}>
           <button
