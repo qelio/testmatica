@@ -68,12 +68,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAccessToken(null);
       setDisplayTimezone(null);
+      try {
+        window.sessionStorage.removeItem("tm:promo-dismissed");
+      } catch {
+        /* private mode */
+      }
       setState({ status: "anonymous", user: null });
     }
   }, []);
 
   useEffect(() => {
-    setSessionLostHandler(() => setState({ status: "anonymous", user: null }));
+    setSessionLostHandler(() => {
+      try {
+        window.sessionStorage.removeItem("tm:promo-dismissed");
+      } catch {
+        /* private mode */
+      }
+      setState({ status: "anonymous", user: null });
+    });
     // При загрузке страницы восстанавливаем сессию по refresh-cookie.
     refreshSession()
       .then((session) => (session ? signIn(session) : setState({ status: "anonymous", user: null })))
