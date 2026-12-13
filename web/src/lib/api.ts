@@ -1684,6 +1684,20 @@ export const assessment = {
   /** Добавить отдельных привязанных учеников в уже назначенную работу (решение №89). */
   addStudents: (id: string, body: { student_ids: string[]; variants?: Record<string, number> }) =>
     api<Assignment>(`${AS}/assignments/${id}/add-students`, { method: "POST", body }),
+  /** Экспорт заданий теста в PDF (для учеников или с ответами и разбором). */
+  exportTestPdf: (testId: string, withAnswers = false) =>
+    apiFile(`${AS}/tests/${testId}/export.pdf?with_answers=${withAnswers ? "true" : "false"}`, { method: "GET" }),
+  /** Экспорт заданий назначенной работы (или конкретного варианта) в PDF. */
+  exportAssignmentTasksPdf: (assignmentId: string, opts?: { withAnswers?: boolean; variant?: number }) => {
+    const qs = new URLSearchParams();
+    if (opts?.withAnswers) qs.set("with_answers", "true");
+    if (opts?.variant) qs.set("variant", String(opts.variant));
+    const q = qs.toString();
+    return apiFile(`${AS}/assignments/${assignmentId}/tasks.pdf${q ? `?${q}` : ""}`, { method: "GET" });
+  },
+  /** Экспорт ведомости результатов класса по назначенной работе в PDF. */
+  exportAssignmentResultsPdf: (assignmentId: string) =>
+    apiFile(`${AS}/assignments/${assignmentId}/results.pdf`, { method: "GET" }),
   /** Скачать черновики PDF (или ZIP с ведомостью / раздельными лицом и оборотом). */
   exportDrafts: (assignmentId: string, body: DraftExportRequest) =>
     apiFile(`${AS}/assignments/${assignmentId}/drafts/export`, { body }),
@@ -1691,7 +1705,7 @@ export const assessment = {
   draftBatches: (assignmentId: string) =>
     api<DraftBatch[]>(`${AS}/assignments/${assignmentId}/drafts/batches`),
   downloadDraftBatch: (assignmentId: string, batchId: string) =>
-    apiFile(`${AS}/assignments/${assignmentId}/drafts/batches/${batchId}/download`),
+    apiFile(`${AS}/assignments/${assignmentId}/drafts/batches/${batchId}/download`, { method: "GET" }),
   revokeDraftBatchPasswords: (assignmentId: string, batchId: string) =>
     api<{ revoked: number; batch: DraftBatch }>(
       `${AS}/assignments/${assignmentId}/drafts/batches/${batchId}/revoke-passwords`,

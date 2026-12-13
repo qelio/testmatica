@@ -87,3 +87,40 @@ async def test_export_drafts_pdf_and_zip(client, fakes):
     assert del_resp.status_code == 204
     after = (await client.get(f"/assignments/{a['id']}/drafts/batches", headers=bearer(maria))).json()
     assert len(after) == 1
+
+
+async def test_export_test_tasks_and_assignment_results_pdf(client, fakes):
+    """Экспорт заданий теста (для учеников и с ответами) и ведомости результатов класса в PDF."""
+    maria, petr, s1, s2 = uuid4(), uuid4(), uuid4(), uuid4()
+    gid = await group_of(fakes, maria, s1, s2)
+    tasks = await make_tasks(client, maria)
+    t1 = await make_test(client, maria, tasks[:2])
+    t2 = await make_test(client, maria, tasks[2:])
+    a = await assign(client, maria, t1, target_type="group", target_id=gid, variant_test_ids=[t2["id"]])
+
+    # 1) Экспорт заданий теста (ученикам и с ответами).
+    r_stud = await client.get(f"/tests/{t1['id']}/export.pdf", headers=bearer(maria))
+    assert r_stud.status_code == 200 and r_stud.headers["content-type"] == "application/pdf"
+    assert r_stud.content.startswith(b"%PDF")
+
+    r_ans = await client.get(f"/tests/{t1['id']}/export.pdf?with_answers=true", headers=bearer(maria))
+    assert r_ans.status_code == 200 and r_ans.content.startswith(b"%PDF")
+
+    # Чужой педагог не может экспортировать приватный тест.
+    assert (await client.get(f"/tests/{t1['id']}/export.pdf", headers=bearer(petr))).status_code == 404
+
+    # 2) Экспорт заданий назначенной работы по варианту.
+    r_var = await client.get(f"/assignments/{a['id']}/tasks.pdf?variant=2&with_answers=true", headers=bearer(maria))
+    assert r_var.status_code == 200 and r_var.content.startswith(b"%PDF")
+
+    # 3) Экспорт ведомости результатов класса (после сдачи хотя бы одним учеником).
+    att = await client.post(f"/assignments/{a['id']}/start", headers=bearer(s1, "student"))
+    assert att.status_code == 200
+    att_id = att.json()["id"]
+    sub = await client.post(f"/attempts/{att_id}/submit", headers=bearer(s1, "student"))
+    assert sub.status_code == 200
+
+    r_res = await client.get(f"/assignments/{a['id']}/results.pdf", headers=bearer(maria))
+    assert r_res.status_code == 200 and r_res.headers["content-type"] == "application/pdf"
+    assert r_res.content.startswith(b"%PDF")
+    assert (await client.get(f"/assignments/{a['id']}/results.pdf", headers=bearer(s1, "student"))).status_code == 403

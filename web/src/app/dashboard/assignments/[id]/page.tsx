@@ -1,19 +1,18 @@
 "use client";
 
-import { Info, KeyRound, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
+import { ChevronDown, FileDown, Info, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AssignmentEdit } from "@/components/assignment-edit";
-import { DraftBatchesModal } from "@/components/draft-batches-modal";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
 import { ProctorAlertsIcon, ProctorProvider, ProctorScreenSlot } from "@/components/proctor-inline";
 import { StudentAttemptModal } from "@/components/student-attempt-modal";
 import { ThemeScope } from "@/components/theme-scope";
 import { Alert, Badge, Button, Field, Modal, Spinner } from "@/components/ui";
-import { type Assignment, assessment, classroom, type TaskDotStatus } from "@/lib/api";
+import { type Assignment, assessment, classroom, saveFile, type TaskDotStatus } from "@/lib/api";
 import { attemptsText, bestAttempt, fmtLimit, KIND_LABELS, lastAttempt, studentStatus, summary } from "@/lib/assignments";
 import { useAuth } from "@/lib/auth";
 import { fmtDateTime, fromInputs } from "@/lib/dates";
@@ -222,13 +221,132 @@ function canReassignRow(a: Assignment, row: StudentRowData): boolean {
   );
 }
 
+/** Выпадающее меню экспорта в PDF: ведомость результатов класса и задания теста (по вариантам, с ответами или без). */
+function ExportPdfMenu({ a, onError }: { a: Assignment; onError: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
+  async function runExport(fn: () => Promise<Blob>, filename: string) {
+    setOpen(false);
+    setBusy(true);
+    try {
+      const blob = await fn();
+      saveFile(blob, filename);
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <Button variant="secondary" className="h-9" disabled={busy} onClick={() => setOpen((v) => !v)}>
+        <FileDown size={15} />
+        {busy ? "Формируем…" : "Экспорт PDF"}
+        <ChevronDown size={14} className="opacity-70" />
+      </Button>
+      {open && (
+        <div className="absolute left-0 z-30 mt-1.5 w-72 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+          <button
+            type="button"
+            onClick={() => void runExport(() => assessment.exportAssignmentResultsPdf(a.id), "rezultaty.pdf")}
+            className="flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+          >
+            <span className="font-medium text-fg">Результаты класса (PDF)</span>
+            <span className="text-xs text-fg-soft">Ведомость с оценками и матрицей заданий</span>
+          </button>
+
+          <div className="my-1 border-t border-line" />
+
+          {a.variants ? (
+            <div className="space-y-0.5">
+              <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-fg-soft">
+                Задания по вариантам
+              </div>
+              {a.variants.map((v) => (
+                <div key={v.number} className="flex items-center justify-between gap-1 rounded-lg px-3 py-1.5 text-xs hover:bg-muted/60">
+                  <span className="font-medium text-fg">Вариант {v.number}</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(
+                          () => assessment.exportAssignmentTasksPdf(a.id, { variant: v.number, withAnswers: false }),
+                          `zadaniya-var${v.number}.pdf`,
+                        )
+                      }
+                      className="rounded-md border border-line bg-surface px-2 py-1 font-medium text-fg hover:border-brand hover:text-brand-text"
+                    >
+                      Задания
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(
+                          () => assessment.exportAssignmentTasksPdf(a.id, { variant: v.number, withAnswers: true }),
+                          `zadaniya-var${v.number}-otvety.pdf`,
+                        )
+                      }
+                      className="rounded-md border border-line bg-surface px-2 py-1 font-medium text-fg hover:border-brand hover:text-brand-text"
+                    >
+                      С ответами
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  void runExport(
+                    () => assessment.exportAssignmentTasksPdf(a.id, { withAnswers: false }),
+                    "zadaniya.pdf",
+                  )
+                }
+                className="flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+              >
+                <span className="font-medium text-fg">Задания (для учеников)</span>
+                <span className="text-xs text-fg-soft">Условия и варианты без ответов</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runExport(
+                    () => assessment.exportAssignmentTasksPdf(a.id, { withAnswers: true }),
+                    "zadaniya-otvety.pdf",
+                  )
+                }
+                className="flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+              >
+                <span className="font-medium text-fg">Задания с ответами (для учителя)</span>
+                <span className="text-xs text-fg-soft">Условия, верные ответы и разбор</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
   const [error, setError] = useState<string>();
   const [closing, setClosing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [addingStudents, setAddingStudents] = useState(false);
-  const [batchesOpen, setBatchesOpen] = useState(false);
-  const draftBatches = useLoad(() => assessment.draftBatches(a.id), [a.id]);
   const [viewMode, setViewMode] = useState<ViewMode>("cards");
   const [sortMode, setSortMode] = useState<SortMode>("alpha");
   const [variantFilter, setVariantFilter] = useState<number | null>(null);
@@ -290,13 +408,6 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           }}
         />
       )}
-      {batchesOpen && (
-        <DraftBatchesModal
-          assignmentId={a.id}
-          onClose={() => setBatchesOpen(false)}
-          onChanged={draftBatches.reload}
-        />
-      )}
       {openedRow && (
         <StudentAttemptModal
           assignment={a}
@@ -332,12 +443,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           <Printer size={15} />
           Черновики PDF
         </Link>
-        {draftBatches.data && draftBatches.data.length > 0 && (
-          <Button variant="secondary" className="h-9" onClick={() => setBatchesOpen(true)}>
-            <KeyRound size={15} />
-            Пароли и черновики ({draftBatches.data.length})
-          </Button>
-        )}
+        <ExportPdfMenu a={a} onError={setError} />
         <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
           Изменить параметры
         </Button>

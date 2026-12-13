@@ -7,11 +7,11 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, selectinload
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
@@ -19,8 +19,17 @@ from .. import views
 from ..config import settings
 from ..deps import auth, db, identity
 from ..drafts_pdf import DraftBlockSpec, DraftSheetSpec, DraftStudent, build_drafts_pdf, build_roster_pdf
-from ..models import SELF, DraftBatch
-from .assignments import _assignment
+from ..export_pdf import (
+    ExportResultRow,
+    ExportResultsSpec,
+    ExportTask,
+    ExportTaskOption,
+    ExportTestSpec,
+    build_assignment_results_pdf,
+    build_test_tasks_pdf,
+)
+from ..models import SELF, DraftBatch, Task
+from .assignments import _assignment, assignment_out
 
 router = APIRouter(tags=["drafts"])
 teacher = auth.require(ROLE_TEACHER, ROLE_MODERATOR)
@@ -386,3 +395,171 @@ async def delete_draft_batch(
     await session.delete(b)
     await session.commit()
     return Response(status_code=204)
+
+
+@router.get("/assignments/{assignment_id}/tasks.pdf")
+async def export_assignment_tasks_pdf(
+    assignment_id: UUID,
+    with_answers: bool = Query(False, description="Включить ответы и разбор (для учителя)"),
+    variant: int | None = Query(None, ge=1, description="Номер варианта (если в работе несколько вариантов)"),
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> Response:
+    """Экспортировать задания назначенной работы (или конкретного варианта) в PDF."""
+    a, is_teacher = await _assignment(session, assignment_id, principal)
+    if not is_teacher or a.kind == SELF:
+        raise ApiError(404, "assignment_not_found", "Задание не найдено")
+
+    if a.variants:
+        v_idx = (variant or 1) - 1
+        if v_idx < 0 or v_idx >= len(a.variants):
+            raise ApiError(404, "variant_not_found", "Вариант не найден")
+        v = a.variants[v_idx]
+        items = v.get("items") or []
+        title = f"{a.title} — Вариант {v_idx + 1}"
+        v_settings = v.get("settings") or a.settings or {}
+    else:
+        items = a.items or []
+        title = a.title
+        v_settings = a.settings or {}
+
+    task_ids = [UUID(i["task_id"]) for i in items]
+    tasks_by_id = {
+        t.id: t
+        for t in (
+            await session.execute(
+                select(Task)
+                .options(selectinload(Task.options), selectinload(Task.tests))
+                .where(Task.id.in_(task_ids))
+            )
+        ).scalars()
+    }
+    export_tasks: list[ExportTask] = []
+    for idx, item in enumerate(items, start=1):
+        t = tasks_by_id.get(UUID(item["task_id"]))
+        if t is None:
+            continue
+        export_tasks.append(
+            ExportTask(
+                number=idx,
+                title=t.title,
+                task_type=t.type,
+                points=float(item.get("points", 1)),
+                statement=t.statement or "",
+                options=[ExportTaskOption(text=o.text, is_correct=o.is_correct) for o in t.options],
+                answers=list(t.answers or []),
+                explanation=t.explanation or "",
+                starter_code=t.starter_code or "",
+                language=t.language or "python",
+                tests=[(tc.input or "", tc.expected or "") for tc in t.tests],
+            )
+        )
+
+    time_mode = v_settings.get("time_mode", "none")
+    time_limit_s = v_settings.get("time_limit_s")
+    time_label = ""
+    if time_limit_s and time_mode != "none":
+        mins = max(1, round(int(time_limit_s) / 60))
+        time_label = f"{mins} мин на тест" if time_mode == "test" else f"{mins} мин на задание"
+
+    host = urlsplit(settings.web_base_url).netloc or "testmatica.ru"
+    subtitle = f"{a.subject_name} · {host}" if a.subject_name else host
+    pdf = build_test_tasks_pdf(
+        ExportTestSpec(
+            title=title,
+            subtitle=subtitle,
+            time_label=time_label,
+            max_score=sum(float(i.get("points", 1)) for i in items),
+            with_answers=with_answers,
+            tasks=export_tasks,
+        )
+    )
+    suffix = f"-var{variant}" if (a.variants and variant) else ""
+    fname = f"zadaniya{suffix}{'-otvety' if with_answers else ''}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.get("/assignments/{assignment_id}/results.pdf")
+async def export_assignment_results_pdf(
+    assignment_id: UUID,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> Response:
+    """Экспортировать ведомость результатов класса по назначенной работе в PDF."""
+    a, is_teacher = await _assignment(session, assignment_id, principal)
+    if not is_teacher or a.kind == SELF:
+        raise ApiError(404, "assignment_not_found", "Задание не найдено")
+
+    out = await assignment_out(session, a, principal, teacher_view=True)
+    await session.commit()
+
+    rows: list[ExportResultRow] = []
+    for st in sorted(out.students, key=lambda r: r.full_name):
+        submitted = [att for att in st.attempts if att.status == "submitted"]
+        in_prog = next((att for att in reversed(st.attempts) if att.status == "in_progress"), None)
+        if submitted:
+            # Лучшая завершённая попытка (как на экране результатов)
+            best = max(submitted, key=lambda x: (x.percent if x.percent is not None else -1.0, x.number))
+            status = "graded" if best.checked else "pending"
+            rows.append(
+                ExportResultRow(
+                    full_name=st.full_name,
+                    variant=st.variant,
+                    status=status,
+                    dots=list(best.task_statuses or []),
+                    score=best.score,
+                    max_score=best.max_score,
+                    percent=best.percent,
+                    grade=best.grade,
+                )
+            )
+        elif in_prog is not None:
+            rows.append(
+                ExportResultRow(
+                    full_name=st.full_name,
+                    variant=st.variant,
+                    status="in_progress",
+                    dots=list(in_prog.task_statuses or []),
+                    score=None,
+                    max_score=in_prog.max_score,
+                    percent=None,
+                    grade=None,
+                )
+            )
+        else:
+            rows.append(
+                ExportResultRow(
+                    full_name=st.full_name,
+                    variant=st.variant,
+                    status="not_started",
+                    dots=[],
+                    score=None,
+                    max_score=out.max_score,
+                    percent=None,
+                    grade=None,
+                )
+            )
+
+    host = urlsplit(settings.web_base_url).netloc or "testmatica.ru"
+    subtitle = f"{a.subject_name} · {host}" if a.subject_name else host
+    pdf = build_assignment_results_pdf(
+        ExportResultsSpec(
+            title=out.title,
+            subtitle=subtitle,
+            target_title=out.target_title,
+            exported_at=datetime.now(UTC),
+            tasks_count=out.tasks_count,
+            max_score=out.max_score,
+            has_variants=bool(out.variants),
+            rows=rows,
+        )
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="rezultaty.pdf"'},
+    )
