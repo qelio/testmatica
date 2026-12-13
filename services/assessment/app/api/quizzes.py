@@ -4,15 +4,19 @@ from collections import Counter
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from urllib.parse import urlsplit
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
 from .. import access, sharing, views
+from ..config import settings
 from ..courses import course_test_for, in_review, module_info, modules_info, visibility, write_test
 from ..deps import auth, db, outbox
+from ..export_pdf import ExportTask, ExportTaskOption, ExportTestSpec, build_test_tasks_pdf
 from ..handlers import _publish as publish_task
 from ..models import CODE, CODE_AFTER, CODE_MANUAL, SOLUTION_FILE_TYPES, Assignment, Task, Test, TestItem, TestShare
 from ..schemas import ModuleRef, QuizIn, QuizItemOut, QuizOut, QuizSummary, TestShareIn, TestShareOut
@@ -218,6 +222,90 @@ async def get(test_id: UUID, principal: Principal = Depends(author), session: As
         if module is not None and UUID(module["owner_id"]) == test.owner_id:
             return await quiz_out(session, test, viewer=principal, review=True)
     raise ApiError(404, "test_not_found", "Тест не найден")
+
+
+def _fmt_time_limit(time_mode: str, time_limit_s: int | None) -> str:
+    if not time_limit_s or time_mode == "none":
+        return ""
+    mins = max(1, round(time_limit_s / 60))
+    return f"{mins} мин на тест" if time_mode == "test" else f"{mins} мин на задание"
+
+
+@router.get("/{test_id}/export.pdf")
+async def export_test_pdf(
+    test_id: UUID,
+    with_answers: bool = Query(False, description="Включить правильные ответы и разбор (версия для учителя)"),
+    principal: Principal = Depends(author),
+    session: AsyncSession = Depends(db.session),
+) -> Response:
+    """Экспортировать задания теста в PDF (для учеников или с ответами и разбором для учителя)."""
+    test = await session.get(Test, test_id)
+    can_read = False
+    is_owner = test is not None and test.owner_id == principal.user_id
+    if is_owner:
+        can_read = True
+    elif await sharing.share_of(session, test, principal) is not None:
+        can_read = True
+    elif await course_test_for(session, test, principal) is not None:
+        can_read = True
+    elif test is not None and test.module_id and principal.has_any(ROLE_MODERATOR):
+        module = await module_info(test.module_id, principal.user_id)
+        can_read = module is not None and UUID(module["owner_id"]) == test.owner_id
+    if not can_read or test is None:
+        raise ApiError(404, "test_not_found", "Тест не найден")
+
+    view = pending_view(test) if test.pending and is_owner else test
+    task_ids = [i.task_id for i in view.items]
+    tasks_by_id = {
+        t.id: t
+        for t in (
+            await session.execute(
+                select(Task)
+                .options(selectinload(Task.options), selectinload(Task.tests))
+                .where(Task.id.in_(task_ids))
+            )
+        ).scalars()
+    }
+    export_tasks: list[ExportTask] = []
+    for idx, item in enumerate(view.items, start=1):
+        t = tasks_by_id.get(item.task_id)
+        if t is None:
+            continue
+        export_tasks.append(
+            ExportTask(
+                number=idx,
+                title=t.title,
+                task_type=t.type,
+                points=float(item.points),
+                statement=t.statement or "",
+                options=[ExportTaskOption(text=o.text, is_correct=o.is_correct) for o in t.options],
+                answers=list(t.answers or []),
+                explanation=t.explanation or "",
+                starter_code=t.starter_code or "",
+                language=t.language or "python",
+                tests=[(tc.input or "", tc.expected or "") for tc in t.tests],
+            )
+        )
+
+    host = urlsplit(settings.web_base_url).netloc or "testmatica.ru"
+    subtitle = f"{view.subject_name} · {host}" if view.subject_name else host
+    pdf = build_test_tasks_pdf(
+        ExportTestSpec(
+            title=view.title,
+            subtitle=subtitle,
+            description=view.description or "",
+            time_label=_fmt_time_limit(view.time_mode, view.time_limit_s),
+            max_score=sum(float(i.points) for i in view.items),
+            with_answers=with_answers,
+            tasks=export_tasks,
+        )
+    )
+    fname = "test-otvety.pdf" if with_answers else "test-zadaniya.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 @router.put("/{test_id}", response_model=QuizOut)

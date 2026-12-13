@@ -18,7 +18,7 @@ from .. import api_keys, avatars, sessions
 from ..config import settings
 from ..deps import db, issuer, outbox
 from ..models import STATUS_ACTIVE, STATUS_DELETED, ApiKey, TempPassword, User
-from ..security import hash_password
+from ..security import hash_password, hash_temp_password
 from ..users import create_user, find_by_identifier, normalize, person_data
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(internal_guard(settings.internal_token))])
@@ -278,7 +278,7 @@ async def issue_temp_passwords(body: TempPasswordsIn, session: AsyncSession = De
                 user_id=u.id,
                 issued_by=body.issued_by,
                 assignment_id=body.assignment_id,
-                password_hash=hash_password(pwd),
+                password_hash=hash_temp_password(pwd),
                 expires_at=exp,
             )
         )
