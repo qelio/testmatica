@@ -124,6 +124,7 @@ flowchart LR
 - Счётчики неудачных входов по IP — в Redis (аккаунт не блокируется, решение №62)
 - `consents` — user_id, type (pdn), version, accepted_at
 - `api_keys` — личные ключи доступа (решение №41): user_id, name, prefix, key_hash (sha256), last_used_at, revoked_at; `/me/api-keys` — выпуск и отзыв, `/internal/api-keys/exchange` — ключ → access-токен для сервиса mcp
+- `temp_passwords` — временные пароли на день контрольной (решение №90): user_id, assignment_id, password_hash, expires_at, issued_by, revoked_at; основной пароль не меняется, вход по временному паролю пропускает 2FA; выдача — `POST /internal/users/temp-passwords` (событие `identity.temp_passwords.issued` без секретов)
 
 ### Админ-панель
 Отдельного сервиса нет: у каждого сервиса свой `/admin/...` (роль admin), веб собирает страницы из них.
@@ -203,6 +204,7 @@ flowchart LR
 - `attempts` — попытка: свой порядок заданий и вариантов, таймер, сдача (вручную или автоматически по времени/дедлайну/завершению), баллы, процент, оценка (85/65/45 % → 5/4/3, ниже — 2)
 - `attempt_answers` — черновики ответов до сдачи; при сдаче превращаются в `submissions` (context_type = assignment, context_id = попытка) и проверяются как обычно; итог пересчитывается, когда проверен код или развёрнутый ответ
 - Прокторинг (тариф «Базовый», проверка через `billing /internal/plans`): флаг `proctoring` у назначения; новая попытка — только с согласием (`attempts.proctor_consent_at`); `proctor_events` — журнал попытки (согласие, показ экрана, уход со вкладки и из окна, камера); `GET /internal/proctoring/{assignment_id}?user_id=` — для video: педагог назначения или ученик с идущей попыткой
+- `draft_batches` — история созданных комплектов печатных черновиков A4 (решение №90): PDF/ZIP, макет блоков в мм, ведомость паролей с повторным скачиванием, досрочным отзывом паролей (`identity /internal/users/temp-passwords/revoke`) и удалением; `POST /assignments/{id}/drafts/export` собирает PDF (или ZIP с ведомостью логинов/паролей и раздельными лицевой/оборотной сторонами) через ReportLab, при необходимости выпуская временные пароли через `identity /internal/users/temp-passwords`
 - События: `assessment.assignment.created|reassigned`, `assessment.attempt.started|submitted|graded` (graded несёт лучшую проверенную попытку → academic ставит или обновляет оценку, notification — уведомление)
 - Проверка: выбор и короткий ответ — сразу (нормализация регистра, пробелов, ё/е, запятой); код — команда `assessment.code` → code-runner; развёрнутый ответ — педагог ученика
 - Педагог видит историю ученика (`GET /students/{id}/submissions`) — только у привязанных учеников (реплика `rel_links`)

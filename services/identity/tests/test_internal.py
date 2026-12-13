@@ -105,3 +105,57 @@ async def test_teacher_signs_student_out(client):
     assert event["data"] == {"user_id": creds["user"]["id"], "by": "teacher"} and event["actor_id"] == teacher
     # Снова войти можно — пароль не меняется.
     assert (await client.post("/auth/login", json={"identifier": creds["login"], "password": creds["password"]})).status_code == 200
+
+
+async def test_temp_passwords_login_without_2fa(client):
+    """Временный пароль на день работы (решение №90): не меняет основной пароль, пускает без 2FA, отзывается при перевыпуске."""
+    from datetime import UTC, datetime, timedelta
+
+    from .conftest import PASSWORD
+
+    reg = await register(client, "exam@example.com")
+    uid = reg["user_id"]
+    teacher, assignment_id = str(uuid4()), str(uuid4())
+    exp = (datetime.now(UTC) + timedelta(hours=12)).isoformat()
+
+    issued = await client.post(
+        "/internal/users/temp-passwords",
+        json={"user_ids": [uid], "issued_by": teacher, "assignment_id": assignment_id, "expires_at": exp},
+        headers=H,
+    )
+    assert issued.status_code == 200
+    [item] = issued.json()
+    assert item["user_id"] == uid and len(item["password"]) >= 8
+
+    # Вход по временному паролю — сразу сессия (без 2FA!), хотя у аккаунта 2FA по email.
+    via_temp = await client.post("/auth/login", json={"identifier": "exam@example.com", "password": item["password"]})
+    assert via_temp.status_code == 200 and "access_token" in via_temp.json()
+
+    # Основной пароль при этом продолжает работать (с 2FA, как обычно).
+    via_main = await client.post("/auth/login", json={"identifier": "exam@example.com", "password": PASSWORD})
+    assert via_main.status_code == 200 and via_main.json().get("status") == "2fa_required"
+
+    # Перевыпуск по той же работе отзывает предыдущий временный пароль.
+    reissued = await client.post(
+        "/internal/users/temp-passwords",
+        json={"user_ids": [uid], "issued_by": teacher, "assignment_id": assignment_id, "expires_at": exp},
+        headers=H,
+    )
+    assert reissued.status_code == 200
+    new_pwd = reissued.json()[0]["password"]
+    assert (await client.post("/auth/login", json={"identifier": "exam@example.com", "password": item["password"]})).status_code == 401
+    assert (await client.post("/auth/login", json={"identifier": "exam@example.com", "password": new_pwd})).status_code == 200
+
+    # Логины без паролей.
+    logins = await client.post("/internal/users/logins", json={"user_ids": [uid]}, headers=H)
+    assert logins.status_code == 200 and logins.json()[0]["email"] == "exam@example.com"
+
+    # Досрочный отзыв временных паролей по работе.
+    rev = await client.post(
+        "/internal/users/temp-passwords/revoke",
+        json={"assignment_id": assignment_id, "actor_id": teacher},
+        headers=H,
+    )
+    assert rev.status_code == 200 and rev.json()["revoked"] == 1
+    assert (await client.post("/auth/login", json={"identifier": "exam@example.com", "password": new_pwd})).status_code == 401
+

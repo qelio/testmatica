@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
@@ -9,7 +10,7 @@ from testmatica_common.ids import uuid7
 from .. import legal_consents, otp, ratelimit, sessions
 from ..config import settings
 from ..deps import db, outbox
-from ..models import STATUS_ACTIVE, STATUS_BANNED, STATUS_PENDING, User
+from ..models import STATUS_ACTIVE, STATUS_BANNED, STATUS_PENDING, TempPassword, User
 from ..schemas import (
     Authenticated,
     ChallengeResponse,
@@ -111,7 +112,28 @@ async def login(
     await ratelimit.check_login_allowed(ip)
 
     user = await find_by_identifier(session, identifier)
-    if not verify_password(user.password_hash if user else None, body.password) or user is None:
+    used_temp = False
+    ok = verify_password(user.password_hash if user else None, body.password) if user else False
+    if not ok and user is not None:
+        # Проверяем действующие временные пароли (решение №90): основной пароль при этом не меняется.
+        temps = (
+            await session.execute(
+                select(TempPassword)
+                .where(
+                    TempPassword.user_id == user.id,
+                    TempPassword.revoked_at.is_(None),
+                    TempPassword.expires_at > datetime.now(UTC),
+                )
+                .order_by(TempPassword.created_at.desc())
+                .limit(10)
+            )
+        ).scalars().all()
+        for tp in temps:
+            if verify_password(tp.password_hash, body.password):
+                ok = True
+                used_temp = True
+                break
+    if not ok or user is None:
         await ratelimit.register_login_failure(ip)
         await outbox.event(
             session,
@@ -126,7 +148,7 @@ async def login(
     if user.status not in (STATUS_ACTIVE, STATUS_PENDING):
         raise INVALID_CREDENTIALS
 
-    if user.status == STATUS_PENDING and not settings.email_codes:
+    if user.status == STATUS_PENDING and (not settings.email_codes or used_temp):
         user.status = STATUS_ACTIVE  # зарегистрировался, пока почта была, но код не ввёл
     if user.status == STATUS_PENDING:
         challenge = await otp.issue(session, user, otp.PURPOSE_EMAIL_VERIFICATION)
@@ -138,8 +160,8 @@ async def login(
             {"challenge_id": str(challenge.id), "destination": mask_email(challenge.destination)},
         )
 
-    if user.two_factor_method is None or not settings.email_codes:
-        # Ученик, созданный педагогом без email и телефона (decisions.md, п. 6), или почты пока нет (№29).
+    if used_temp or user.two_factor_method is None or not settings.email_codes:
+        # Временный пароль на контрольную (№90), ученик без контактов (№6) или почты пока нет (№29) — без 2FA.
         result = await sessions.start_session(session, user, request, response)
         await session.commit()
         return result

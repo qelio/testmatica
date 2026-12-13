@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, Sequence, SmallInteger, String, Text, UniqueConstraint, Uuid, false, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, Sequence, SmallInteger, String, Text, UniqueConstraint, Uuid, false, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from testmatica_common.ids import uuid7
@@ -491,3 +491,28 @@ class ProctorEvent(Base):
     student_id: Mapped[UUID]
     kind: Mapped[str] = mapped_column(String(24))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DraftBatch(Base):
+    """Сформированный комплект черновиков PDF/ZIP для конкретной работы (история, ведомость паролей, отзыв и удаление)."""
+
+    __tablename__ = "draft_batches"
+    __table_args__ = (Index("ix_draft_batches_assignment", "assignment_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    assignment_id: Mapped[UUID] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"))
+    teacher_id: Mapped[UUID]
+    title: Mapped[str] = mapped_column(String(160))
+    print_mode: Mapped[str] = mapped_column(String(16), default="single")
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    include_roster: Mapped[bool] = mapped_column(Boolean, default=True)
+    has_temp_passwords: Mapped[bool] = mapped_column(Boolean, default=False)
+    temp_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    temp_passwords_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    students_count: Mapped[int] = mapped_column(Integer, default=0)
+    reserve_count: Mapped[int] = mapped_column(SmallInteger, default=0)
+    filename: Mapped[str] = mapped_column(String(80), default="chernoviki.pdf")
+    media_type: Mapped[str] = mapped_column(String(64), default="application/pdf")
+    file_bytes: Mapped[bytes] = mapped_column(LargeBinary)
+    roster: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

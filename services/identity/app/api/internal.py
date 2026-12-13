@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
@@ -17,7 +17,7 @@ from testmatica_common.names import PersonName
 from .. import api_keys, avatars, sessions
 from ..config import settings
 from ..deps import db, issuer, outbox
-from ..models import STATUS_ACTIVE, ApiKey, User
+from ..models import STATUS_ACTIVE, STATUS_DELETED, ApiKey, TempPassword, User
 from ..security import hash_password
 from ..users import create_user, find_by_identifier, normalize, person_data
 
@@ -226,3 +226,140 @@ async def exchange_api_key(body: KeyExchangeIn, session: AsyncSession = Depends(
         await session.commit()
     return KeyExchangeOut(access_token=issuer.access_token(user), expires_in=settings.access_token_ttl_seconds,
                           user_id=user.id, full_name=user.full_name)
+
+
+class TempPasswordsIn(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1, max_length=200)
+    issued_by: UUID
+    assignment_id: UUID | None = None
+    expires_at: datetime
+    revoke_previous: bool = True
+
+
+class TempPasswordOut(BaseModel):
+    user_id: UUID
+    full_name: str
+    login: str | None
+    email: str | None
+    password: str
+    expires_at: datetime
+
+
+@router.post("/users/temp-passwords", response_model=list[TempPasswordOut])
+async def issue_temp_passwords(body: TempPasswordsIn, session: AsyncSession = Depends(db.session)) -> list[TempPasswordOut]:
+    """Выпустить временные пароли на день работы (решение №90): основной пароль не меняется, вход без 2FA."""
+    now = datetime.now(UTC)
+    exp = body.expires_at
+    if exp.tzinfo is None:
+        raise ApiError(422, "invalid_expires_at", "Срок действия должен включать часовой пояс")
+    if exp <= now or exp > now + timedelta(days=31):
+        raise ApiError(422, "invalid_expires_at", "Срок действия временного пароля — от текущего момента до 31 дня")
+
+    users = (
+        await session.execute(select(User).where(User.id.in_(body.user_ids), User.status != STATUS_DELETED))
+    ).scalars().all()
+    found_ids = [u.id for u in users]
+    if body.revoke_previous and body.assignment_id and found_ids:
+        await session.execute(
+            update(TempPassword)
+            .where(
+                TempPassword.user_id.in_(found_ids),
+                TempPassword.assignment_id == body.assignment_id,
+                TempPassword.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+
+    out: list[TempPasswordOut] = []
+    for u in sorted(users, key=lambda x: x.full_name):
+        pwd = _generate_password()
+        session.add(
+            TempPassword(
+                user_id=u.id,
+                issued_by=body.issued_by,
+                assignment_id=body.assignment_id,
+                password_hash=hash_password(pwd),
+                expires_at=exp,
+            )
+        )
+        out.append(
+            TempPasswordOut(
+                user_id=u.id,
+                full_name=u.full_name,
+                login=u.login,
+                email=u.email,
+                password=pwd,
+                expires_at=exp,
+            )
+        )
+    # В аудит-событие сами пароли не попадают (правило: секреты не пишутся в события).
+    await outbox.event(
+        session,
+        "identity.temp_passwords.issued",
+        {
+            "issued_by": str(body.issued_by),
+            "assignment_id": str(body.assignment_id) if body.assignment_id else None,
+            "count": len(out),
+            "expires_at": exp.isoformat(),
+        },
+        actor_id=body.issued_by,
+    )
+    await session.commit()
+    return out
+
+
+class UserLoginsIn(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1, max_length=200)
+
+
+class UserLoginOut(BaseModel):
+    user_id: UUID
+    full_name: str
+    login: str | None
+    email: str | None
+
+
+@router.post("/users/logins", response_model=list[UserLoginOut])
+async def user_logins(body: UserLoginsIn, session: AsyncSession = Depends(db.session)) -> list[UserLoginOut]:
+    """Логины и email учеников — когда черновики печатаются без временных паролей."""
+    users = (
+        await session.execute(select(User).where(User.id.in_(body.user_ids), User.status != STATUS_DELETED))
+    ).scalars().all()
+    return [
+        UserLoginOut(user_id=u.id, full_name=u.full_name, login=u.login, email=u.email)
+        for u in sorted(users, key=lambda x: x.full_name)
+    ]
+
+
+class RevokeTempPasswordsIn(BaseModel):
+    assignment_id: UUID
+    actor_id: UUID
+
+
+class RevokeTempPasswordsOut(BaseModel):
+    revoked: int
+
+
+@router.post("/users/temp-passwords/revoke", response_model=RevokeTempPasswordsOut)
+async def revoke_temp_passwords(
+    body: RevokeTempPasswordsIn, session: AsyncSession = Depends(db.session)
+) -> RevokeTempPasswordsOut:
+    """Досрочно отменить все действующие временные пароли, выпущенные для указанной работы."""
+    now = datetime.now(UTC)
+    res = await session.execute(
+        update(TempPassword)
+        .where(
+            TempPassword.assignment_id == body.assignment_id,
+            TempPassword.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    count = int(res.rowcount or 0)
+    await outbox.event(
+        session,
+        "identity.temp_passwords.revoked",
+        {"assignment_id": str(body.assignment_id), "revoked": count},
+        actor_id=body.actor_id,
+    )
+    await session.commit()
+    return RevokeTempPasswordsOut(revoked=count)
