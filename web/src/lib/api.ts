@@ -1975,7 +1975,13 @@ export const marketplace = {
   offerPromo: (offerId: string) => api<OfferPromo>(`${MK}/offers/${offerId}/promo`),
   saveOfferPromo: (
     offerId: string,
-    body: { enabled: boolean; text: string; button_text: string; target_group_ids: string[] },
+    body: {
+      enabled: boolean;
+      text: string;
+      button_text: string;
+      dismiss_mode: "forever" | "session";
+      target_group_ids: string[];
+    },
   ) => api<OfferPromo>(`${MK}/offers/${offerId}/promo`, { method: "PUT", body }),
   activePromos: () => api<ActivePromo[]>(`${MK}/promos/active`),
   dismissPromo: (offerId: string) => api<void>(`${MK}/promos/${offerId}/dismiss`, { method: "POST" }),
@@ -1990,6 +1996,7 @@ export type OfferPromo = {
   enabled: boolean;
   text: string;
   button_text: string;
+  dismiss_mode: "forever" | "session";
   target_group_ids: string[];
   dismissed_count: number;
   updated_at: string | null;
@@ -2000,6 +2007,7 @@ export type ActivePromo = {
   title: string;
   text: string;
   button_text: string;
+  dismiss_mode: "forever" | "session";
   tutor_name: string;
   seats_left: number;
 };

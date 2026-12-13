@@ -44,6 +44,7 @@ function OfferPromoForm({
   const [enabled, setEnabled] = useState(initial.enabled);
   const [text, setText] = useState(initial.text || `Открыт набор в группу «${offer.title}»!`);
   const [buttonText, setButtonText] = useState(initial.button_text || "Записаться");
+  const [dismissMode, setDismissMode] = useState<"forever" | "session">(initial.dismiss_mode ?? "forever");
   const [selectedIds, setSelectedIds] = useState<string[]>(initial.target_group_ids);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -62,11 +63,13 @@ function OfferPromoForm({
         enabled,
         text: text.trim(),
         button_text: buttonText.trim() || "Записаться",
+        dismiss_mode: dismissMode,
         target_group_ids: selectedIds,
       });
       setEnabled(res.enabled);
       setText(res.text);
       setButtonText(res.button_text);
+      setDismissMode(res.dismiss_mode);
       setSelectedIds(res.target_group_ids);
       setSavedMsg(true);
       window.setTimeout(() => setSavedMsg(false), 3000);
@@ -90,7 +93,7 @@ function OfferPromoForm({
           <div>
             <h2 className="font-semibold leading-tight text-fg">Рекламная плашка для моих классов</h2>
             <p className="text-xs text-fg-soft">
-              Появится над шапкой сайта у учеников выбранных классов; ученик сможет закрыть её навсегда.
+              Появится над шапкой сайта у учеников выбранных классов, пока они не запишутся в группу.
             </p>
           </div>
         </div>
@@ -140,6 +143,51 @@ function OfferPromoForm({
             className="h-10 w-full rounded-xl border border-line bg-bg px-3 text-sm text-fg outline-none focus:border-brand"
           />
         </label>
+      </div>
+
+      {/* Режим повторного показа после закрытия */}
+      <div className="space-y-1.5 text-xs">
+        <span className="font-medium text-fg">Режим показа</span>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition-colors ${
+              dismissMode === "forever"
+                ? "border-brand bg-brand/10 text-fg"
+                : "border-line bg-bg text-fg-soft hover:bg-muted"
+            }`}
+          >
+            <input
+              type="radio"
+              name={`promo-mode-${offer.id}`}
+              checked={dismissMode === "forever"}
+              onChange={() => setDismissMode("forever")}
+              className="mt-0.5 accent-brand"
+            />
+            <span>
+              <span className="block font-medium text-fg">Один раз до закрытия</span>
+              <span className="text-[11px] text-fg-soft">Ученик закрыл — больше не показывается</span>
+            </span>
+          </label>
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition-colors ${
+              dismissMode === "session"
+                ? "border-brand bg-brand/10 text-fg"
+                : "border-line bg-bg text-fg-soft hover:bg-muted"
+            }`}
+          >
+            <input
+              type="radio"
+              name={`promo-mode-${offer.id}`}
+              checked={dismissMode === "session"}
+              onChange={() => setDismissMode("session")}
+              className="mt-0.5 accent-brand"
+            />
+            <span>
+              <span className="block font-medium text-fg">При каждом входе</span>
+              <span className="text-[11px] text-fg-soft">Закрытие скрывает до следующего входа</span>
+            </span>
+          </label>
+        </div>
       </div>
 
       {/* Выбор классов */}

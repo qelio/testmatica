@@ -288,6 +288,7 @@ class OfferPromo(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     text: Mapped[str] = mapped_column(String(220), default="")
     button_text: Mapped[str] = mapped_column(String(40), default="Записаться")
+    dismiss_mode: Mapped[str] = mapped_column(String(12), default="forever", server_default="forever")
     target_group_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
