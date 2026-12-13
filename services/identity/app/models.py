@@ -174,3 +174,19 @@ class ApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TempPassword(Base):
+    """Временный пароль на день контрольной (решение №90): не меняет основной пароль и пускает без 2FA."""
+
+    __tablename__ = "temp_passwords"
+    __table_args__ = (Index("ix_temp_passwords_user_expires", "user_id", "expires_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    issued_by: Mapped[UUID] = mapped_column(index=True)
+    assignment_id: Mapped[UUID | None] = mapped_column(index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

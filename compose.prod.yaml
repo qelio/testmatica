@@ -362,6 +362,7 @@ services:
       <<: *python-env
       ROOT_PATH: /api/assessment
       DATABASE_URL: postgresql+asyncpg://assessment:${PG_PASSWORD_ASSESSMENT:?}@postgres:5432/assessment
+      WEB_BASE_URL: https://${DOMAIN:?}
     networks: [default, sandbox]
     labels:
       - traefik.enable=true

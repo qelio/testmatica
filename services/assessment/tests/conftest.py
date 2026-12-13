@@ -14,7 +14,7 @@ from testmatica_common.testing import TestTokens, make_envelope  # noqa: E402
 
 from app import handlers, runner  # noqa: E402
 from app.config import settings  # noqa: E402
-from app.deps import auth, billing, classroom, code_runner, content, db, media, plans, schedule  # noqa: E402
+from app.deps import auth, billing, classroom, code_runner, content, db, identity, media, plans, schedule  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base, Topic  # noqa: E402
 
@@ -49,6 +49,37 @@ class Fakes:
         self.lessons: dict[str, str] = {}  # id занятия → id педагога
         self.modules: dict[str, dict] = {}  # id модуля курса → сведения из content (/internal/modules/lookup)
         self.colleagues: set[frozenset[str]] = set()  # пары коллег (classroom, решение №56)
+        self.temp_password_calls: list[dict] = []
+        self.revoke_password_calls: list[dict] = []
+
+    def identity(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path.endswith("/temp-passwords"):
+            self.temp_password_calls.append(body)
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "user_id": uid,
+                        "full_name": f"Ученик {i + 1}",
+                        "login": f"student{i + 1}",
+                        "email": None,
+                        "password": f"tmp{i + 1}abcd",
+                        "expires_at": body["expires_at"],
+                    }
+                    for i, uid in enumerate(body["user_ids"])
+                ],
+            )
+        if request.url.path.endswith("/temp-passwords/revoke"):
+            self.revoke_password_calls.append(body)
+            return httpx.Response(200, json={"revoked": 2})
+        return httpx.Response(
+            200,
+            json=[
+                {"user_id": uid, "full_name": f"Ученик {i + 1}", "login": f"student{i + 1}", "email": None}
+                for i, uid in enumerate(body["user_ids"])
+            ],
+        )
 
     def runner(self, request: httpx.Request) -> httpx.Response:
         if not self.runner_up:
@@ -134,6 +165,7 @@ def fakes() -> Fakes:
     code_runner.transport = httpx.MockTransport(f.runner)
     media.transport = httpx.MockTransport(f.media)
     classroom.transport = httpx.MockTransport(f.classroom)
+    identity.transport = httpx.MockTransport(f.identity)
     schedule.transport = httpx.MockTransport(f.schedule)
     content.transport = httpx.MockTransport(f.content)
     billing.transport = httpx.MockTransport(

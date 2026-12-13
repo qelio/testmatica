@@ -1,11 +1,12 @@
 "use client";
 
-import { Info, LayoutGrid, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
+import { Info, KeyRound, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { AssignmentEdit } from "@/components/assignment-edit";
+import { DraftBatchesModal } from "@/components/draft-batches-modal";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
 import { ProctorAlertsIcon, ProctorProvider, ProctorScreenSlot } from "@/components/proctor-inline";
@@ -226,6 +227,8 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
   const [closing, setClosing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [addingStudents, setAddingStudents] = useState(false);
+  const [batchesOpen, setBatchesOpen] = useState(false);
+  const draftBatches = useLoad(() => assessment.draftBatches(a.id), [a.id]);
   const [viewMode, setViewMode] = useState<ViewMode>("cards");
   const [sortMode, setSortMode] = useState<SortMode>("alpha");
   const [variantFilter, setVariantFilter] = useState<number | null>(null);
@@ -287,6 +290,13 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           }}
         />
       )}
+      {batchesOpen && (
+        <DraftBatchesModal
+          assignmentId={a.id}
+          onClose={() => setBatchesOpen(false)}
+          onChanged={draftBatches.reload}
+        />
+      )}
       {openedRow && (
         <StudentAttemptModal
           assignment={a}
@@ -315,6 +325,19 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           <UserPlus size={15} />
           Добавить учеников
         </Button>
+        <Link
+          href={`/dashboard/assignments/${a.id}/drafts`}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-medium text-fg transition-colors hover:bg-muted"
+        >
+          <Printer size={15} />
+          Черновики PDF
+        </Link>
+        {draftBatches.data && draftBatches.data.length > 0 && (
+          <Button variant="secondary" className="h-9" onClick={() => setBatchesOpen(true)}>
+            <KeyRound size={15} />
+            Пароли и черновики ({draftBatches.data.length})
+          </Button>
+        )}
         <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
           Изменить параметры
         </Button>

@@ -439,6 +439,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment
       TEST_DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment_test
       CODE_RUNNER_URL: http://code-runner:8000
+      IDENTITY_URL: http://identity:8000
+      WEB_BASE_URL: http://localhost:8080
     volumes:
       - ./services/assessment:/app
       - *libs-volume

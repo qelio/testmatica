@@ -1261,6 +1261,71 @@ export type CourseTest = {
 
 export type TaskDotStatus = "correct" | "incorrect" | "partial" | "pending" | "answered" | "empty";
 
+export type DraftGrid = "none" | "grid5" | "lines";
+
+export type DraftBlock = {
+  id?: string;
+  page: 1 | 2;
+  kind: "task" | "scratch";
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  answer_box: boolean;
+  grid: DraftGrid;
+};
+
+export type DraftConfig = {
+  title: string;
+  subtitle: string;
+  back_title: string;
+  instructions: string;
+  footer_left: string;
+  footer_right: string;
+  duplex: boolean;
+  show_class: boolean;
+  show_variant: boolean;
+  show_credentials: boolean;
+  reserve_count: number;
+  blocks: Omit<DraftBlock, "id">[];
+};
+
+export type DraftExportRequest = {
+  spec: DraftConfig;
+  print_mode: "single" | "duplex" | "split";
+  include_roster: boolean;
+  issue_temp_passwords: boolean;
+  temp_password_expires_at?: string | null;
+};
+
+export type DraftRosterRow = {
+  student_id: string;
+  full_name: string;
+  class_title: string;
+  variant: number | null;
+  login: string;
+  password: string;
+};
+
+export type DraftBatch = {
+  id: string;
+  assignment_id: string;
+  title: string;
+  print_mode: "single" | "duplex" | "split";
+  spec: DraftConfig;
+  include_roster: boolean;
+  has_temp_passwords: boolean;
+  temp_password_expires_at: string | null;
+  temp_passwords_revoked_at: string | null;
+  temp_passwords_active: boolean;
+  students_count: number;
+  reserve_count: number;
+  filename: string;
+  roster: DraftRosterRow[];
+  created_at: string;
+};
+
 export type AttemptBrief = {
   id: string;
   number: number;
@@ -1619,6 +1684,21 @@ export const assessment = {
   /** Добавить отдельных привязанных учеников в уже назначенную работу (решение №89). */
   addStudents: (id: string, body: { student_ids: string[]; variants?: Record<string, number> }) =>
     api<Assignment>(`${AS}/assignments/${id}/add-students`, { method: "POST", body }),
+  /** Скачать черновики PDF (или ZIP с ведомостью / раздельными лицом и оборотом). */
+  exportDrafts: (assignmentId: string, body: DraftExportRequest) =>
+    apiFile(`${AS}/assignments/${assignmentId}/drafts/export`, { body }),
+  /** Уже созданные комплекты черновиков и ведомостей паролей по работе. */
+  draftBatches: (assignmentId: string) =>
+    api<DraftBatch[]>(`${AS}/assignments/${assignmentId}/drafts/batches`),
+  downloadDraftBatch: (assignmentId: string, batchId: string) =>
+    apiFile(`${AS}/assignments/${assignmentId}/drafts/batches/${batchId}/download`),
+  revokeDraftBatchPasswords: (assignmentId: string, batchId: string) =>
+    api<{ revoked: number; batch: DraftBatch }>(
+      `${AS}/assignments/${assignmentId}/drafts/batches/${batchId}/revoke-passwords`,
+      { method: "POST" },
+    ),
+  deleteDraftBatch: (assignmentId: string, batchId: string) =>
+    api<void>(`${AS}/assignments/${assignmentId}/drafts/batches/${batchId}`, { method: "DELETE" }),
   /** Убрать работу у учеников: перечисленных и/или у всех несдавших. */
   removeStudents: (id: string, body: { student_ids?: string[]; not_submitted?: boolean }) =>
     api<{ removed: number; deleted: boolean }>(`${AS}/assignments/${id}/remove-students`, { method: "POST", body }),
