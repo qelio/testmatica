@@ -1971,10 +1971,37 @@ export const marketplace = {
   cancelOffer: (id: string) => api<GroupOffer>(`${MK}/offers/${id}/cancel`, { method: "POST" }),
   joinOffer: (id: string) => api<GroupOffer>(`${MK}/offers/${id}/join`, { method: "POST" }),
   leaveOffer: (id: string) => api<GroupOffer>(`${MK}/offers/${id}/leave`, { method: "POST" }),
+  /** Рекламная плашка набора для выбранных классов педагога (решение №92). */
+  offerPromo: (offerId: string) => api<OfferPromo>(`${MK}/offers/${offerId}/promo`),
+  saveOfferPromo: (
+    offerId: string,
+    body: { enabled: boolean; text: string; button_text: string; target_group_ids: string[] },
+  ) => api<OfferPromo>(`${MK}/offers/${offerId}/promo`, { method: "PUT", body }),
+  activePromos: () => api<ActivePromo[]>(`${MK}/promos/active`),
+  dismissPromo: (offerId: string) => api<void>(`${MK}/promos/${offerId}/dismiss`, { method: "POST" }),
 
   pendingTrials: () => api<TrialFollowup[]>(`${MK}/trials/pending`),
   answerTrial: (lessonId: string, decision: "continue" | "stop", comment: string) =>
     api<TrialFollowup>(`${MK}/trials/${lessonId}/answer`, { method: "POST", body: { decision, comment } }),
+};
+
+export type OfferPromo = {
+  offer_id: string;
+  enabled: boolean;
+  text: string;
+  button_text: string;
+  target_group_ids: string[];
+  dismissed_count: number;
+  updated_at: string | null;
+};
+
+export type ActivePromo = {
+  offer_id: string;
+  title: string;
+  text: string;
+  button_text: string;
+  tutor_name: string;
+  seats_left: number;
 };
 
 export type OfferSchedule = {

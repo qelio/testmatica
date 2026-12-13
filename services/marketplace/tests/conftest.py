@@ -35,6 +35,8 @@ class Fakes:
         self.links: set[tuple[str, str]] = set()  # (педагог, ученик)
         self.group_limited: set[str] = set()  # педагоги, упёршиеся в лимит групп
         self.avatars: dict[str, str | None] = {}  # фото, переданные в identity
+        self.teacher_groups: dict[str, list[str]] = {}  # teacher_id -> [group_id]
+        self.student_groups: dict[str, list[str]] = {}  # student_id -> [group_id]
 
     def link(self, teacher: UUID, student: UUID) -> None:
         self.links.add((str(teacher), str(student)))
@@ -54,6 +56,12 @@ class Fakes:
         if path == "/internal/group-limit":
             allowed = request.url.params["teacher_id"] not in self.group_limited
             return httpx.Response(200, json={"allowed": allowed, "message": None if allowed else "На бесплатном тарифе — до 3 активных групп"})
+        if path.startswith("/internal/teachers/") and path.endswith("/groups"):
+            tid = path.split("/")[3]
+            return httpx.Response(200, json=[{"id": gid} for gid in self.teacher_groups.get(tid, [])])
+        if path.startswith("/internal/students/") and path.endswith("/groups"):
+            sid = path.split("/")[3]
+            return httpx.Response(200, json=self.student_groups.get(sid, []))
         if path == "/internal/links":
             key = (request.url.params["teacher_id"], request.url.params["student_id"])
             if key not in self.links:

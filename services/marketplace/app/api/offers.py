@@ -22,6 +22,8 @@ from ..models import (
     OFFER_UNDERFILLED,
     GroupEnrollment,
     GroupOffer,
+    OfferPromo,
+    OfferPromoDismissal,
 )
 from ..schemas import ExtendIn, OfferIn, OfferOut, OfferSchedule, OfferStudent, SubjectRef
 from .requests import briefs
@@ -330,6 +332,224 @@ async def leave(offer_id: UUID, principal: Principal = Depends(auth.principal), 
     await outbox.event(session, "marketplace.group_offer.left", _event(o, student_id=str(principal.user_id)), actor_id=principal.user_id)
     await session.commit()
     return await _one(session, o, principal)
+
+
+# ---------- реклама набора для своих классов (решение №92) ----------
+
+
+class OfferPromoIn(BaseModel):
+    enabled: bool = False
+    text: str = Field("", max_length=220)
+    button_text: str = Field("Записаться", max_length=40)
+    target_group_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class OfferPromoOut(BaseModel):
+    offer_id: UUID
+    enabled: bool
+    text: str
+    button_text: str
+    target_group_ids: list[UUID]
+    dismissed_count: int = 0
+    updated_at: datetime | None = None
+
+
+class ActivePromoOut(BaseModel):
+    offer_id: UUID
+    title: str
+    text: str
+    button_text: str
+    tutor_name: str
+    seats_left: int
+
+
+@router.get("/offers/{offer_id}/promo", response_model=OfferPromoOut)
+async def get_offer_promo(
+    offer_id: UUID,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> OfferPromoOut:
+    """Настройки рекламной плашки набора (только владелец набора)."""
+    o = await _own(session, offer_id, principal)
+    promo = await session.get(OfferPromo, o.id)
+    dismissed = int(
+        await session.scalar(
+            select(func.count()).select_from(OfferPromoDismissal).where(OfferPromoDismissal.offer_id == o.id)
+        )
+        or 0
+    )
+    if promo is None:
+        return OfferPromoOut(
+            offer_id=o.id,
+            enabled=False,
+            text=f"Открыт набор в группу «{o.title}»!",
+            button_text="Записаться",
+            target_group_ids=[],
+            dismissed_count=dismissed,
+        )
+    return OfferPromoOut(
+        offer_id=o.id,
+        enabled=promo.enabled,
+        text=promo.text,
+        button_text=promo.button_text,
+        target_group_ids=list(promo.target_group_ids or []),
+        dismissed_count=dismissed,
+        updated_at=promo.updated_at,
+    )
+
+
+@router.put("/offers/{offer_id}/promo", response_model=OfferPromoOut)
+async def save_offer_promo(
+    offer_id: UUID,
+    body: OfferPromoIn,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> OfferPromoOut:
+    """Включить, настроить или выключить рекламную плашку набора для выбранных классов педагога."""
+    o = await _own(session, offer_id, principal)
+    if o.status in (OFFER_CANCELLED, OFFER_CLOSED) and body.enabled:
+        raise ApiError(409, "offer_closed", "Нельзя запустить рекламу закрытого или отменённого набора")
+
+    text = body.text.strip()
+    btn = body.button_text.strip() or "Записаться"
+    group_ids = list(dict.fromkeys(body.target_group_ids))
+
+    if body.enabled:
+        if not text:
+            raise ApiError(422, "promo_text_required", "Укажите текст рекламной плашки")
+        if not group_ids:
+            raise ApiError(422, "promo_groups_required", "Выберите хотя бы один класс или группу")
+
+    # Проверяем через classroom, что все выбранные классы принадлежат этому педагогу.
+    if group_ids:
+        my_groups = await classroom.get(f"/internal/teachers/{principal.user_id}/groups")
+        allowed = {UUID(g["id"]) for g in (my_groups or [])}
+        if not set(group_ids).issubset(allowed):
+            raise ApiError(403, "foreign_group", "Можно выбирать только свои активные классы и группы")
+
+    promo = await session.get(OfferPromo, o.id)
+    if promo is None:
+        promo = OfferPromo(
+            offer_id=o.id,
+            tutor_id=principal.user_id,
+            enabled=body.enabled,
+            text=text,
+            button_text=btn,
+            target_group_ids=group_ids,
+        )
+        session.add(promo)
+    else:
+        promo.enabled = body.enabled
+        promo.text = text
+        promo.button_text = btn
+        promo.target_group_ids = group_ids
+        promo.updated_at = datetime.now(UTC)
+
+    await session.commit()
+    dismissed = int(
+        await session.scalar(
+            select(func.count()).select_from(OfferPromoDismissal).where(OfferPromoDismissal.offer_id == o.id)
+        )
+        or 0
+    )
+    return OfferPromoOut(
+        offer_id=o.id,
+        enabled=promo.enabled,
+        text=promo.text,
+        button_text=promo.button_text,
+        target_group_ids=list(promo.target_group_ids or []),
+        dismissed_count=dismissed,
+        updated_at=promo.updated_at,
+    )
+
+
+@router.get("/promos/active", response_model=list[ActivePromoOut])
+async def active_promos(
+    principal: Principal = Depends(student),
+    session: AsyncSession = Depends(db.session),
+) -> list[ActivePromoOut]:
+    """Активные рекламные плашки наборов для текущего ученика (по его классам, без уже записанных и закрытых)."""
+    try:
+        raw_groups = await classroom.get(f"/internal/students/{principal.user_id}/groups")
+    except ApiError:
+        return []
+    group_ids = [UUID(g) for g in (raw_groups or [])]
+    if not group_ids:
+        return []
+
+    rows = (
+        await session.execute(
+            select(OfferPromo, GroupOffer)
+            .join(GroupOffer, GroupOffer.id == OfferPromo.offer_id)
+            .where(
+                OfferPromo.enabled.is_(True),
+                OfferPromo.target_group_ids.overlap(group_ids),
+                GroupOffer.status.in_((OFFER_RECRUITING, OFFER_STARTED)),
+            )
+            .order_by(OfferPromo.updated_at.desc())
+        )
+    ).all()
+    if not rows:
+        return []
+
+    offer_ids = [o.id for _, o in rows]
+    enrolled = set(
+        (
+            await session.execute(
+                select(GroupEnrollment.offer_id).where(
+                    GroupEnrollment.offer_id.in_(offer_ids),
+                    GroupEnrollment.student_id == principal.user_id,
+                )
+            )
+        ).scalars()
+    )
+    dismissed = set(
+        (
+            await session.execute(
+                select(OfferPromoDismissal.offer_id).where(
+                    OfferPromoDismissal.offer_id.in_(offer_ids),
+                    OfferPromoDismissal.student_id == principal.user_id,
+                )
+            )
+        ).scalars()
+    )
+    counts = await _counts(session, offer_ids)
+    names = await profiles.names(session, {o.tutor_id for _, o in rows})
+
+    out: list[ActivePromoOut] = []
+    for promo, o in rows:
+        if o.id in enrolled or o.id in dismissed:
+            continue
+        cnt = counts.get(o.id, 0)
+        if not joinable(o, cnt):
+            continue
+        out.append(
+            ActivePromoOut(
+                offer_id=o.id,
+                title=o.title,
+                text=promo.text,
+                button_text=promo.button_text or "Записаться",
+                tutor_name=names.get(o.tutor_id, "Преподаватель"),
+                seats_left=max(0, o.max_students - cnt),
+            )
+        )
+    return out
+
+
+@router.post("/promos/{offer_id}/dismiss", status_code=204)
+async def dismiss_promo(
+    offer_id: UUID,
+    principal: Principal = Depends(student),
+    session: AsyncSession = Depends(db.session),
+) -> None:
+    """Ученик закрыл рекламную плашку навсегда."""
+    existing = await session.get(OfferPromoDismissal, (offer_id, principal.user_id))
+    if existing is None:
+        # Проверяем, что набор существует (чтобы не получить FK error на мусорном UUID).
+        if await session.get(GroupOffer, offer_id) is None:
+            return
+        session.add(OfferPromoDismissal(offer_id=offer_id, student_id=principal.user_id))
+        await session.commit()
 
 
 # ---------- администратор ----------

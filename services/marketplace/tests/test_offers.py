@@ -142,3 +142,42 @@ async def test_admin_removes_offer(client):
     assert (await outbox("marketplace.group_offer.cancelled"))[0]["data"]["student_ids"] == [str(a)]
     assert (await outbox("marketplace.group_offer.removed"))[0]["data"]["reason"] == "Реклама чужого сайта"
     assert (await client.get("/offers")).json() == []
+
+
+async def test_offer_promo_targeting_and_dismiss(client, fakes):
+    """Рекламная плашка набора для выбранных классов педагога (решение №92): таргетинг, скрытие после записи и закрытия."""
+    maria, s_in, s_other = uuid4(), uuid4(), uuid4()
+    g1, g2, g_foreign = str(uuid4()), str(uuid4()), str(uuid4())
+    fakes.teacher_groups[str(maria)] = [g1, g2]
+    fakes.student_groups[str(s_in)] = [g1]
+    fakes.student_groups[str(s_other)] = [g2]
+
+    await person(maria, "Мария Иванова")
+    o = (await client.post("/offers", json=body(), headers=bearer(maria))).json()
+
+    # Нельзя выбрать чужой класс.
+    bad = await client.put(
+        f"/offers/{o['id']}/promo",
+        json={"enabled": True, "text": "Идёт набор!", "button_text": "Хочу", "target_group_ids": [g_foreign]},
+        headers=bearer(maria),
+    )
+    assert bad.status_code == 403
+
+    # Включаем рекламу только для g1.
+    saved = await client.put(
+        f"/offers/{o['id']}/promo",
+        json={"enabled": True, "text": "Открыт набор в группу ОГЭ!", "button_text": "Записаться", "target_group_ids": [g1]},
+        headers=bearer(maria),
+    )
+    assert saved.status_code == 200 and saved.json()["enabled"] is True
+
+    # Ученик из g1 видит плашку, ученик из g2 — нет.
+    promos_in = (await client.get("/promos/active", headers=bearer(s_in, STUDENT))).json()
+    assert len(promos_in) == 1 and promos_in[0]["text"] == "Открыт набор в группу ОГЭ!"
+    assert (await client.get("/promos/active", headers=bearer(s_other, STUDENT))).json() == []
+
+    # Ученик закрывает плашку навсегда — больше не появляется, счётчик закрытий у педагога = 1.
+    assert (await client.post(f"/promos/{o['id']}/dismiss", headers=bearer(s_in, STUDENT))).status_code == 204
+    assert (await client.get("/promos/active", headers=bearer(s_in, STUDENT))).json() == []
+    promo_state = (await client.get(f"/offers/{o['id']}/promo", headers=bearer(maria))).json()
+    assert promo_state["dismissed_count"] == 1

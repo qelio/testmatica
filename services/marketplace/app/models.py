@@ -277,6 +277,31 @@ class GroupEnrollment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class OfferPromo(Base):
+    """Рекламная плашка над шапкой для учеников выбранных классов педагога (решение №92)."""
+
+    __tablename__ = "offer_promos"
+    __table_args__ = (Index("ix_offer_promos_enabled", "enabled"),)
+
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey("group_offers.id", ondelete="CASCADE"), primary_key=True)
+    tutor_id: Mapped[UUID]
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    text: Mapped[str] = mapped_column(String(220), default="")
+    button_text: Mapped[str] = mapped_column(String(40), default="Записаться")
+    target_group_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class OfferPromoDismissal(Base):
+    """Ученик закрыл рекламную плашку набора — больше она ему не показывается."""
+
+    __tablename__ = "offer_promo_dismissals"
+
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey("group_offers.id", ondelete="CASCADE"), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(primary_key=True)
+    dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 TRIAL_PENDING, TRIAL_CONTINUE, TRIAL_STOP = "pending", "continue", "stop"
 
 
