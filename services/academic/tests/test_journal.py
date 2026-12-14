@@ -70,7 +70,7 @@ async def test_grade_validation(client, world, setup):
     type_id = await grade_type_id(client, t)
 
     blank = await put_grade(client, t, setup["past1"], anya, 5, type_id, "   ")
-    assert blank.status_code == 422
+    assert blank.status_code == 201 and blank.json()["comment"] == ""
     assert (await put_grade(client, t, setup["past1"], anya, 6, type_id)).status_code == 422
     future = await put_grade(client, t, setup["future"], anya, 5, type_id)
     assert future.json()["error"]["code"] == "lesson_not_started"
@@ -184,3 +184,64 @@ async def test_grade_types_managed_by_moderator(client, world, setup):
     assert "Тестовый" in [x["name"] for x in (await client.get("/grade-types?all=true", headers=moderator)).json()]
     used = await put_grade(client, t, setup["past1"], setup["anya"], 5, created.json()["id"])
     assert used.json()["error"]["code"] == "invalid_grade_type"
+
+
+async def test_weighted_average_and_periods(client, world, setup):
+    t, anya, gid = setup["teacher"], setup["anya"], setup["gid"]
+    moderator = bearer(uuid4(), ("moderator",))
+    hw_id = await grade_type_id(client, t, "Домашняя работа")
+    ctrl_id = await grade_type_id(client, t, "Контрольная работа")
+
+    # Задаём вес 3 для контрольной работы.
+    upd = await client.patch(f"/grade-types/{ctrl_id}", json={"weight": 3}, headers=moderator)
+    assert upd.status_code == 200 and upd.json()["weight"] == 3
+
+    # 3 (вес 1) + 5 (вес 3) => (3 + 15) / 4 = 4.5
+    assert (await put_grade(client, t, setup["past1"], anya, 3, hw_id, "")).status_code == 201
+    assert (await put_grade(client, t, setup["past2"], anya, 5, ctrl_id, "Молодец")).status_code == 201
+
+    # Сохраняем 2 триместра и проверяем, что id сохраняется при повторном сохранении.
+    saved = await client.put(
+        f"/groups/{gid}/periods",
+        json={
+            "periods": [
+                {"school_year": "2026/2027", "name": "1 триместр", "starts_on": "2026-09-01", "ends_on": "2026-11-30", "position": 0},
+                {"school_year": "2026/2027", "name": "2 триместр", "starts_on": "2026-12-01", "ends_on": "2027-02-28", "position": 1},
+            ]
+        },
+        headers=bearer(t),
+    )
+    assert saved.status_code == 200
+    p1 = saved.json()[0]
+
+    # Выставляем итоговую оценку за 1 триместр и за учебный год (по предмету журнала).
+    j0 = (await client.get("/journal", params={"group_id": str(gid), **period()}, headers=bearer(t))).json()
+    subj = j0["subject"]
+    pg1 = await client.put(
+        f"/groups/{gid}/period-grades",
+        json={"student_id": str(anya), "subject": subj, "period_id": p1["id"], "value": 5, "comment": "Отлично"},
+        headers=bearer(t),
+    )
+    assert pg1.status_code == 200 and pg1.json()["value"] == 5
+
+    pg_year = await client.put(
+        f"/groups/{gid}/period-grades",
+        json={"student_id": str(anya), "subject": subj, "school_year": "2026/2027", "value": 4},
+        headers=bearer(t),
+    )
+    assert pg_year.status_code == 200 and pg_year.json()["period_id"] is None and pg_year.json()["value"] == 4
+
+    j = (await client.get("/journal", params={"group_id": str(gid), **period()}, headers=bearer(t))).json()
+    anya_row = next(s for s in j["students"] if s["id"] == str(anya))
+    assert anya_row["stats"]["average"] == 4.5
+    assert len(j["periods"]) == 2
+    assert len(j["period_grades"]) == 2
+    assert j["can_manage_periods"] is True
+
+    # Снимаем итоговую оценку за период.
+    cleared = await client.put(
+        f"/groups/{gid}/period-grades",
+        json={"student_id": str(anya), "subject": subj, "period_id": p1["id"], "value": None},
+        headers=bearer(t),
+    )
+    assert cleared.status_code == 200 and cleared.json() is None

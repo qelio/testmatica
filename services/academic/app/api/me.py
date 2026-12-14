@@ -13,7 +13,7 @@ from .. import people, stats
 from ..deps import auth, db
 from ..models import Attendance, Grade
 from ..schemas import MyGrades, SubjectGrades
-from .journal import grade_out, type_names
+from .journal import grade_out, type_info
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -54,14 +54,14 @@ async def my_grades(
         teachers[key].add(a.teacher_id)
 
     names = await people.names(session, {t for ts in teachers.values() for t in ts})
-    types = await type_names(session)
+    types, weights = await type_info(session)
     subjects = [
         SubjectGrades(
             subject=subject,
             teacher_names=sorted(names.get(t, people.UNKNOWN_NAME) for t in teachers[subject]),
-            stats=stats.compute(by_subject_grades[subject], by_subject_marks[subject]),
-            grades=[grade_out(g, types) for g in by_subject_grades[subject]],
+            stats=stats.compute(by_subject_grades[subject], by_subject_marks[subject], weights),
+            grades=[grade_out(g, types, type_weights=weights) for g in by_subject_grades[subject]],
         )
         for subject in sorted(teachers, key=lambda s: (s == NO_SUBJECT, s))
     ]
-    return MyGrades(subjects=subjects, stats=stats.compute(grades, marks))
+    return MyGrades(subjects=subjects, stats=stats.compute(grades, marks, weights))

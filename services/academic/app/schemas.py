@@ -17,12 +17,14 @@ def _required_text(value: str) -> str:
 class GradeTypeOut(BaseModel):
     id: UUID
     name: str
+    weight: int = 1
     position: int
     is_active: bool
 
 
 class GradeTypeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    weight: int = Field(1, ge=1, le=5)
     position: int = 0
 
     _name = field_validator("name")(_required_text)
@@ -30,6 +32,7 @@ class GradeTypeCreate(BaseModel):
 
 class GradeTypeUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
+    weight: int | None = Field(None, ge=1, le=5)
     position: int | None = None
     is_active: bool | None = None
 
@@ -38,9 +41,12 @@ class GradeCreate(BaseModel):
     student_id: UUID
     value: int = Field(ge=1, le=5)
     grade_type_id: UUID
-    comment: str = Field(max_length=1000)
+    comment: str = Field("", max_length=1000)
 
-    _comment = field_validator("comment")(_required_text)
+    @field_validator("comment")
+    @classmethod
+    def _comment(cls, value: str) -> str:
+        return value.strip()
 
 
 class GradeUpdate(BaseModel):
@@ -51,7 +57,7 @@ class GradeUpdate(BaseModel):
     @field_validator("comment")
     @classmethod
     def _comment(cls, value: str | None) -> str | None:
-        return None if value is None else _required_text(value)
+        return None if value is None else value.strip()
 
 
 class GradeOut(BaseModel):
@@ -61,6 +67,7 @@ class GradeOut(BaseModel):
     title: str | None = Field(None, description="Название работы")
     student_id: UUID
     value: int
+    weight: int = 1
     grade_type_id: UUID
     grade_type: str
     comment: str
@@ -110,8 +117,71 @@ class JournalWork(BaseModel):
     id: UUID = Field(description="id выданной работы в assessment")
     title: str
     at: datetime = Field(description="Когда работа назначена")
+    grade_type: str = ""
+    weight: int = 1
     own: bool = True
     teacher_name: str | None = None
+
+
+class GradingPeriodIn(BaseModel):
+    id: UUID | None = None
+    school_year: str = Field("", max_length=20)
+    name: str = Field(min_length=1, max_length=80)
+    starts_on: date
+    ends_on: date
+    position: int = 0
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Укажите название периода")
+        return v
+
+    @field_validator("school_year")
+    @classmethod
+    def _year(cls, v: str) -> str:
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _dates(self) -> "GradingPeriodIn":
+        if self.ends_on < self.starts_on:
+            raise ValueError("Дата окончания не может быть раньше начала")
+        return self
+
+
+class GradingPeriodOut(BaseModel):
+    id: UUID
+    group_id: UUID
+    school_year: str
+    name: str
+    starts_on: date
+    ends_on: date
+    position: int
+
+
+class GradingPeriodsSave(BaseModel):
+    periods: list[GradingPeriodIn] = Field(default_factory=list, max_length=40)
+
+
+class PeriodGradeOut(BaseModel):
+    id: UUID
+    student_id: UUID
+    period_id: UUID | None = None
+    school_year: str = ""
+    value: int
+    comment: str = ""
+    updated_at: datetime
+
+
+class PeriodGradeSet(BaseModel):
+    student_id: UUID
+    subject: str | None = None
+    period_id: UUID | None = None
+    school_year: str = Field("", max_length=20)
+    value: int | None = Field(None, ge=1, le=5)
+    comment: str = Field("", max_length=1000)
 
 
 class JournalStudent(BaseModel):
@@ -131,6 +201,9 @@ class Journal(BaseModel):
     grades: list[GradeOut]
     attendance: list[AttendanceOut]
     stats: Stats
+    periods: list[GradingPeriodOut] = Field(default_factory=list)
+    period_grades: list[PeriodGradeOut] = Field(default_factory=list)
+    can_manage_periods: bool = False
 
 
 class SubjectGrades(BaseModel):

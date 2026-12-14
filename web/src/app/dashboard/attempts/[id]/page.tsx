@@ -20,7 +20,7 @@ export default function AttemptPage() {
   useRealtime((e) => {
     if (e.type === "assignment" && e.attempt_id === id && e.kind === "submitted") attempt.reload();
   });
-  if (attempt.error) return <Alert>{attempt.error}</Alert>;
+  if (attempt.error && !attempt.data) return <Alert>{attempt.error}</Alert>;
   if (!attempt.data) return <Spinner />;
   const teacher = attempt.data.student_id !== user?.id;
   // Оформление работы — из теста при назначении (решение №42); педагог видит работу так же, как ученик.

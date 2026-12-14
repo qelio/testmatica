@@ -499,7 +499,7 @@ export const schedule = {
 
 export type AttendanceStatus = "present" | "absent" | "late" | "sick";
 
-export type GradeType = { id: string; name: string; position: number; is_active: boolean };
+export type GradeType = { id: string; name: string; weight: number; position: number; is_active: boolean };
 
 export type Grade = {
   id: string;
@@ -509,6 +509,7 @@ export type Grade = {
   title?: string | null;
   student_id: string;
   value: number;
+  weight?: number;
   grade_type_id: string;
   grade_type: string;
   comment: string;
@@ -533,6 +534,35 @@ export type Stats = {
   attendance_rate: number | null;
 };
 
+export type GradingPeriod = {
+  id: string;
+  group_id: string;
+  school_year: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  position: number;
+};
+
+export type GradingPeriodInput = {
+  id?: string | null;
+  school_year: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  position?: number;
+};
+
+export type PeriodGrade = {
+  id: string;
+  student_id: string;
+  period_id: string | null;
+  school_year: string;
+  value: number;
+  comment: string;
+  updated_at: string;
+};
+
 export type Journal = {
   title: string;
   /** Предмет журнала; null — «Без предмета» (решение №59). */
@@ -551,11 +581,22 @@ export type Journal = {
     teacher_name: string | null;
   }[];
   /** Колонки оценок за тесты и ДЗ без привязки к уроку. */
-  works: { id: string; title: string; at: string; own: boolean; teacher_name: string | null }[];
+  works: {
+    id: string;
+    title: string;
+    at: string;
+    grade_type?: string;
+    weight?: number;
+    own: boolean;
+    teacher_name: string | null;
+  }[];
   students: { id: string; full_name: string; current: boolean; stats: Stats }[];
   grades: Grade[];
   attendance: { lesson_id: string; student_id: string; status: AttendanceStatus }[];
   stats: Stats;
+  periods: GradingPeriod[];
+  period_grades: PeriodGrade[];
+  can_manage_periods: boolean;
 };
 
 export type MyGrades = {
@@ -671,22 +712,30 @@ export const planning = {
 
 export const academic = {
   gradeTypes: (all = false) => api<GradeType[]>(`${AC}/grade-types${all ? "?all=true" : ""}`),
-  createGradeType: (name: string, position = 0) =>
-    api<GradeType>(`${AC}/grade-types`, { method: "POST", body: { name, position } }),
-  updateGradeType: (id: string, data: Partial<Pick<GradeType, "name" | "position" | "is_active">>) =>
+  createGradeType: (name: string, position = 0, weight = 1) =>
+    api<GradeType>(`${AC}/grade-types`, { method: "POST", body: { name, position, weight } }),
+  updateGradeType: (id: string, data: Partial<Pick<GradeType, "name" | "weight" | "position" | "is_active">>) =>
     api<GradeType>(`${AC}/grade-types/${id}`, { method: "PATCH", body: data }),
 
-  /** subject: undefined — первый журнал (предмет класса), null — «Без предмета». */
-  journal: (target: { group_id?: string; student_id?: string }, from: Date, to: Date, subject?: string | null) => {
+  /** subject: undefined — первый журнал (предмет класса), null — «Без предмета». Без from/to — весь журнал. */
+  journal: (target: { group_id?: string; student_id?: string }, from?: Date | null, to?: Date | null, subject?: string | null) => {
     const t = target.group_id ? `group_id=${target.group_id}` : `student_id=${target.student_id}`;
+    const range = from && to ? `&${period(from, to)}` : "";
     const s = subject === undefined ? "" : `&subject=${encodeURIComponent(subject ?? "")}`;
-    return api<Journal>(`${AC}/journal?${t}&${period(from, to)}${s}`);
+    return api<Journal>(`${AC}/journal?${t}${range}${s}`);
   },
+  periods: (groupId: string) => api<GradingPeriod[]>(`${AC}/groups/${groupId}/periods`),
+  savePeriods: (groupId: string, periods: GradingPeriodInput[]) =>
+    api<GradingPeriod[]>(`${AC}/groups/${groupId}/periods`, { method: "PUT", body: { periods } }),
+  setPeriodGrade: (
+    groupId: string,
+    data: { student_id: string; subject: string | null; period_id?: string | null; school_year?: string; value: number | null; comment?: string },
+  ) => api<PeriodGrade | null>(`${AC}/groups/${groupId}/period-grades`, { method: "PUT", body: data }),
   setAttendance: (lessonId: string, studentId: string, status: AttendanceStatus | null) =>
     api<void>(`${AC}/lessons/${lessonId}/attendance/${studentId}`, { method: "PUT", body: { status } }),
   allPresent: (lessonId: string) => api<void>(`${AC}/lessons/${lessonId}/attendance/all-present`, { method: "POST" }),
-  addGrade: (lessonId: string, data: { student_id: string; value: number; grade_type_id: string; comment: string }) =>
-    api<Grade>(`${AC}/lessons/${lessonId}/grades`, { method: "POST", body: data }),
+  addGrade: (lessonId: string, data: { student_id: string; value: number; grade_type_id: string; comment?: string }) =>
+    api<Grade>(`${AC}/lessons/${lessonId}/grades`, { method: "POST", body: { ...data, comment: data.comment ?? "" } }),
   updateGrade: (id: string, data: { value?: number; grade_type_id?: string; comment?: string }) =>
     api<Grade>(`${AC}/grades/${id}`, { method: "PATCH", body: data }),
   deleteGrade: (id: string) => api<void>(`${AC}/grades/${id}`, { method: "DELETE" }),
