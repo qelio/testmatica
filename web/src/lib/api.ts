@@ -1081,6 +1081,13 @@ export type EgePdfDraft = {
 
 export type FailedTest = { number: number; input: string; expected: string; output: string };
 
+export type CodeCaseSummary = {
+  number: number;
+  status: string;
+  time_ms?: number | null;
+  error?: string | null;
+};
+
 export type Submission = {
   id: string;
   task_id: string;
@@ -1100,6 +1107,7 @@ export type Submission = {
   reviewed_at?: string | null;
   created_at: string;
   checked_at: string | null;
+  code_cases?: CodeCaseSummary[] | null;
   run_log: { number: number; status: string; time_ms: number; output: string; error: string }[] | null;
   task_title?: string | null;
   task_type?: TaskType | null;

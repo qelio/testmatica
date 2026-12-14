@@ -207,6 +207,15 @@ class FailedTestOut(TestIn):
     output: str
 
 
+class CodeCaseSummary(BaseModel):
+    """Безопасная сводка по тесту для ученика: статус, время и текст ошибки кода (без скрытых входов/выходов)."""
+
+    number: int
+    status: str
+    time_ms: int | None = None
+    error: str | None = None
+
+
 class SubmissionOut(BaseModel):
     failed_test: FailedTestOut | None = None
     forbidden_word: str | None = None
@@ -225,6 +234,7 @@ class SubmissionOut(BaseModel):
     created_at: datetime
     checked_at: datetime | None
     reviewed_at: datetime | None = Field(None, description="Когда проверил или изменил педагог")
+    code_cases: list[CodeCaseSummary] | None = None
     run_log: list[dict[str, Any]] | None = Field(None, description="Протокол прогона — только педагогу")
     task_title: str | None = Field(None, description="Название задачи — в истории ученика для педагога")
     task_type: str | None = None

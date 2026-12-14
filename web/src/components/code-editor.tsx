@@ -15,6 +15,7 @@ export function CodeEditor({
   minHeight = "200px",
   label = "Код",
   presentation,
+  headerAction,
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -22,6 +23,7 @@ export function CodeEditor({
   minHeight?: string;
   label?: string;
   presentation?: "dark-panel";
+  headerAction?: React.ReactNode;
 }) {
   const dark = useDarkMode();
   const panel = presentation === "dark-panel";
@@ -31,9 +33,12 @@ export function CodeEditor({
       aria-label={label}
     >
       {panel && (
-        <div className="flex items-center gap-2 border-b border-code-line px-4 py-2 font-mono text-xs font-medium text-code-label">
-          <CodeXml size={16} aria-hidden="true" />
-          Python
+        <div className="flex items-center justify-between gap-2 border-b border-code-line px-3.5 py-2 font-mono text-xs font-medium text-code-label">
+          <span className="inline-flex items-center gap-2">
+            <CodeXml size={16} aria-hidden="true" />
+            Python
+          </span>
+          {headerAction}
         </div>
       )}
       <CodeMirror

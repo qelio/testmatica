@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -7,7 +8,7 @@ from testmatica_common.auth import Principal
 
 from . import access
 from .models import CHOICE, Exam, ExamItem, Person, Submission, Task, Topic
-from .schemas import ExamLabel, FileRef, OptionOut, SubmissionOut, TaskOut, TaskSummary
+from .schemas import CodeCaseSummary, ExamLabel, FileRef, OptionOut, SubmissionOut, TaskOut, TaskSummary
 
 
 async def names(session: AsyncSession, ids) -> dict[UUID, str]:
@@ -83,11 +84,31 @@ async def full(session: AsyncSession, t: Task, p: Principal | None, key: bool | 
     )
 
 
+def _code_cases(run_log: list[dict[str, Any]] | None) -> list[CodeCaseSummary] | None:
+    if not isinstance(run_log, list) or not run_log:
+        return None
+    out: list[CodeCaseSummary] = []
+    for i, c in enumerate(run_log, start=1):
+        if not isinstance(c, dict):
+            continue
+        status = str(c.get("status") or "")
+        err = (str(c.get("error") or "").strip()[:800] or None) if status != "passed" else None
+        out.append(
+            CodeCaseSummary(
+                number=int(c.get("number") or i),
+                status=status,
+                time_ms=c.get("time_ms"),
+                error=err,
+            )
+        )
+    return out or None
+
+
 def submission_out(s: Submission, with_log: bool, urls: dict[str, str] | None = None) -> SubmissionOut:
     urls = urls or {}
     return SubmissionOut(
         id=s.id, task_id=s.task_id, student_id=s.student_id, context_type=s.context_type, context_id=s.context_id,
         answer=s.answer, files=[FileRef(**f, url=urls.get(f["id"])) for f in s.files], status=s.status, score=s.score,
         failed_case=s.failed_case, failure=s.failure, failed_test=s.failed_test, forbidden_word=s.forbidden_word, teacher_comment=s.teacher_comment, created_at=s.created_at,
-        checked_at=s.checked_at, reviewed_at=s.reviewed_at, run_log=s.run_log if with_log else None,
+        checked_at=s.checked_at, reviewed_at=s.reviewed_at, code_cases=_code_cases(s.run_log), run_log=s.run_log if with_log else None,
     )

@@ -66,11 +66,14 @@ function VideoPlayer({ material, signedIn }: { material: Material; signedIn: boo
   );
 }
 
-/** n — номер материала в модуле: виден в игровых оформлениях курса (кружок у заголовка). */
-export function MaterialView({ material, n, onFavorite, onStudied, onSolved, numbered = false }: {
+/** n — номер материала в модуле: виден в игровых оформлениях курса (кружок у заголовка).
+ * embedded — компактный вид внутри единой карточки шага (пошаговый курс, решение №93). */
+export function MaterialView({ material, n, onFavorite, onStudied, onSolved, numbered = false, embedded = false, actions }: {
   material: Material;
   n?: number;
   numbered?: boolean;
+  embedded?: boolean;
+  actions?: React.ReactNode;
   onFavorite?: (on: boolean) => void;
   onStudied?: (id: string) => void;
   onSolved?: (id: string) => void;
@@ -111,6 +114,101 @@ export function MaterialView({ material, n, onFavorite, onStudied, onSolved, num
   }, [signedIn, material.id, material.viewed, material.kind, onStudied]);
 
   const yt = material.kind === "link" && material.url ? youtubeId(material.url) : null;
+
+  // Компактный встроенный вид для пошагового модуля (решение №93): без лишних внешних рамок и пустот.
+  if (embedded) {
+    if (material.kind === "card") {
+      return (
+        <article ref={article} className="overflow-hidden rounded-xl border border-brand/30 bg-brand/[0.03]">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+            <button
+              type="button"
+              ref={toggle}
+              onClick={() => setExpanded(!showBody)}
+              aria-expanded={showBody}
+              aria-controls={bodyId}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold text-fg hover:text-brand-text sm:text-sm"
+            >
+              <BookOpen size={14} className="shrink-0 text-brand-text" aria-hidden="true" />
+              <span className="truncate">{material.title || "Теория"}</span>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`ml-auto shrink-0 text-fg-soft transition-transform ${showBody ? "rotate-180" : ""}`}
+              />
+            </button>
+            {actions}
+          </div>
+          {showBody && (
+            <div id={bodyId} className="border-t border-brand/20 bg-surface px-3.5 py-2.5">
+              <Markdown text={material.body} compact />
+            </div>
+          )}
+        </article>
+      );
+    }
+
+    return (
+      <article ref={article} className="space-y-2">
+        <header className="flex items-center justify-between gap-2">
+          <h2 className="min-w-0 text-base font-semibold leading-snug text-fg">{material.title}</h2>
+          <div className="flex shrink-0 items-center gap-1">
+            {actions}
+            {signedIn && (
+              <button
+                onClick={() => {
+                  const on = !favorite;
+                  setFavorite(on);
+                  content.favorite(material.id, on).catch(() => setFavorite(!on));
+                  onFavorite?.(on);
+                }}
+                aria-pressed={favorite}
+                aria-label={favorite ? "Убрать из избранного" : "В избранное"}
+                title={favorite ? "Убрать из избранного" : "В избранное"}
+                className={`grid h-7 w-7 place-items-center rounded-lg text-lg leading-none hover:bg-muted ${favorite ? "text-tutor" : "text-fg-soft hover:text-fg"}`}
+              >
+                {favorite ? "★" : "☆"}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {material.kind === "text" && <Markdown text={material.body} compact />}
+        {material.kind === "task" && material.task_id && (
+          <TaskSolver taskId={material.task_id} contextId={material.id} onSolved={onSolved} compact />
+        )}
+        {material.kind === "video" && <VideoPlayer material={material} signedIn={signedIn} />}
+        {material.kind === "pdf" && material.file?.url && (
+          <iframe src={material.file.url} title={material.title} className="h-[68vh] w-full rounded-xl border border-line" />
+        )}
+        {material.kind === "file" && material.file && (
+          <AttachmentView att={{ ...material.file, size: material.file.size ?? 0 }} />
+        )}
+        {material.kind === "link" && material.url && (
+          yt ? (
+            <div className="aspect-video overflow-hidden rounded-xl bg-black">
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${yt}`}
+                title={material.title}
+                allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full"
+              />
+            </div>
+          ) : (
+            <a
+              href={material.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl border border-line px-3.5 py-2 text-sm font-medium text-brand-text hover:bg-muted"
+            >
+              Открыть ссылку ↗<span className="max-w-72 truncate text-xs font-normal text-fg-soft">{new URL(material.url).hostname}</span>
+            </a>
+          )
+        )}
+      </article>
+    );
+  }
 
   return (
     <article ref={article} className={`tm-card rounded-2xl border bg-surface ${showBody ? "p-5 sm:p-6" : ""} ${material.kind === "card" && showBody ? "border-brand/40" : "border-line"}`}>

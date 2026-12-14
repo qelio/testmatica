@@ -401,9 +401,18 @@ async def test_numbered_module_materials_survive_revision(client, fakes):
     assert (await client.patch(f"/materials/{material}", json={"step_id": foreign_step}, headers=headers)).status_code == 422
     card = {"kind": "card", "title": "Пример", "body": "Теория", "step_id": step, "collapsed_by_default": True}
     task = {"kind": "task", "task_id": fakes.task(teacher, "Уравнение"), "step_id": step}
-    for data in (card, card | {"title": "Правило"}, task, task | {"task_id": fakes.task(teacher, "Корень")}):
+    for data in (card, task):
         response = await client.post(f"{endpoint}/materials", json=data, headers=headers)
         assert response.status_code == 201, response.text
+    # Решение №93: в каждом подразделе пошагового курса — не более 1 теор. карточки и не более 1 задачи.
+    dup_card = await client.post(f"{endpoint}/materials", json=card | {"title": "Правило"}, headers=headers)
+    assert dup_card.status_code == 409 and dup_card.json()["error"]["code"] == "card_already_exists"
+    dup_task = await client.post(f"{endpoint}/materials", json=task | {"task_id": fakes.task(teacher, "Корень")}, headers=headers)
+    assert dup_task.status_code == 409 and dup_task.json()["error"]["code"] == "task_already_exists"
+    # На другом подразделе (step_id=None) своя карточка разрешена, но перенести её в занятый step нельзя.
+    first_card = await client.post(f"{endpoint}/materials", json=card | {"step_id": None, "title": "Правило"}, headers=headers)
+    assert first_card.status_code == 201
+    assert (await client.patch(f"/materials/{first_card.json()['id']}", json={"step_id": step}, headers=headers)).status_code == 409
     assert (await client.delete(f"{endpoint}/steps/{step}", headers=headers)).status_code == 409
 
     decision = {"kind": "course", "author_id": str(teacher), "moderator_id": str(moderator), "decision": "approve", "comment": None}
@@ -418,7 +427,7 @@ async def test_numbered_module_materials_survive_revision(client, fakes):
     assert all(item["collapsed_by_default"] for item in cards)
     updated = await client.patch(f"/materials/{cards[0]['id']}", json={"collapsed_by_default": False}, headers=headers)
     assert updated.status_code == 200 and not updated.json()["collapsed_by_default"]
-    assert [item["kind"] for item in preview["materials"] if item["step_id"] == step] == ["card", "card", "task", "task"]
+    assert [item["kind"] for item in preview["materials"] if item["step_id"] == step] == ["card", "task"]
     first_task = next(item for item in preview["materials"] if item["kind"] == "task")
     assert not first_task["solved"]
     fakes.solved[str(teacher)] = {first_task["id"]}
