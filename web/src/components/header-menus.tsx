@@ -207,13 +207,46 @@ export function NotificationBell() {
 
 const ROLE_ICONS = { admin: UserCog, moderator: ShieldCheck, teacher: GraduationCap, student: BookOpen };
 
-export function HeaderRoleSwitch() {
+export function HeaderRoleSwitch({ variant = "inline" }: { variant?: "inline" | "bar" }) {
   const { activeRole, availableRoles, switchRole } = useAuth();
   const router = useRouter();
   if (availableRoles.length < 2) return null;
 
+  const select = (role: (typeof availableRoles)[number]) => {
+    if (role === activeRole) return;
+    switchRole(role);
+    router.replace("/dashboard");
+  };
+
+  if (variant === "bar") {
+    return (
+      <div className="relative z-10 flex h-12 items-center border-t border-line/60 px-3 sm:hidden">
+        <div role="group" aria-label="Режим работы" className="grid w-full auto-cols-fr grid-flow-col gap-1 rounded-xl bg-muted p-1">
+          {availableRoles.map((role) => {
+            const Icon = ROLE_ICONS[role];
+            const active = role === activeRole;
+            return (
+              <button
+                key={role}
+                type="button"
+                aria-pressed={active}
+                onClick={() => select(role)}
+                className={`flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${
+                  active ? "bg-surface text-brand-text shadow-xs" : "text-fg-soft hover:bg-surface/60 hover:text-fg"
+                }`}
+              >
+                <Icon size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{ROLE_LABELS[role]}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex shrink-0 max-sm:order-last max-sm:basis-full max-sm:justify-end max-sm:pb-2">
+    <div className="hidden shrink-0 sm:flex">
       <div role="group" aria-label="Режим работы" className="inline-flex h-10 items-stretch gap-0.5 rounded-xl bg-muted p-1">
         {availableRoles.map((role) => {
           const Icon = ROLE_ICONS[role];
@@ -225,12 +258,8 @@ export function HeaderRoleSwitch() {
               aria-label={ROLE_LABELS[role]}
               aria-pressed={active}
               title={ROLE_LABELS[role]}
-              onClick={() => {
-                if (active) return;
-                switchRole(role);
-                router.replace("/dashboard");
-              }}
-              className={`grid w-9 place-items-center rounded-lg ${active ? "bg-surface text-brand-text shadow-sm" : "text-fg-soft hover:bg-surface/60 hover:text-fg"}`}
+              onClick={() => select(role)}
+              className={`grid w-9 cursor-pointer place-items-center rounded-lg transition-colors ${active ? "bg-surface text-brand-text shadow-sm" : "text-fg-soft hover:bg-surface/60 hover:text-fg"}`}
             >
               <Icon size={17} aria-hidden="true" />
             </button>

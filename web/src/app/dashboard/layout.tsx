@@ -52,9 +52,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
       <PromoBanner enabled={role === "student"} />
       <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
         <HeaderSnow />
-        <div className={`relative z-10 flex h-18 items-center gap-2 px-3 sm:gap-3 sm:px-6 ${hasRoleSwitch ? "max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-3" : ""}`}>
+        <div className="relative z-10 flex h-16 items-center gap-1.5 px-3 sm:h-18 sm:gap-3 sm:px-6">
           <button
-            className="rounded-lg p-2 text-fg-soft hover:bg-muted lg:hidden"
+            className="cursor-pointer rounded-lg p-2 text-fg-soft hover:bg-muted lg:hidden"
             aria-label="Меню"
             onClick={() => setMenuOpen((v) => !v)}
           >
@@ -74,10 +74,10 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           >
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.8} /> : <PanelLeftClose size={20} strokeWidth={1.8} />}
           </button>
-          <Logo compact className="ml-1 sm:ml-4" />
+          <Logo compact className="ml-0.5 sm:ml-4" />
           <div className={hasRoleSwitch ? "contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3 md:justify-center md:max-lg:[&_kbd]:hidden" : "contents"}>
             <HeaderSearch key={role} roles={roles} className={hasRoleSwitch ? "md:max-w-md" : ""} />
-            <HeaderRoleSwitch />
+            <HeaderRoleSwitch variant="inline" />
           </div>
           <div className="flex items-center">
             <MessagesButton conversations={chats.list} failed={chats.failed} reload={chats.reload} />
@@ -85,11 +85,12 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           </div>
           <UserMenu />
         </div>
+        <HeaderRoleSwitch variant="bar" />
       </header>
 
       <div className="flex flex-1">
         <aside
-          className={`${menuOpen ? "flex" : "hidden"} fixed inset-x-0 top-18 bottom-0 z-10 flex-col overflow-y-auto border-r border-line bg-surface p-3 lg:sticky lg:flex lg:h-[calc(100dvh-4.5rem-1px)] lg:shrink-0 lg:transition-[width] ${hasRoleSwitch ? "max-sm:top-27" : ""} ${collapsed ? "lg:w-[4.25rem] lg:px-2.5" : "lg:w-64"}`}
+          className={`${menuOpen ? "flex" : "hidden"} fixed inset-x-0 top-16 bottom-0 z-10 flex-col overflow-y-auto border-r border-line bg-surface p-3 sm:top-18 lg:sticky lg:flex lg:h-[calc(100dvh-4.5rem-1px)] lg:shrink-0 lg:transition-[width] ${hasRoleSwitch ? "max-sm:top-28" : ""} ${collapsed ? "lg:w-[4.25rem] lg:px-2.5" : "lg:w-64"}`}
         >
           <nav className="space-y-1.5">
             {nav.map((section, si) => {
@@ -240,7 +241,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8">{children}</main>
         <ConsentGate />
       </div>
     </div>
