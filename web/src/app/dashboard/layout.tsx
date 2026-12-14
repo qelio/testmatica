@@ -1,6 +1,6 @@
 "use client";
 
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -24,6 +24,8 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const [menuOpen, setMenuOpen] = useState(false);
   // Свёрнутое меню (только иконки) — на широком экране; запоминается в браузере.
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  // Какие аккордеон-разделы меню открыты вручную; раздел текущей страницы открыт всегда при заходе.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const chats = useConversations(auth.status === "authenticated", pathname);
   const role = auth.activeRole;
   const supportBadge = useSupportBadge(auth.status === "authenticated", role === "admin" || role === "moderator", pathname);
@@ -61,7 +63,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             </svg>
           </button>
           <button
-            className="hidden rounded-lg p-2 text-fg-soft hover:bg-muted lg:block"
+            className="hidden cursor-pointer rounded-lg p-2 text-fg-soft transition-colors hover:bg-muted hover:text-fg lg:block"
             aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"}
             title={collapsed ? "Развернуть меню" : "Свернуть меню"}
             aria-expanded={!collapsed}
@@ -87,70 +89,156 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
 
       <div className="flex flex-1">
         <aside
-          className={`${menuOpen ? "block" : "hidden"} fixed inset-x-0 top-18 bottom-0 z-10 overflow-y-auto border-r border-line bg-surface p-3 lg:sticky lg:block lg:h-[calc(100dvh-4.5rem-1px)] lg:shrink-0 lg:transition-[width] ${hasRoleSwitch ? "max-sm:top-27" : ""} ${collapsed ? "lg:w-[4.25rem] lg:px-2.5" : "lg:w-64"}`}
+          className={`${menuOpen ? "flex" : "hidden"} fixed inset-x-0 top-18 bottom-0 z-10 flex-col overflow-y-auto border-r border-line bg-surface p-3 lg:sticky lg:flex lg:h-[calc(100dvh-4.5rem-1px)] lg:shrink-0 lg:transition-[width] ${hasRoleSwitch ? "max-sm:top-27" : ""} ${collapsed ? "lg:w-[4.25rem] lg:px-2.5" : "lg:w-64"}`}
         >
-          <nav>
-            {(() => {
-              let n = 0; // сквозной счётчик — цвета иконок идут по кругу через все группы
-              return nav.map((section, si) => (
-                <div key={section.title ?? si} className={si ? "mt-4" : ""}>
-                  {section.title &&
-                    (collapsed ? (
-                      <hr className="mx-2 mb-2 hidden border-line lg:block" />
-                    ) : null)}
-                  {section.title && (
-                    <p className={`mb-1 px-3 text-[11px] font-semibold tracking-wider text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
-                      {section.title}
-                    </p>
-                  )}
-                  <div className="space-y-1">
+          <nav className="space-y-1.5">
+            {nav.map((section, si) => {
+              // Верхние пункты без заголовка (Дашборд, Сообщения) — всегда на виду.
+              if (!section.title) {
+                return (
+                  <div key={`top-${si}`} className="space-y-1 pb-2.5">
                     {section.items.map((item) => {
-                      const i = n++;
                       const Icon = item.icon;
                       const count = item.badge ? badges[item.badge] : 0;
-                      // В свёрнутом меню подпись — во всплывающей подсказке, счётчик — точкой на иконке.
-                      const tip = collapsed ? `${item.title}${item.ready ? "" : " — скоро"}${count ? ` (${count})` : ""}` : undefined;
-                      const icon = (
-                        <span className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-lg ${ICON_TONES[i % ICON_TONES.length]}`}>
-                          <Icon size={16} strokeWidth={2.2} aria-hidden />
-                          {collapsed && count > 0 && <span className="absolute -top-1 -right-1 hidden h-2 w-2 rounded-full bg-brand lg:block" />}
-                        </span>
-                      );
-                      const label = <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:sr-only" : ""}`}>{item.title}</span>;
-                      return item.ready ? (
+                      const active = isActive(pathname, item.href);
+                      const tip = collapsed ? `${item.title}${count ? ` (${count})` : ""}` : undefined;
+                      return (
                         <Link
                           key={item.href}
                           href={item.href}
                           title={tip}
                           onClick={() => setMenuOpen(false)}
-                          className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${collapsed ? "lg:justify-center lg:px-0" : ""} ${isActive(pathname, item.href) ? "bg-brand/10 text-brand-text" : "text-fg hover:bg-muted"}`}
+                          className={`flex cursor-pointer items-center gap-3.5 rounded-xl px-3.5 py-3 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${collapsed ? "lg:justify-center lg:px-0" : ""} ${
+                            active
+                              ? "bg-brand/12 font-semibold text-brand-text"
+                              : "text-fg hover:bg-muted/75"
+                          }`}
                         >
-                          {icon}
-                          {label}
+                          <span className="relative shrink-0">
+                            <Icon size={19} strokeWidth={1.8} className={active ? "text-brand-text" : "text-fg-soft"} aria-hidden />
+                            {count > 0 && collapsed && (
+                              <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-brand ring-2 ring-surface" />
+                            )}
+                          </span>
+                          <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:sr-only" : ""}`}>{item.title}</span>
                           {count > 0 && (
-                            <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs text-on-brand ${collapsed ? "lg:hidden" : ""}`}>
+                            <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-on-brand ${collapsed ? "lg:hidden" : ""}`}>
                               {count}
                             </span>
                           )}
                         </Link>
-                      ) : (
-                        <span
-                          key={item.href}
-                          title={tip}
-                          className={`flex cursor-default items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-fg-soft ${collapsed ? "lg:justify-center lg:px-0 lg:opacity-60" : ""}`}
-                        >
-                          {icon}
-                          {label}
-                          <span className={`rounded-md bg-muted px-1.5 py-0.5 text-[11px] ${collapsed ? "lg:hidden" : ""}`}>скоро</span>
-                        </span>
                       );
                     })}
                   </div>
+                );
+              }
+
+              const SectionIcon = section.icon ?? section.items[0].icon;
+              const hasActive = section.items.some((item) => item.ready && isActive(pathname, item.href));
+              const sectionBadge = section.items.reduce((acc, it) => acc + (it.badge ? badges[it.badge] : 0), 0);
+              const isOpen = openSections[section.title] ?? hasActive;
+
+              const toggleSection = () => {
+                if (collapsed) {
+                  setCollapsed(false);
+                  saveCollapsed(false);
+                  setOpenSections((prev) => ({ ...prev, [section.title!]: true }));
+                  return;
+                }
+                setOpenSections((prev) => ({ ...prev, [section.title!]: !isOpen }));
+              };
+
+              return (
+                <div
+                  key={section.title}
+                  className={`rounded-2xl transition-colors ${!collapsed && isOpen ? "bg-muted/60 p-1" : ""}`}
+                >
+                  <button
+                    type="button"
+                    onClick={toggleSection}
+                    aria-expanded={!collapsed && isOpen}
+                    title={collapsed ? section.title : undefined}
+                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-xl px-3.5 py-3 text-left text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${collapsed ? "lg:justify-center lg:px-0" : ""} ${
+                      hasActive && (collapsed || !isOpen)
+                        ? "bg-brand/12 text-brand-text"
+                        : "text-fg hover:bg-muted/75"
+                    }`}
+                  >
+                    <span className="relative shrink-0">
+                      <SectionIcon
+                        size={19}
+                        strokeWidth={1.8}
+                        className={hasActive && (collapsed || !isOpen) ? "text-brand-text" : "text-fg-soft"}
+                        aria-hidden
+                      />
+                      {sectionBadge > 0 && (!isOpen || collapsed) && (
+                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-brand ring-2 ring-surface" />
+                      )}
+                    </span>
+                    <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:sr-only" : ""}`}>{section.title}</span>
+                    {!collapsed && (
+                      <ChevronDown
+                        size={16}
+                        strokeWidth={1.8}
+                        aria-hidden
+                        className={`shrink-0 text-fg-soft transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`}
+                      />
+                    )}
+                  </button>
+
+                  {!collapsed && isOpen && (
+                    <div className="mt-0.5 space-y-0.5 px-1.5 pb-1.5">
+                      {section.items.map((item) => {
+                        const ItemIcon = item.icon;
+                        const count = item.badge ? badges[item.badge] : 0;
+                        const active = isActive(pathname, item.href);
+                        return item.ready ? (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMenuOpen(false)}
+                            className={`flex cursor-pointer items-center gap-3 rounded-xl py-2.5 pr-3 pl-5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
+                              active
+                                ? "bg-surface font-semibold text-brand-text shadow-2xs"
+                                : "text-fg-soft hover:bg-surface/70 hover:text-fg"
+                            }`}
+                          >
+                            <ItemIcon
+                              size={16}
+                              strokeWidth={1.8}
+                              aria-hidden
+                              className={`shrink-0 ${active ? "text-brand-text" : "text-fg-soft"}`}
+                            />
+                            <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                            {count > 0 && (
+                              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-on-brand">
+                                {count}
+                              </span>
+                            )}
+                          </Link>
+                        ) : (
+                          <span
+                            key={item.href}
+                            className="flex cursor-default items-center gap-3 rounded-xl py-2.5 pr-3 pl-5 text-sm text-fg-soft/60"
+                          >
+                            <ItemIcon size={16} strokeWidth={1.7} aria-hidden className="shrink-0 opacity-60" />
+                            <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                            <span className="rounded-md bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fg-soft">
+                              скоро
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              ));
-            })()}
+              );
+            })}
           </nav>
-          {APP_VERSION && <p className={`mt-4 px-3 text-xs text-fg-soft ${collapsed ? "lg:hidden" : ""}`}>Версия {APP_VERSION}</p>}
+          <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
+            <p>© 2026 Тестматика</p>
+            <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
+          </div>
         </aside>
         <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
         <ConsentGate />
@@ -160,16 +248,6 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
 }
 
 const COLLAPSED_KEY = "tm:sidebar-collapsed";
-
-// Цветные плашки иконок меню — по кругу; классы целиком, чтобы Tailwind их нашёл.
-const ICON_TONES = [
-  "bg-brand/15 text-brand-text",
-  "bg-pink/15 text-pink",
-  "bg-sky/15 text-sky",
-  "bg-sun/20 text-sun",
-  "bg-mint/15 text-mint",
-  "bg-grape/15 text-grape",
-];
 
 function readCollapsed(): boolean {
   try {
