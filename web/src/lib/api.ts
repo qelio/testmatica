@@ -1056,7 +1056,9 @@ export const moderation = {
 
 // ---- assessment (банк задач) ----
 
-export type TaskType = "choice" | "short" | "long" | "code";
+import type { RobotConfig } from "@/lib/kumir";
+
+export type TaskType = "choice" | "short" | "long" | "code" | "robot";
 export type TaskStatus = CourseStatus;
 
 export type TaskSummary = {
@@ -1091,6 +1093,7 @@ export type TaskFull = TaskSummary & {
   time_limit_s: number | null;
   memory_limit_mb: number | null;
   tests: { input: string; expected: string }[] | null;
+  robot_config?: RobotConfig | null;
   review_comment: string | null;
   can_edit: boolean;
   multiple: boolean;
@@ -1116,6 +1119,7 @@ export type TaskInput = {
   time_limit_s: number;
   memory_limit_mb: number;
   tests: { input: string; expected: string }[];
+  robot_config?: RobotConfig | null;
 };
 
 export type EgePdfDraft = {

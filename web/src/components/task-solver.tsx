@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
 import { Markdown } from "@/components/markdown";
+import { defaultRobotConfig } from "@/components/robot/robot-editor";
+import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { Alert, Badge, Button, Modal, Spinner } from "@/components/ui";
 import { assessment, type FailedTest, type SolveView, type Submission } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -14,6 +16,7 @@ import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { DIFFICULTY_LABELS, FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
 import { errorText, useLoad } from "@/lib/hooks";
+import { DEFAULT_KUMIR_STARTER } from "@/lib/kumir";
 
 export function resultText(s: Submission): { text: string; tone: "ok" | "warn" | "neutral" | "brand" } {
   switch (s.status) {
@@ -234,7 +237,9 @@ function Solver({
   const last = view.submissions[0];
   const [selected, setSelected] = useState<string[]>([]);
   const [text, setText] = useState("");
-  const [code, setCode] = useState(last?.answer.code ?? task.starter_code);
+  const [code, setCode] = useState(
+    last?.answer.code ?? (task.type === "robot" ? task.starter_code || DEFAULT_KUMIR_STARTER : task.starter_code),
+  );
   const [inspectSub, setInspectSub] = useState<Submission | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const uploads = useUploads("answer", 5);
@@ -256,15 +261,18 @@ function Solver({
     return () => clearInterval(t);
   }, [checking, reload]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitAnswer() {
     setBusy(true);
     setError(undefined);
     try {
       const answer =
-        task.type === "choice" ? { option_ids: selected } : task.type === "code" ? { code } : { text };
+        task.type === "choice"
+          ? { option_ids: selected }
+          : task.type === "code" || task.type === "robot"
+            ? { code }
+            : { text };
       await assessment.answer(task.id, contextId, answer, uploads.ids, contextType);
-      if (task.type !== "code") {
+      if (task.type !== "code" && task.type !== "robot") {
         setText("");
         uploads.clear();
       }
@@ -276,18 +284,23 @@ function Solver({
     }
   }
 
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitAnswer();
+  }
+
   const disabled =
     busy ||
     checking ||
     uploads.busy ||
     (task.type === "choice" && !selected.length) ||
     (task.type === "short" && !text.trim()) ||
-    (task.type === "code" && !code.trim()) ||
+    ((task.type === "code" || task.type === "robot") && !code.trim()) ||
     (task.type === "long" && !text.trim() && !uploads.ids.length) ||
     (task.type === "long" && task.file_mode === "required" && !uploads.ids.length);
   const submitButton = (
     <Button type="submit" loading={busy || checking} disabled={disabled}>
-      {task.type === "code" ? "Отправить на проверку" : "Ответить"}
+      {task.type === "code" || task.type === "robot" ? "Отправить на проверку" : "Ответить"}
     </Button>
   );
 
@@ -404,7 +417,16 @@ function Solver({
             )}
           </div>
         )}
-        {task.type !== "short" && !(split && task.type === "code") && <div>{submitButton}</div>}
+        {task.type === "robot" && (
+          <RobotWorkspace
+            config={task.robot_config ?? defaultRobotConfig()}
+            code={code}
+            onChange={setCode}
+            onSubmit={() => void submitAnswer()}
+            submitting={busy}
+          />
+        )}
+        {task.type !== "short" && task.type !== "robot" && !(split && task.type === "code") && <div>{submitButton}</div>}
       </form>
     );
 
@@ -417,11 +439,13 @@ function Solver({
     </details>
   );
 
+  const isCodeLike = task.type === "code" || task.type === "robot";
+
   const codeResultBlock =
-    task.type === "code" && last ? <CodeCheckConsole submission={last} /> : null;
+    isCodeLike && last ? <CodeCheckConsole submission={last} /> : null;
 
   const codeHistoryCard =
-    task.type === "code" && view.submissions.length > 0 ? (
+    isCodeLike && view.submissions.length > 0 ? (
       <div className="tm-card space-y-2 rounded-2xl border border-line bg-surface p-4">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-fg-soft">
@@ -513,7 +537,7 @@ function Solver({
   );
 
   const nonCodeSubmissionsBlock =
-    task.type !== "code" && view.submissions.length > 0 ? (
+    !isCodeLike && view.submissions.length > 0 ? (
       <div>
         <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-fg-soft">Мои попытки</h3>
         <ul className="space-y-1.5">
@@ -539,6 +563,27 @@ function Solver({
         </ul>
       </div>
     ) : null;
+
+  if (split && task.type === "robot") {
+    return (
+      <>
+        {inspectModal}
+        <div className="space-y-4">
+          <div className="tm-card space-y-2.5 rounded-2xl border border-line bg-surface p-4">
+            {header}
+            {beforeStatement}
+            <Markdown text={task.statement} compact />
+            {explanationBlock}
+          </div>
+          <div className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-4">
+            {answerForm}
+            {codeResultBlock}
+          </div>
+          {codeHistoryCard}
+        </div>
+      </>
+    );
+  }
 
   if (split) {
     return (

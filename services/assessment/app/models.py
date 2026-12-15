@@ -13,8 +13,9 @@ CHOICE = "choice"  # выбор одного или нескольких вар�
 SHORT = "short"  # слово, число, фраза — точное совпадение или шаблон (regex)
 LONG = "long"  # развёрнутый ответ, возможен файл — проверяет педагог
 CODE = "code"  # программа на Python, прогон тест-кейсов в песочнице
-TYPES = (CHOICE, SHORT, LONG, CODE)
-AUTO_TYPES = (CHOICE, SHORT, CODE)  # только такие можно добавлять в курсы библиотеки
+ROBOT = "robot"  # исполнитель Робот на языке Кумир
+TYPES = (CHOICE, SHORT, LONG, CODE, ROBOT)
+AUTO_TYPES = (CHOICE, SHORT, CODE, ROBOT)  # только такие можно добавлять в курсы библиотеки
 SOLUTION_FILE_TYPES = (CHOICE, SHORT)  # в тесте к ним можно запросить файл с решением
 
 # Статусы, как у курсов: приватная задача сразу доступна автору; в публичный банк — через модерацию.
@@ -135,7 +136,7 @@ TASK_NUMBER_SEQ = Sequence("task_number_seq", start=100001)
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (
-        CheckConstraint("type IN ('choice', 'short', 'long', 'code')", name="type_valid"),
+        CheckConstraint("type IN ('choice', 'short', 'long', 'code', 'robot')", name="type_valid"),
         CheckConstraint("status IN ('private', 'pending', 'published', 'rejected', 'removed')", name="status_valid"),
         CheckConstraint("difficulty BETWEEN 1 AND 3", name="difficulty_valid"),
         CheckConstraint("file_mode IN ('none', 'optional', 'required')", name="file_mode_valid"),
@@ -174,6 +175,8 @@ class Task(Base):
     show_failed_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     time_limit_s: Mapped[float | None] = mapped_column(Float)
     memory_limit_mb: Mapped[int | None]
+    # Исполнитель Робот (Кумир): {"fields": [...], "max_steps": 1000}
+    robot_config: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     status: Mapped[str] = mapped_column(String(10), default=PRIVATE)
     review_comment: Mapped[str | None] = mapped_column(Text)

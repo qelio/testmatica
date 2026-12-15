@@ -7,6 +7,8 @@ import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
 import { Markdown } from "@/components/markdown";
 import { ReviewForm } from "@/components/review-form";
+import { defaultRobotConfig } from "@/components/robot/robot-editor";
+import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button } from "@/components/ui";
 import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
@@ -14,6 +16,7 @@ import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
 import { errorText } from "@/lib/hooks";
+import { DEFAULT_KUMIR_STARTER } from "@/lib/kumir";
 
 type Answer = Submission["answer"];
 
@@ -183,7 +186,9 @@ function AnswerInput({
   const [restoredDraft] = useState<Answer | null>(() => readLocalDraft(attemptId, task.id));
   const [selected, setSelected] = useState<string[]>(restoredDraft?.option_ids ?? item.answer?.option_ids ?? []);
   const [text, setText] = useState(restoredDraft?.text ?? item.answer?.text ?? "");
-  const [code, setCode] = useState(restoredDraft?.code ?? item.answer?.code ?? task.starter_code);
+  const [code, setCode] = useState(
+    restoredDraft?.code ?? item.answer?.code ?? (task.type === "robot" ? task.starter_code || DEFAULT_KUMIR_STARTER : task.starter_code),
+  );
   const [files, setFiles] = useState(item.files);
   const uploads = useUploads("answer", 5);
   const [state, setState] = useState<SaveState>(
@@ -230,7 +235,7 @@ function AnswerInput({
 
   function current(): Answer {
     if (task.type === "choice") return { option_ids: selected };
-    if (task.type === "code") return { code };
+    if (task.type === "code" || task.type === "robot") return { code };
     return { text };
   }
 
@@ -447,6 +452,16 @@ function AnswerInput({
           )}
         </div>
       )}
+      {task.type === "robot" && (
+        <RobotWorkspace
+          config={task.robot_config ?? defaultRobotConfig()}
+          code={code}
+          onChange={(v) => {
+            setCode(v);
+            enqueue({ code: v });
+          }}
+        />
+      )}
       {withFiles && (
         <div className={`flex flex-wrap items-center gap-2 ${item.solution_file ? "rounded-xl border border-dashed border-line px-3 py-2.5" : ""}`}>
           {files.map((f) => (
@@ -539,7 +554,7 @@ function AnswerReadonly({ item, teacher }: { item: AttemptTask; teacher: boolean
       {item.files.map((f) => (
         <AttachmentView key={f.id} att={f} />
       ))}
-      {task.type === "code" && answer?.code && <CodeEditor value={answer.code} readOnly minHeight="60px" />}
+      {(task.type === "code" || task.type === "robot") && answer?.code && <CodeEditor value={answer.code} readOnly minHeight="60px" />}
     </div>
   );
 }

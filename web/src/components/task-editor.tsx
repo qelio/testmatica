@@ -6,11 +6,13 @@ import { CodeEditor } from "@/components/code-editor";
 import { ExamItemsPicker } from "@/components/exams";
 import { Markdown } from "@/components/markdown";
 import { RichEditor } from "@/components/rich-editor";
+import { defaultRobotConfig, RobotEditor } from "@/components/robot/robot-editor";
 import { buildRubric, TopicSelect } from "@/components/topics";
 import { Alert, Button, Field, Select } from "@/components/ui";
 import { assessment, type EgePdfDraft, type TaskFull, type TaskInput, type TaskType, type Topic } from "@/lib/api";
 import { TASK_TYPE_LABELS } from "@/lib/format";
 import { errorText, useLoad } from "@/lib/hooks";
+import { DEFAULT_KUMIR_STARTER } from "@/lib/kumir";
 
 const TEXTAREA =
   "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
@@ -39,6 +41,7 @@ function fromTask(t?: TaskFull): TaskInput {
     time_limit_s: t?.time_limit_s ?? 2,
     memory_limit_mb: t?.memory_limit_mb ?? 128,
     tests: t?.tests ?? [{ input: "", expected: "" }],
+    robot_config: t?.robot_config ?? defaultRobotConfig(),
   };
 }
 
@@ -48,7 +51,7 @@ export function TaskEditor({
   imported,
   importTopics,
   batchRef,
-  types = ["choice", "short", "long", "code"],
+  types = ["choice", "short", "long", "code", "robot"],
   onSaved,
   onCancel,
 }: {
@@ -117,6 +120,7 @@ export function TaskEditor({
       tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       options: imported && form.type !== "choice" ? [] : form.options.filter((o) => o.text.trim()),
       answers: imported && form.type !== "short" ? [] : form.answers.filter((a) => a.value.trim()),
+      robot_config: form.type === "robot" ? (form.robot_config ?? defaultRobotConfig()) : null,
       explanation: explanation.filter(Boolean).join("\n\n"),
     };
   }
@@ -311,6 +315,24 @@ export function TaskEditor({
               + тест-кейс
             </button>
           </fieldset>
+        </div>
+      )}
+
+      {form.type === "robot" && (
+        <div className="space-y-4">
+          <RobotEditor
+            value={form.robot_config ?? defaultRobotConfig()}
+            onChange={(cfg) => set("robot_config", cfg)}
+          />
+          <div>
+            <span className="mb-1.5 block text-sm font-medium">Заготовка программы Кумир для ученика</span>
+            <textarea
+              rows={5}
+              value={form.starter_code || DEFAULT_KUMIR_STARTER}
+              onChange={(e) => set("starter_code", e.target.value)}
+              className={`${TEXTAREA} font-mono text-sm`}
+            />
+          </div>
         </div>
       )}
 

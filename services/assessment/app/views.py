@@ -59,6 +59,16 @@ async def summaries(session: AsyncSession, tasks: Sequence[Task]) -> list[TaskSu
     return [summary(t, authors, paths, labels) for t in tasks]
 
 
+def _robot_config_for(t: Task, key: bool) -> dict[str, Any] | None:
+    if not t.robot_config:
+        return None
+    if key:
+        return t.robot_config
+    # Для ученика скрываем поля с hidden=True (они проверяются на сервере при сдаче).
+    fields = [f for f in (t.robot_config.get("fields") or []) if not f.get("hidden")]
+    return {**t.robot_config, "fields": fields}
+
+
 async def full(session: AsyncSession, t: Task, p: Principal | None, key: bool | None = None) -> TaskOut:
     """key=True — показать ответы (задача из теста курса, который видит педагог)."""
     await session.refresh(t)
@@ -78,6 +88,7 @@ async def full(session: AsyncSession, t: Task, p: Principal | None, key: bool | 
         time_limit_s=t.time_limit_s,
         memory_limit_mb=t.memory_limit_mb,
         tests=[{"input": c.input, "expected": c.expected} for c in t.tests] if key else None,
+        robot_config=_robot_config_for(t, key),
         review_comment=t.review_comment if p is not None and (t.owner_id == p.user_id or access.is_staff(p)) else None,
         can_edit=p is not None and access.can_edit(t, p),
         multiple=t.type == CHOICE and sum(o.is_correct for o in t.options) > 1,

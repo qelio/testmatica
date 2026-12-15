@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import checker, class_access
+from . import checker, class_access, kumir
 from .deps import db, outbox
 from .models import (
     CHECKING,
@@ -29,6 +29,7 @@ from .models import (
     INCORRECT,
     PENDING_REVIEW,
     REVIEWED,
+    ROBOT,
     SHORT,
     SUBMITTED,
     Assignment,
@@ -164,6 +165,19 @@ def build_submission(task: Task, answer: dict, files: list[dict], student_id: UU
             return None
         # Код, который проверяет педагог (решение №49), — без прогона тестов.
         sub.answer, sub.status = {"code": code}, PENDING_REVIEW if manual_code else CHECKING
+    elif task.type == ROBOT:
+        code = answer.get("code") or ""
+        if not code.strip():
+            return None
+        sub.answer = {"code": code}
+        ok, run_log = kumir.evaluate_robot(code, task.robot_config or {})
+        sub.run_log = run_log
+        sub.status = CORRECT if ok else INCORRECT
+        if not ok:
+            failed = next((r for r in run_log if r.get("status") != "ok"), None)
+            if failed:
+                sub.failed_case = failed["index"] + 1
+                sub.failure = failed.get("status")
     else:
         text = (answer.get("text") or "").strip()
         if not text and not files:

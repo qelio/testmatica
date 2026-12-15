@@ -14,7 +14,7 @@ from .. import access, sharing, views
 from ..courses import course_task_visible
 from ..deps import auth, db, outbox
 from ..ege_pdf import MAX_BYTES, InvalidVariant, parse_variant
-from ..models import AUTO_TYPES, CODE, PENDING, PRIVATE, PUBLISHED, REJECTED, REMOVED, ExamItem, Task, TaskOption, TaskTest, Topic
+from ..models import AUTO_TYPES, CODE, PENDING, PRIVATE, PUBLISHED, REJECTED, REMOVED, ROBOT, ExamItem, Task, TaskOption, TaskTest, Topic
 from ..schemas import TaskIn, TaskOut, TaskPage, TopicMove
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -99,8 +99,13 @@ async def _apply(session: AsyncSession, task: Task, body: TaskIn) -> None:
     task.show_failed_test = body.type == CODE and body.show_failed_test
     if body.type == CODE:
         task.language, task.time_limit_s, task.memory_limit_mb = "python", body.time_limit_s, body.memory_limit_mb
+        task.robot_config = None
+    elif body.type == ROBOT:
+        task.language, task.time_limit_s, task.memory_limit_mb = "kumir", None, None
+        task.robot_config = body.robot_config.model_dump(mode="json") if body.robot_config else None
     else:
         task.language = task.time_limit_s = task.memory_limit_mb = None
+        task.robot_config = None
 
 
 async def _create_task(session: AsyncSession, body: TaskIn, principal: Principal) -> Task:
@@ -205,6 +210,7 @@ async def copy(task_id: UUID, principal: Principal = Depends(author), session: A
         answers=source.answers, starter_code=source.starter_code,
         forbidden_words=source.forbidden_words, show_failed_test=source.show_failed_test, time_limit_s=source.time_limit_s or 2,
         memory_limit_mb=source.memory_limit_mb or 128, tests=[{"input": c.input, "expected": c.expected} for c in source.tests],
+        robot_config=source.robot_config,
     )
     task = Task(owner_id=principal.user_id, status=PRIVATE, based_on_id=source.id)
     await _apply(session, task, body)

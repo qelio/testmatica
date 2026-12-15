@@ -5,7 +5,24 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-TaskType = Literal["choice", "short", "long", "code"]
+TaskType = Literal["choice", "short", "long", "code", "robot"]
+
+
+class RobotField(BaseModel):
+    name: str = Field("Поле 1", max_length=80)
+    width: int = Field(6, ge=2, le=16)
+    height: int = Field(6, ge=2, le=16)
+    start: tuple[int, int] = (0, 0)
+    target: tuple[int, int] | None = None
+    walls: list[str] = Field(default_factory=list, max_length=400)
+    paint_targets: list[tuple[int, int]] = Field(default_factory=list, max_length=256)
+    initial_painted: list[tuple[int, int]] = Field(default_factory=list, max_length=256)
+    hidden: bool = False
+
+
+class RobotConfig(BaseModel):
+    fields: list[RobotField] = Field(min_length=1, max_length=20)
+    max_steps: int = Field(1000, ge=10, le=5000)
 
 
 def _clean(value: str | None) -> str | None:
@@ -60,6 +77,7 @@ class TaskIn(BaseModel):
     time_limit_s: float = Field(2, gt=0, le=10)
     memory_limit_mb: int = Field(128, ge=32, le=512)
     tests: list[TestIn] = Field(default_factory=list, max_length=50)
+    robot_config: RobotConfig | None = None
 
     _title = field_validator("title")(_clean)
 
@@ -87,6 +105,8 @@ class TaskIn(BaseModel):
             raise ValueError("Укажите правильный ответ")
         if self.type == "code" and not self.tests:
             raise ValueError("Добавьте хотя бы один тест-кейс")
+        if self.type == "robot" and (self.robot_config is None or not self.robot_config.fields):
+            raise ValueError("Добавьте хотя бы одно поле для Робота")
         if self.type != "long":
             self.file_mode = "none"
         return self
@@ -167,6 +187,7 @@ class TaskOut(TaskSummary):
     forbidden_words: list[str]
     show_failed_test: bool
     tests: list[TestIn] | None
+    robot_config: dict[str, Any] | None = None
     review_comment: str | None
     can_edit: bool
     multiple: bool = Field(description="Выбор ответа: несколько правильных вариантов")
