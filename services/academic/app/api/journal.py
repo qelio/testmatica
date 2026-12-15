@@ -13,27 +13,36 @@ from testmatica_common.errors import ApiError
 
 from .. import people, stats
 from ..deps import auth, classroom, db, outbox, schedule
-from ..models import Attendance, Grade, GradeType, Plan, PlanLesson
+from ..models import Attendance, Grade, GradeType, GradingPeriod, PeriodGrade, Plan, PlanLesson
 from ..schemas import (
     AttendanceOut,
     AttendanceSet,
     GradeCreate,
     GradeOut,
     GradeUpdate,
+    GradingPeriodOut,
+    GradingPeriodsSave,
     Journal,
     JournalLesson,
     JournalStudent,
     JournalWork,
+    PeriodGradeOut,
+    PeriodGradeSet,
 )
 
 router = APIRouter(tags=["journal"])
 teacher = auth.require(ROLE_TEACHER)
 
-MAX_RANGE = timedelta(days=190)  # примерно полугодие
+MAX_RANGE = timedelta(days=3660)  # до 10 лет (для многолетних классов и режима «весь журнал»)
 
 
 def grade_out(
-    g: Grade, type_names: dict[UUID, str], viewer: UUID | None = None, names: dict[UUID, str] | None = None, edit_all: bool = False
+    g: Grade,
+    type_names: dict[UUID, str],
+    viewer: UUID | None = None,
+    names: dict[UUID, str] | None = None,
+    edit_all: bool = False,
+    type_weights: dict[UUID, int] | None = None,
 ) -> GradeOut:
     """viewer — кто смотрит журнал: чужие оценки (коллеги) помечаются own=False и подписываются его именем;
     edit_all — у смотрящего право менять все оценки класса (владелец или «правка всех оценок», решение №61)."""
@@ -49,6 +58,7 @@ def grade_out(
         title=g.title,
         student_id=g.student_id,
         value=g.value,
+        weight=type_weights.get(g.grade_type_id, 1) if type_weights else 1,
         grade_type_id=g.grade_type_id,
         grade_type=type_names.get(g.grade_type_id, ""),
         comment=g.comment,
@@ -60,6 +70,11 @@ def grade_out(
 
 async def type_names(session: AsyncSession) -> dict[UUID, str]:
     return dict((await session.execute(select(GradeType.id, GradeType.name))).all())
+
+
+async def type_info(session: AsyncSession) -> tuple[dict[UUID, str], dict[UUID, int]]:
+    rows = (await session.execute(select(GradeType.id, GradeType.name, GradeType.weight))).all()
+    return ({r[0]: r[1] for r in rows}, {r[0]: r[2] for r in rows})
 
 
 # ---------- журнал ----------
@@ -79,18 +94,22 @@ def _subjects(found: set[str | None], main: str | None) -> list[str | None]:
 async def journal(
     group_id: UUID | None = None,
     student_id: UUID | None = None,
-    start: datetime = Query(alias="from"),
-    end: datetime = Query(alias="to"),
+    start: datetime | None = Query(None, alias="from"),
+    end: datetime | None = Query(None, alias="to"),
     subject: str | None = Query(None, description="Журнал предмета; пустая строка — «Без предмета», не указан — первый"),
     principal: Principal = Depends(teacher),
     session: AsyncSession = Depends(db.session),
 ) -> Journal:
-    """Журнал класса (группы) или ученика по предмету (решение №59). Журнал класса — общий для педагогов, с которыми
-    им поделились: видны занятия и оценки всех, менять можно только свои."""
+    """Журнал класса (группы) или ученика по предмету (решение №59). Если from/to не заданы — возвращается весь журнал."""
     if (group_id is None) == (student_id is None):
         raise ApiError(422, "invalid_target", "Выберите группу или ученика")
-    if end <= start or end - start > MAX_RANGE:
-        raise ApiError(422, "invalid_range", "Период — не больше полугода")
+    if (start is None) != (end is None):
+        raise ApiError(422, "invalid_range", "Укажите обе границы периода или не указывайте ни одной")
+    if start is None or end is None:
+        start = datetime(2020, 1, 1, tzinfo=UTC)
+        end = datetime.now(UTC) + timedelta(days=365)
+    elif end <= start or end - start > MAX_RANGE:
+        raise ApiError(422, "invalid_range", "Некорректный диапазон дат")
 
     me = principal.user_id
     target = {"group_id": str(group_id)} if group_id else {"student_id": str(student_id)}
@@ -157,8 +176,19 @@ async def journal(
     names = await people.names(session, student_ids | teacher_ids)
     if student_id and not title:
         title = names.get(student_id, people.UNKNOWN_NAME)
-    works = [JournalWork(id=ref, title=g.title or "Работа", at=g.lesson_starts_at, own=g.teacher_id == me,
-                         teacher_name=names.get(g.teacher_id, people.UNKNOWN_NAME)) for ref, g in work_grades.items()]
+    types, weights = await type_info(session)
+    works = [
+        JournalWork(
+            id=ref,
+            title=g.title or "Работа",
+            at=g.lesson_starts_at,
+            grade_type=types.get(g.grade_type_id, ""),
+            weight=weights.get(g.grade_type_id, 1),
+            own=g.teacher_id == me,
+            teacher_name=names.get(g.teacher_id, people.UNKNOWN_NAME),
+        )
+        for ref, g in work_grades.items()
+    ]
 
     by_student_grades: dict[UUID, list[Grade]] = defaultdict(list)
     by_student_marks: dict[UUID, list[Attendance]] = defaultdict(list)
@@ -168,13 +198,12 @@ async def journal(
         by_student_marks[a.student_id].append(a)
 
     now = datetime.now(UTC)
-    types = await type_names(session)
     rows = [
         JournalStudent(
             id=sid,
             full_name=names.get(sid, people.UNKNOWN_NAME),
             current=sid in current,
-            stats=stats.compute(by_student_grades[sid], by_student_marks[sid]),
+            stats=stats.compute(by_student_grades[sid], by_student_marks[sid], weights),
         )
         for sid in student_ids
     ]
@@ -189,6 +218,29 @@ async def journal(
         )
         for lid, topic in linked:
             ktp[lid].append(topic)
+
+    periods_rows: list[GradingPeriod] = []
+    period_grades_rows: list[PeriodGrade] = []
+    if group_id:
+        periods_rows = list(
+            (
+                await session.execute(
+                    select(GradingPeriod)
+                    .where(GradingPeriod.group_id == group_id)
+                    .order_by(GradingPeriod.school_year, GradingPeriod.position, GradingPeriod.starts_on)
+                )
+            ).scalars()
+        )
+        period_grades_rows = list(
+            (
+                await session.execute(
+                    select(PeriodGrade).where(
+                        PeriodGrade.group_id == group_id,
+                        PeriodGrade.subject == (chosen or ""),
+                    )
+                )
+            ).scalars()
+        )
 
     return Journal(
         title=title,
@@ -209,9 +261,12 @@ async def journal(
         ],
         works=sorted(works, key=lambda w: w.at),
         students=rows,
-        grades=[grade_out(g, types, me, names, edit_all) for g in grades],
+        grades=[grade_out(g, types, me, names, edit_all, weights) for g in grades],
         attendance=[AttendanceOut(lesson_id=a.lesson_id, student_id=a.student_id, status=a.status) for a in marks],
-        stats=stats.compute(grades, marks),
+        stats=stats.compute(grades, marks, weights),
+        periods=[GradingPeriodOut.model_validate(p, from_attributes=True) for p in periods_rows],
+        period_grades=[PeriodGradeOut.model_validate(pg, from_attributes=True) for pg in period_grades_rows],
+        can_manage_periods=bool(group_id and edit_all),
     )
 
 
@@ -355,7 +410,7 @@ async def add_grade(
     await session.flush()
     await _grade_event(session, "academic.grade.created", grade, grade_type, principal.user_id)
     await session.commit()
-    return grade_out(grade, {grade_type.id: grade_type.name})
+    return grade_out(grade, {grade_type.id: grade_type.name}, type_weights={grade_type.id: grade_type.weight})
 
 
 async def _own_grade(session: AsyncSession, grade_id: UUID, principal: Principal) -> Grade:
@@ -394,7 +449,7 @@ async def update_grade(
     await _grade_event(session, "academic.grade.updated", grade, grade_type, principal.user_id)
     await session.commit()
     await session.refresh(grade)
-    return grade_out(grade, {grade_type.id: grade_type.name})
+    return grade_out(grade, {grade_type.id: grade_type.name}, type_weights={grade_type.id: grade_type.weight})
 
 
 @router.delete("/grades/{grade_id}", status_code=204)
@@ -406,3 +461,179 @@ async def delete_grade(
     await _grade_event(session, "academic.grade.deleted", grade, grade_type, principal.user_id)
     await session.delete(grade)
     await session.commit()
+
+
+# ---------- аттестационные периоды и итоговые оценки ----------
+
+
+async def _require_group_manage(group_id: UUID, principal: Principal) -> dict:
+    """Доступ к настройке периодов и итоговых оценок: владелец класса или право «правка всех оценок»."""
+    group = await classroom.get(f"/internal/groups/{group_id}", params={"teacher_id": str(principal.user_id)})
+    if not ({"owner", "journal_all"} & set(group.get("permissions", []))):
+        raise ApiError(403, "forbidden", "Недостаточно прав для настройки периодов класса")
+    return group
+
+
+@router.get("/groups/{group_id}/periods", response_model=list[GradingPeriodOut])
+async def list_periods(
+    group_id: UUID,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> list[GradingPeriodOut]:
+    await classroom.get(f"/internal/groups/{group_id}", params={"teacher_id": str(principal.user_id)})
+    rows = (
+        await session.execute(
+            select(GradingPeriod)
+            .where(GradingPeriod.group_id == group_id)
+            .order_by(GradingPeriod.school_year, GradingPeriod.position, GradingPeriod.starts_on)
+        )
+    ).scalars()
+    return [GradingPeriodOut.model_validate(p, from_attributes=True) for p in rows]
+
+
+@router.put("/groups/{group_id}/periods", response_model=list[GradingPeriodOut])
+async def save_periods(
+    group_id: UUID,
+    body: GradingPeriodsSave,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> list[GradingPeriodOut]:
+    """Сохранить список аттестационных периодов класса (пустой список — режим единого журнала без периодов).
+    Существующие периоды с id обновляются на месте, чтобы не потерять выставленные итоговые оценки."""
+    await _require_group_manage(group_id, principal)
+    existing = {
+        p.id: p
+        for p in (await session.execute(select(GradingPeriod).where(GradingPeriod.group_id == group_id))).scalars()
+    }
+    keep_ids: set[UUID] = set()
+    for idx, item in enumerate(body.periods):
+        if item.id and item.id in existing:
+            p = existing[item.id]
+            p.school_year = item.school_year
+            p.name = item.name
+            p.starts_on = item.starts_on
+            p.ends_on = item.ends_on
+            p.position = item.position if item.position else idx
+            keep_ids.add(p.id)
+        else:
+            p = GradingPeriod(
+                group_id=group_id,
+                school_year=item.school_year,
+                name=item.name,
+                starts_on=item.starts_on,
+                ends_on=item.ends_on,
+                position=item.position if item.position else idx,
+            )
+            session.add(p)
+            await session.flush()
+            keep_ids.add(p.id)
+
+    for pid, p in existing.items():
+        if pid not in keep_ids:
+            await session.delete(p)
+
+    await outbox.event(
+        session,
+        "academic.periods.updated",
+        {"group_id": str(group_id), "count": len(body.periods)},
+        actor_id=principal.user_id,
+    )
+    await session.commit()
+
+    rows = (
+        await session.execute(
+            select(GradingPeriod)
+            .where(GradingPeriod.group_id == group_id)
+            .order_by(GradingPeriod.school_year, GradingPeriod.position, GradingPeriod.starts_on)
+        )
+    ).scalars()
+    return [GradingPeriodOut.model_validate(p, from_attributes=True) for p in rows]
+
+
+@router.put("/groups/{group_id}/period-grades", response_model=PeriodGradeOut | None)
+async def set_period_grade(
+    group_id: UUID,
+    body: PeriodGradeSet,
+    principal: Principal = Depends(teacher),
+    session: AsyncSession = Depends(db.session),
+) -> PeriodGradeOut | None:
+    """Выставить или снять (value=null) итоговую оценку за период или за учебный год (period_id=null)."""
+    await _require_group_manage(group_id, principal)
+    subj = (body.subject or "").strip()
+    school_year = body.school_year.strip()
+
+    if body.period_id is not None:
+        period = await session.get(GradingPeriod, body.period_id)
+        if period is None or period.group_id != group_id:
+            raise ApiError(404, "period_not_found", "Аттестационный период не найден")
+        school_year = period.school_year
+        stmt = select(PeriodGrade).where(
+            PeriodGrade.group_id == group_id,
+            PeriodGrade.student_id == body.student_id,
+            PeriodGrade.subject == subj,
+            PeriodGrade.period_id == body.period_id,
+        )
+    else:
+        stmt = select(PeriodGrade).where(
+            PeriodGrade.group_id == group_id,
+            PeriodGrade.student_id == body.student_id,
+            PeriodGrade.subject == subj,
+            PeriodGrade.period_id.is_(None),
+            PeriodGrade.school_year == school_year,
+        )
+
+    existing = await session.scalar(stmt.with_for_update())
+    if body.value is None:
+        if existing is not None:
+            await session.delete(existing)
+            await outbox.event(
+                session,
+                "academic.period_grade.deleted",
+                {
+                    "group_id": str(group_id),
+                    "student_id": str(body.student_id),
+                    "period_id": str(body.period_id) if body.period_id else None,
+                    "school_year": school_year,
+                    "subject": subj or None,
+                },
+                actor_id=principal.user_id,
+            )
+        await session.commit()
+        return None
+
+    if existing is None:
+        pg = PeriodGrade(
+            group_id=group_id,
+            student_id=body.student_id,
+            teacher_id=principal.user_id,
+            subject=subj,
+            school_year=school_year,
+            period_id=body.period_id,
+            value=body.value,
+            comment=body.comment.strip(),
+        )
+        session.add(pg)
+    else:
+        pg = existing
+        pg.teacher_id = principal.user_id
+        pg.value = body.value
+        pg.comment = body.comment.strip()
+        pg.updated_at = datetime.now(UTC)
+
+    await session.flush()
+    await outbox.event(
+        session,
+        "academic.period_grade.set",
+        {
+            "group_id": str(group_id),
+            "student_id": str(body.student_id),
+            "period_id": str(body.period_id) if body.period_id else None,
+            "school_year": school_year,
+            "subject": subj or None,
+            "value": pg.value,
+        },
+        actor_id=principal.user_id,
+    )
+    await session.commit()
+    await session.refresh(pg)
+    return PeriodGradeOut.model_validate(pg, from_attributes=True)

@@ -197,6 +197,27 @@ async def delete_step(
     await session.commit()
 
 
+async def _check_step_limits(
+    session: AsyncSession,
+    module_id: UUID,
+    course: Node,
+    step_id: UUID | None,
+    kind: str,
+    exclude_id: UUID | None = None,
+) -> None:
+    """В пошаговом курсе (layout = steps) в каждом подразделе — не более одной теор. карточки и не более одной задачи (решение №93)."""
+    if course.layout != "steps" or kind not in ("card", "task"):
+        return
+    step_cond = Material.step_id.is_(None) if step_id is None else Material.step_id == step_id
+    q = select(Material.id).where(Material.module_id == module_id, step_cond, Material.kind == kind)
+    if exclude_id is not None:
+        q = q.where(Material.id != exclude_id)
+    if await session.scalar(q.limit(1)):
+        if kind == "card":
+            raise ApiError(409, "card_already_exists", "В этом подразделе уже есть теоретическая карточка — максимум одна")
+        raise ApiError(409, "task_already_exists", "В этом подразделе уже есть задача — максимум одна")
+
+
 @router.post("/modules/{module_id}/materials", response_model=MaterialOut, status_code=201)
 async def add_material(
     module_id: UUID,
@@ -208,6 +229,7 @@ async def add_material(
     if module.kind != "module":
         raise ApiError(422, "invalid_parent", "Материалы добавляются в модуль")
     _check_step(module, course, body.step_id)
+    await _check_step_limits(session, module.id, course, body.step_id, body.kind)
     title = body.title
     task_id = None
     if body.kind == "task":
@@ -266,6 +288,7 @@ async def update_material(
         module = await session.get(Node, material.module_id)
         _check_step(module, course, body.step_id)
         if material.step_id != body.step_id:
+            await _check_step_limits(session, material.module_id, course, body.step_id, material.kind, exclude_id=material.id)
             material.position = await _next_position(session, Material, module_id=material.module_id)
             material.step_id = body.step_id
     if data.get("title"):

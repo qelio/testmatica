@@ -40,12 +40,14 @@ class Person(Base):
 
 
 class GradeType(Base):
-    """Справочник типов оценок (задаёт модератор, без весов — ТЗ, раздел 8)."""
+    """Справочник типов оценок (задаёт модератор/админ, с весом 1..5)."""
 
     __tablename__ = "grade_types"
+    __table_args__ = (CheckConstraint("weight BETWEEN 1 AND 5", name="weight_range"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
     name: Mapped[str] = mapped_column(String(80), unique=True)
+    weight: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
     position: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -58,7 +60,6 @@ class Grade(Base):
     __tablename__ = "grades"
     __table_args__ = (
         CheckConstraint("value BETWEEN 1 AND 5", name="value_range"),
-        CheckConstraint("length(trim(comment)) > 0", name="comment_required"),
         CheckConstraint("source IN ('manual', 'test')", name="source_valid"),
         Index("ix_grades_lesson", "lesson_id"),
         Index("ix_grades_student_time", "student_id", "lesson_starts_at"),
@@ -79,11 +80,71 @@ class Grade(Base):
     subject: Mapped[str | None] = mapped_column(String(80))
     value: Mapped[int] = mapped_column(SmallInteger)
     grade_type_id: Mapped[UUID] = mapped_column(ForeignKey("grade_types.id"))
-    comment: Mapped[str] = mapped_column(Text)
+    comment: Mapped[str] = mapped_column(Text, default="", server_default="")
     source: Mapped[str] = mapped_column(String(10), default="manual")
     # Для оценок из тестов — id выданной работы: переназначение обновляет оценку, а не дублирует.
     source_ref: Mapped[UUID | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class GradingPeriod(Base):
+    """Аттестационный период класса (четверть, триместр, полугодие или свой).
+    Если у класса нет периодов — журнал работает единым списком без деления.
+    Для многолетних классов периоды группируются по учебному году (school_year)."""
+
+    __tablename__ = "grading_periods"
+    __table_args__ = (
+        CheckConstraint("ends_on >= starts_on", name="period_dates_valid"),
+        Index("ix_grading_periods_group_year", "group_id", "school_year", "position"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    group_id: Mapped[UUID] = mapped_column(index=True)
+    school_year: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    name: Mapped[str] = mapped_column(String(80))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PeriodGrade(Base):
+    """Итоговая оценка ученика за аттестационный период (period_id задан) или за учебный год (period_id IS NULL)."""
+
+    __tablename__ = "period_grades"
+    __table_args__ = (
+        CheckConstraint("value BETWEEN 1 AND 5", name="period_grade_value_range"),
+        Index(
+            "uq_period_grades_period",
+            "group_id",
+            "student_id",
+            "subject",
+            "period_id",
+            unique=True,
+            postgresql_where=text("period_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_period_grades_year",
+            "group_id",
+            "student_id",
+            "subject",
+            "school_year",
+            unique=True,
+            postgresql_where=text("period_id IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    group_id: Mapped[UUID] = mapped_column(index=True)
+    student_id: Mapped[UUID]
+    teacher_id: Mapped[UUID]
+    subject: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    school_year: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    period_id: Mapped[UUID | None] = mapped_column(ForeignKey("grading_periods.id", ondelete="CASCADE"), nullable=True)
+    value: Mapped[int] = mapped_column(SmallInteger)
+    comment: Mapped[str] = mapped_column(Text, default="", server_default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 

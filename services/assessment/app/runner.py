@@ -68,6 +68,7 @@ async def _run_tests(sub: Submission, task: Task) -> None:
             "tests": tests,
             "time_limit_s": task.time_limit_s or 2,
             "memory_limit_mb": task.memory_limit_mb or 128,
+            "stop_on_fail": False,
         },
     )
     cases = result["cases"]

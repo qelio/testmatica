@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 
@@ -9,6 +9,7 @@ import { KIND_LABELS, MaterialView } from "@/components/material-view";
 import { ModuleWorks } from "@/components/module-works";
 import { RichEditor } from "@/components/rich-editor";
 import { TaskPicker } from "@/components/task-picker";
+import { TaskSolver } from "@/components/task-solver";
 import { ThemeScope } from "@/components/theme-scope";
 import { Alert, Button, Field, Select, Spinner } from "@/components/ui";
 import { content, type Material, type MaterialKind } from "@/lib/api";
@@ -35,6 +36,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [changingSteps, setChangingSteps] = useState(false);
+  const [addingInStep, setAddingInStep] = useState(false);
   const [error, setError] = useState<string>();
   const [completed, setCompleted] = useState<Set<string>>(() => new Set());
   const markCompleted = useCallback((materialId: string) => {
@@ -78,6 +80,270 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   const works = !awaitingPublication && (
     <ModuleWorks moduleId={m.origin_id ?? m.id} courseId={m.revision_of ?? m.course_id} inModal={numbered} />
   );
+  const hasCardInStep = numbered && materials.some((mat) => mat.kind === "card");
+  const hasTaskInStep = numbered && materials.some((mat) => mat.kind === "task");
+
+  // В пошаговом курсе (решение №93): двухколоночный сплит-экран на всю ширину —
+  // тонкая панель модуля и шагов 1..N сверху, слева карточка теории и условия, справа карточка редактора и попыток.
+  if (numbered) {
+    const stepCard = materials.find((mat) => mat.kind === "card") ?? null;
+    const stepTask = materials.find((mat) => mat.kind === "task") ?? null;
+    const otherMaterials = materials.filter((mat) => mat.id !== stepCard?.id && mat.id !== stepTask?.id);
+
+    const editIcons = (mat: Material) =>
+      m.can_edit ? (
+        <span className="inline-flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title="Изменить"
+            aria-label={`Изменить «${mat.title}»`}
+            onClick={() => setEditingId(mat.id)}
+            className="grid h-7 w-7 place-items-center rounded-lg text-fg-soft hover:bg-muted hover:text-fg"
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            type="button"
+            title="Удалить"
+            aria-label={`Удалить «${mat.title}»`}
+            onClick={() => window.confirm(`Удалить «${mat.title}»?`) && act(() => content.deleteMaterial(mat.id))}
+            className="grid h-7 w-7 place-items-center rounded-lg text-fg-soft hover:bg-danger/10 hover:text-danger"
+          >
+            <Trash2 size={13} />
+          </button>
+        </span>
+      ) : undefined;
+
+    const theoryNode = stepCard ? (
+      editingId === stepCard.id ? (
+        <MaterialEditor
+          material={stepCard}
+          steps={steps}
+          onCancel={() => setEditingId(null)}
+          onSaved={() => {
+            setEditingId(null);
+            mod.reload();
+          }}
+        />
+      ) : (
+        <MaterialView
+          material={completed.has(stepCard.id) ? { ...stepCard, viewed: true } : stepCard}
+          numbered
+          embedded
+          actions={editIcons(stepCard)}
+          onStudied={markCompleted}
+        />
+      )
+    ) : null;
+
+    return (
+      <ThemeScope page theme={m.course_theme} className="w-full lg:-mt-3">
+        <div className="space-y-3">
+          {error && <Alert>{error}</Alert>}
+
+          {/* Компактная верхняя панель на всю ширину: название слева, шаги 1..N по центру, действия справа */}
+          <div className="tm-card flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-2.5">
+            <div className="min-w-0">
+              <nav className="tm-eyebrow truncate text-[11px] leading-tight text-fg-soft">
+                <Link href={`${base}/course/${m.course_id}`} className="hover:text-fg">
+                  {m.course_title}
+                </Link>
+                <span> / {m.section_title}</span>
+              </nav>
+              <h1 className="tm-compact-h1 truncate font-semibold text-fg">{m.title}</h1>
+            </div>
+
+            <nav aria-label="Подразделы модуля" className="flex flex-wrap items-center gap-1">
+              {steps.map((step, index) => {
+                const done = progress.get(step) === true;
+                const isCurrent = active === step;
+                return (
+                  <button
+                    key={step ?? "first"}
+                    type="button"
+                    aria-label={`Подраздел ${index + 1}${done ? ", выполнен" : ""}`}
+                    aria-current={isCurrent ? "step" : undefined}
+                    disabled={changingSteps}
+                    onClick={() => {
+                      setEditingId(null);
+                      setAddingInStep(false);
+                      setSelected(step);
+                    }}
+                    className={`grid size-8 place-items-center rounded-lg border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${
+                      isCurrent
+                        ? "border-brand bg-brand text-on-brand shadow-xs"
+                        : done
+                          ? "border-ok/40 bg-ok/10 text-ok hover:bg-ok/20"
+                          : "border-line bg-bg text-fg hover:bg-muted"
+                    }`}
+                  >
+                    {index + 1}
+                  </button>
+                );
+              })}
+              {m.can_edit && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Добавить подраздел"
+                    title="Добавить подраздел"
+                    disabled={changingSteps}
+                    className="grid size-8 place-items-center rounded-lg border border-dashed border-line bg-bg text-fg-soft hover:border-brand hover:text-brand-text disabled:opacity-50"
+                    onClick={() =>
+                      changeSteps(async () => {
+                        setEditingId(null);
+                        setAddingInStep(false);
+                        setSelected(await content.addModuleStep(id));
+                      })
+                    }
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                  </button>
+                  {active && materials.length === 0 && (
+                    <button
+                      type="button"
+                      aria-label="Удалить пустой подраздел"
+                      title="Удалить пустой подраздел"
+                      disabled={changingSteps}
+                      className="grid size-8 place-items-center rounded-lg border border-line bg-bg text-danger hover:bg-danger/10 disabled:opacity-50"
+                      onClick={() =>
+                        changeSteps(async () => {
+                          await content.deleteModuleStep(id, active);
+                          setSelected(steps[steps.indexOf(active) - 1] ?? null);
+                        })
+                      }
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </>
+              )}
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {works}
+              {m.can_edit && (
+                <button
+                  type="button"
+                  onClick={() => setAddingInStep((v) => !v)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-bg px-2.5 text-xs font-medium text-fg hover:bg-muted"
+                >
+                  <Plus size={13} />
+                  Материал
+                </button>
+              )}
+            </div>
+          </div>
+
+          {m.description && <p className="px-1 text-xs text-fg-soft">{m.description}</p>}
+
+          {/* 1) Блок с теорией (на всю ширину над задачей и кодом) */}
+          {theoryNode}
+
+          {/* 2) Двухколоночный сплит-экран: слева условие задачи, справа параметры + редактор кода */}
+          {stepTask && stepTask.task_id ? (
+            editingId === stepTask.id ? (
+              <MaterialEditor
+                material={stepTask}
+                steps={steps}
+                onCancel={() => setEditingId(null)}
+                onSaved={() => {
+                  setEditingId(null);
+                  mod.reload();
+                }}
+              />
+            ) : (
+              <TaskSolver
+                key={stepTask.id}
+                taskId={stepTask.task_id}
+                contextId={stepTask.id}
+                compact
+                split
+                onSolved={markCompleted}
+                header={
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="min-w-0 text-base font-semibold leading-snug text-fg">{stepTask.title}</h2>
+                    {editIcons(stepTask)}
+                  </div>
+                }
+              />
+            )
+          ) : (
+            !theoryNode && otherMaterials.length === 0 && !addingInStep && (
+              <div className="tm-card rounded-2xl border border-line bg-surface p-6 text-center text-sm text-fg-soft">
+                В подразделе пока нет материалов.
+              </div>
+            )
+          )}
+
+          {/* Дополнительные материалы (видео, pdf, ссылки, текст) — если добавлены */}
+          {otherMaterials.map((mat) => (
+            <div key={mat.id} className="tm-card rounded-2xl border border-line bg-surface p-4">
+              {editingId === mat.id ? (
+                <MaterialEditor
+                  material={mat}
+                  steps={steps}
+                  onCancel={() => setEditingId(null)}
+                  onSaved={() => {
+                    setEditingId(null);
+                    mod.reload();
+                  }}
+                />
+              ) : (
+                <MaterialView
+                  material={isTheory(mat) && completed.has(mat.id) ? { ...mat, viewed: true } : mat}
+                  numbered
+                  embedded
+                  actions={editIcons(mat)}
+                  onStudied={isTheory(mat) ? markCompleted : undefined}
+                />
+              )}
+            </div>
+          ))}
+
+          {m.can_edit && addingInStep && (
+            <NewMaterial
+              key={`${active ?? "first"}:${hasCardInStep}:${hasTaskInStep}`}
+              numbered
+              defaultOpen
+              hasCard={hasCardInStep}
+              hasTask={hasTaskInStep}
+              moduleId={m.id}
+              stepId={active ?? undefined}
+              onClose={() => setAddingInStep(false)}
+              onAdded={() => {
+                setAddingInStep(false);
+                mod.reload();
+              }}
+            />
+          )}
+
+          {awaitingPublication && (
+            <p className="text-xs text-fg-soft">Тесты к новому модулю можно будет привязать, когда модератор примет изменения курса.</p>
+          )}
+
+          <div className="flex justify-between gap-3 pt-1 text-xs sm:text-sm">
+            {m.prev_module_id ? (
+              <Link href={`${base}/module/${m.prev_module_id}`} className="font-medium text-brand-text hover:underline">
+                ← Предыдущий модуль
+              </Link>
+            ) : (
+              <span />
+            )}
+            {m.next_module_id ? (
+              <Link href={`${base}/module/${m.next_module_id}`} className="font-medium text-brand-text hover:underline">
+                Следующий модуль →
+              </Link>
+            ) : (
+              <Link href={`${base}/course/${m.course_id}`} className="font-medium text-brand-text hover:underline">
+                К оглавлению курса
+              </Link>
+            )}
+          </div>
+        </div>
+      </ThemeScope>
+    );
+  }
 
   return (
     <ThemeScope page theme={m.course_theme} className="mx-auto w-full max-w-4xl">
@@ -236,10 +502,29 @@ function MarkdownEditor({ value, onChange, onBusyChange }: { value: string; onCh
   );
 }
 
-function NewMaterial({ moduleId, stepId, numbered, onAdded }: { moduleId: string; stepId?: string; numbered: boolean; onAdded: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-  const [kind, setKind] = useState<MaterialKind>("text");
+function NewMaterial({
+  moduleId,
+  stepId,
+  numbered,
+  defaultOpen = false,
+  hasCard = false,
+  hasTask = false,
+  onClose,
+  onAdded,
+}: {
+  moduleId: string;
+  stepId?: string;
+  numbered: boolean;
+  defaultOpen?: boolean;
+  hasCard?: boolean;
+  hasTask?: boolean;
+  onClose?: () => void;
+  onAdded: () => void;
+}) {
+  const defaultKind: MaterialKind = numbered ? (!hasTask ? "task" : !hasCard ? "card" : "text") : "text";
+  const [open, setOpen] = useState(defaultOpen);
+  const [collapsed, setCollapsed] = useState(numbered);
+  const [kind, setKind] = useState<MaterialKind>(defaultKind);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [url, setUrl] = useState("");
@@ -301,11 +586,15 @@ function NewMaterial({ moduleId, stepId, numbered, onAdded }: { moduleId: string
           uploads.clear();
         }}
       >
-        {(Object.keys(KIND_LABELS) as MaterialKind[]).map((k) => (
-          <option key={k} value={k}>
-            {KIND_LABELS[k]}
-          </option>
-        ))}
+        {(Object.keys(KIND_LABELS) as MaterialKind[]).map((k) => {
+          const blocked = numbered && ((k === "card" && hasCard) || (k === "task" && hasTask));
+          return (
+            <option key={k} value={k} disabled={blocked}>
+              {KIND_LABELS[k]}
+              {blocked ? " (уже есть в подразделе)" : ""}
+            </option>
+          );
+        })}
       </Select>
       {kind === "task" ? (
         <>
@@ -342,7 +631,7 @@ function NewMaterial({ moduleId, stepId, numbered, onAdded }: { moduleId: string
         </div>
       )}
       <div className="flex gap-2">
-        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+        <Button type="button" variant="secondary" onClick={() => { setOpen(false); onClose?.(); }}>
           Отмена
         </Button>
         <Button type="submit" loading={busy || uploads.busy} disabled={(kind === "task" ? !taskId : !title.trim()) || (needsFile && !uploads.ids.length) || editorBusy} className="flex-1">

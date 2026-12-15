@@ -9,7 +9,7 @@ import { Markdown } from "@/components/markdown";
 import { ReviewForm } from "@/components/review-form";
 import { FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button } from "@/components/ui";
-import { assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
+import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
@@ -129,26 +129,104 @@ function CodeCheckButton({ attemptId, item, code, beforeCheck }: { attemptId: st
   );
 }
 
+function draftKey(attemptId: string, taskId: string): string {
+  return `tm:attempt-draft:${attemptId}:${taskId}`;
+}
+
+function readLocalDraft(attemptId: string, taskId: string): Answer | null {
+  try {
+    const raw = window.sessionStorage.getItem(draftKey(attemptId, taskId));
+    return raw ? (JSON.parse(raw) as Answer) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDraft(attemptId: string, taskId: string, answer: Answer): void {
+  try {
+    window.sessionStorage.setItem(draftKey(attemptId, taskId), JSON.stringify(answer));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
+function clearLocalDraft(attemptId: string, taskId: string): void {
+  try {
+    window.sessionStorage.removeItem(draftKey(attemptId, taskId));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
+function isNetworkOrTransient(e: unknown): boolean {
+  if (e instanceof ApiError) return e.status >= 500 || e.status === 408 || e.status === 429;
+  return true;
+}
+
+type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
+
 function AnswerInput({
   item,
   attemptId,
   onSave,
+  onStateChange,
+  registerFlusher,
 }: {
   item: AttemptTask;
   attemptId: string;
   onSave: (answer: Answer, fileIds: string[]) => Promise<AttemptTask | undefined>;
+  onStateChange: (taskId: string, state: SaveState) => void;
+  registerFlusher: (taskId: string, flush: (() => Promise<boolean>) | null) => void;
 }) {
   const task = item.task;
-  const [selected, setSelected] = useState<string[]>(item.answer?.option_ids ?? []);
-  const [text, setText] = useState(item.answer?.text ?? "");
-  const [code, setCode] = useState(item.answer?.code ?? task.starter_code);
+  // Если в sessionStorage остался несохранённый после обрыва сети черновик — восстанавливаем его.
+  const [restoredDraft] = useState<Answer | null>(() => readLocalDraft(attemptId, task.id));
+  const [selected, setSelected] = useState<string[]>(restoredDraft?.option_ids ?? item.answer?.option_ids ?? []);
+  const [text, setText] = useState(restoredDraft?.text ?? item.answer?.text ?? "");
+  const [code, setCode] = useState(restoredDraft?.code ?? item.answer?.code ?? task.starter_code);
   const [files, setFiles] = useState(item.files);
   const uploads = useUploads("answer", 5);
-  const [state, setState] = useState<SaveState>(item.answer || item.files.length ? "saved" : "idle");
-  const [error, setError] = useState<string>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [state, setState] = useState<SaveState>(
+    restoredDraft ? "error" : item.answer || item.files.length ? "saved" : "idle",
+  );
+  const [error, setError] = useState<string | undefined>(
+    restoredDraft ? "Восстановлен локальный черновик — отправляю на сервер…" : undefined,
+  );
+
   // Файлы: развёрнутый ответ (если задача разрешает) или файл с решением, который запросил педагог.
   const withFiles = (task.type === "long" && task.file_mode !== "none") || item.solution_file;
+
+  // Строгая версионность и последовательная отправка:
+  // «Ответ сохранён» показывается ТОЛЬКО когда сервер подтвердил самую последнюю ревизию (savedRev === latestRev).
+  const latestRevRef = useRef(restoredDraft ? 1 : 0);
+  const savedRevRef = useRef(0);
+  const inFlightRef = useRef<Promise<boolean> | null>(null);
+  const pendingRef = useRef<PendingSave | null>(
+    restoredDraft ? { answer: restoredDraft, fileIds: item.files.map((f) => f.id), rev: 1 } : null,
+  );
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const retryRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const filesRef = useRef(files);
+  const onSaveRef = useRef(onSave);
+  const onStateChangeRef = useRef(onStateChange);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  function updateState(next: SaveState, err?: string) {
+    if (!mountedRef.current) return;
+    setState(next);
+    setError(err);
+    onStateChangeRef.current(task.id, next);
+  }
 
   function current(): Answer {
     if (task.type === "choice") return { option_ids: selected };
@@ -156,37 +234,124 @@ function AnswerInput({
     return { text };
   }
 
-  async function save(answer: Answer, fileIds = files.map((f) => f.id)) {
-    setState("saving");
-    try {
-      const saved = await onSave(answer, fileIds);
-      if (saved && withFiles) {
-        // Сервер вернул прикреплённые файлы — дальше храним их как часть черновика.
-        setFiles(saved.files);
-        uploads.clear();
-        lastUploaded.current = "";
+  async function drain(): Promise<boolean> {
+    if (inFlightRef.current) return inFlightRef.current;
+
+    const run = (async () => {
+      while (pendingRef.current && savedRevRef.current < latestRevRef.current) {
+        const job = pendingRef.current;
+        clearTimeout(retryRef.current);
+        retryRef.current = undefined;
+        updateState("saving");
+        try {
+          const saved = await onSaveRef.current(job.answer, job.fileIds);
+          savedRevRef.current = Math.max(savedRevRef.current, job.rev);
+          if (saved && withFiles && mountedRef.current) {
+            // Сервер вернул прикреплённые файлы — дальше храним их как часть черновика.
+            setFiles(saved.files);
+            filesRef.current = saved.files;
+            uploads.clear();
+            lastUploaded.current = "";
+          }
+          // Если пока запрос летел, пользователь успел ввести новое значение —
+          // НЕ показываем «Ответ сохранён», а сразу отправляем следующую ревизию.
+          if (savedRevRef.current >= latestRevRef.current) {
+            pendingRef.current = null;
+            clearLocalDraft(attemptId, task.id);
+            updateState("saved");
+            return true;
+          }
+        } catch (e) {
+          const transient = isNetworkOrTransient(e);
+          const msg = transient
+            ? "Нет связи с сервером — ответ не сохранён. Повторяю отправку…"
+            : errorText(e);
+          updateState("error", msg);
+          if (transient && mountedRef.current) {
+            clearTimeout(retryRef.current);
+            retryRef.current = setTimeout(() => {
+              retryRef.current = undefined;
+              if (mountedRef.current && pendingRef.current) void drain();
+            }, 3000);
+          }
+          return false;
+        }
       }
-      setState("saved");
-      setError(undefined);
-    } catch (e) {
-      setState("error");
-      setError(errorText(e));
+      return savedRevRef.current >= latestRevRef.current;
+    })();
+
+    inFlightRef.current = run;
+    try {
+      return await run;
+    } finally {
+      inFlightRef.current = null;
+      // Если новая правка пришла ровно в момент завершения — доотправляем.
+      if (mountedRef.current && pendingRef.current && savedRevRef.current < latestRevRef.current && !retryRef.current) {
+        void drain();
+      }
     }
   }
-  function later(answer: Answer) {
-    clearTimeout(timer.current);
-    setState("saving");
-    timer.current = setTimeout(() => save(answer), 800);
-  }
-  useEffect(() => () => clearTimeout(timer.current), []);
 
-  // Файл загрузился — сохраняем черновик вместе с ним.
+  function enqueue(answer: Answer, fileIds = filesRef.current.map((f) => f.id), immediate = false) {
+    clearTimeout(debounceRef.current);
+    clearTimeout(retryRef.current);
+    retryRef.current = undefined;
+    const rev = latestRevRef.current + 1;
+    latestRevRef.current = rev;
+    pendingRef.current = { answer, fileIds, rev };
+    writeLocalDraft(attemptId, task.id, answer);
+    updateState("saving");
+    if (immediate) {
+      void drain();
+    } else {
+      debounceRef.current = setTimeout(() => {
+        void drain();
+      }, 700);
+    }
+  }
+
+  async function flushNow(): Promise<boolean> {
+    clearTimeout(debounceRef.current);
+    clearTimeout(retryRef.current);
+    retryRef.current = undefined;
+    if (inFlightRef.current) {
+      const ok = await inFlightRef.current;
+      if (!ok && pendingRef.current) return drain();
+    }
+    if (pendingRef.current && savedRevRef.current < latestRevRef.current) {
+      return drain();
+    }
+    return true;
+  }
+
+  // Регистрируем flusher в Solving (для «Сдать работу», «Следующее задание» и кнопки «Сохранить сейчас»).
+  useEffect(() => {
+    mountedRef.current = true;
+    onStateChangeRef.current(task.id, restoredDraft ? "error" : item.answer || item.files.length ? "saved" : "idle");
+    registerFlusher(task.id, flushNow);
+    const onOnline = () => {
+      if (pendingRef.current && savedRevRef.current < latestRevRef.current) void drain();
+    };
+    window.addEventListener("online", onOnline);
+    // Если восстановили локальный черновик — сразу пробуем отправить на сервер.
+    if (restoredDraft) void drain();
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(debounceRef.current);
+      clearTimeout(retryRef.current);
+      window.removeEventListener("online", onOnline);
+      registerFlusher(task.id, null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptId, task.id]);
+
+  // Файл загрузился — сохраняем черновик вместе с ним немедленно.
   const uploadedKey = uploads.ids.join(",");
   const lastUploaded = useRef("");
   useEffect(() => {
     if (!uploadedKey || uploadedKey === lastUploaded.current) return;
     lastUploaded.current = uploadedKey;
-    void save(current(), [...files.map((f) => f.id), ...uploads.ids]);
+    enqueue(current(), [...filesRef.current.map((f) => f.id), ...uploads.ids], true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadedKey]);
 
@@ -204,7 +369,7 @@ function AnswerInput({
                 onChange={(e) => {
                   const next = task.multiple ? (e.target.checked ? [...selected, o.id] : selected.filter((x) => x !== o.id)) : [o.id];
                   setSelected(next);
-                  void save({ option_ids: next });
+                  enqueue({ option_ids: next }, undefined, true);
                 }}
                 className="mt-1 accent-brand"
               />
@@ -221,7 +386,10 @@ function AnswerInput({
           maxLength={500}
           onChange={(e) => {
             setText(e.target.value);
-            later({ text: e.target.value });
+            enqueue({ text: e.target.value });
+          }}
+          onBlur={() => {
+            if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
           }}
           placeholder="Ваш ответ"
           aria-label="Ответ"
@@ -235,7 +403,10 @@ function AnswerInput({
             value={text}
             onChange={(e) => {
               setText(e.target.value);
-              later({ text: e.target.value });
+              enqueue({ text: e.target.value });
+            }}
+            onBlur={() => {
+              if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
             }}
             placeholder="Ваше решение"
             aria-label="Решение"
@@ -249,7 +420,7 @@ function AnswerInput({
             value={code}
             onChange={(v) => {
               setCode(v);
-              later({ code: v });
+              enqueue({ code: v });
             }}
             minHeight="200px"
           />
@@ -264,7 +435,15 @@ function AnswerInput({
                 }`}
           </p>
           {item.code_check === "live" && (
-            <CodeCheckButton attemptId={attemptId} item={item} code={code} beforeCheck={() => clearTimeout(timer.current)} />
+            <CodeCheckButton
+              attemptId={attemptId}
+              item={item}
+              code={code}
+              beforeCheck={() => {
+                clearTimeout(debounceRef.current);
+                if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
+              }}
+            />
           )}
         </div>
       )}
@@ -275,12 +454,13 @@ function AnswerInput({
               {f.filename}
               <button
                 type="button"
-                className="text-fg-soft hover:text-danger"
+                className="cursor-pointer text-fg-soft hover:text-danger"
                 aria-label={`Убрать ${f.filename}`}
                 onClick={() => {
                   const rest = files.filter((x) => x.id !== f.id);
                   setFiles(rest);
-                  void save(current(), rest.map((x) => x.id));
+                  filesRef.current = rest;
+                  enqueue(current(), rest.map((x) => x.id), true);
                 }}
               >
                 ✕
@@ -298,9 +478,22 @@ function AnswerInput({
           <UploadChips items={uploads.items.filter((u) => u.status !== "done")} onRemove={uploads.remove} />
         </div>
       )}
-      <p className="h-5 text-xs text-fg-soft" aria-live="polite">
-        {state === "saving" ? "Сохраняю…" : state === "saved" ? "Ответ сохранён" : state === "error" ? <span className="text-danger">{error}</span> : ""}
-      </p>
+      <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs text-fg-soft" aria-live="polite">
+        {state === "saving" && <span>Сохраняю…</span>}
+        {state === "saved" && <span className="text-ok">Ответ сохранён</span>}
+        {state === "error" && (
+          <>
+            <span className="font-medium text-danger">{error || "Не удалось сохранить ответ"}</span>
+            <button
+              type="button"
+              onClick={() => void flushNow()}
+              className="cursor-pointer font-medium text-brand-text underline hover:no-underline"
+            >
+              Повторить
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -668,9 +861,54 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   const visible = perTask ? attempt.tasks.filter((t) => !t.locked) : attempt.tasks;
   const [answered, setAnswered] = useState(() => new Set(attempt.tasks.filter((t) => t.answer || t.files.length).map((t) => t.task.id)));
   const [withFile, setWithFile] = useState(() => new Set(attempt.tasks.filter((t) => t.files.length).map((t) => t.task.id)));
+  const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({});
+  const [offline, setOffline] = useState(() => (typeof navigator !== "undefined" ? !navigator.onLine : false));
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const flushersRef = useRef(new Map<string, () => Promise<boolean>>());
   const total = attempt.tasks.length;
+
+  useEffect(() => {
+    const onOnline = () => setOffline(false);
+    const onOffline = () => setOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  const handleStateChange = (taskId: string, st: SaveState) => {
+    setSaveStates((prev) => (prev[taskId] === st ? prev : { ...prev, [taskId]: st }));
+  };
+
+  const registerFlusher = (taskId: string, flush: (() => Promise<boolean>) | null) => {
+    if (flush) flushersRef.current.set(taskId, flush);
+    else flushersRef.current.delete(taskId);
+  };
+
+  const values = Object.values(saveStates);
+  const errorCount = values.filter((s) => s === "error").length;
+  const savingCount = values.filter((s) => s === "saving").length;
+  const hasUnsaved = errorCount > 0 || savingCount > 0;
+
+  // Предупреждаем при закрытии вкладки, если есть ответы, которые ещё не дошли до сервера.
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsaved]);
+
+  async function flushAll(): Promise<boolean> {
+    const fns = Array.from(flushersRef.current.values());
+    const results = await Promise.all(fns.map((fn) => fn()));
+    return results.every(Boolean);
+  }
 
   async function saveAnswer(taskId: string, answer: Answer, fileIds: string[]) {
     try {
@@ -686,8 +924,11 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       });
       return saved;
     } catch (e) {
-      // Время вышло или задание закрылось — показать актуальное состояние.
-      reload();
+      // Перезагружаем попытку ТОЛЬКО если сервер явно сообщил, что время вышло / работа закрыта / задание заблокировано.
+      // При обрыве сети reload() вызывать нельзя — иначе потеряем открытый экран теста.
+      if (e instanceof ApiError && [400, 403, 404, 409].includes(e.status)) {
+        reload();
+      }
       throw e;
     }
   }
@@ -696,6 +937,11 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     setBusy(true);
     setError(undefined);
     try {
+      const allSaved = await flushAll();
+      if (!allSaved) {
+        setError("Не все ответы сохранены на сервере (нет связи). Дождитесь сохранения и попробуйте снова.");
+        return;
+      }
       await action();
       reload();
     } catch (e) {
@@ -714,18 +960,43 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
         <span className="text-sm text-fg-soft">
           {perTask ? `Задание ${attempt.current_index + 1} из ${total}` : `Отвечено: ${answered.size} из ${total}`}
         </span>
+        {savingCount > 0 && errorCount === 0 && (
+          <span className="text-xs text-fg-soft">· сохраняю…</span>
+        )}
         <span className="ml-auto flex items-center gap-2">
           {attempt.current_ends_at && <Countdown until={attempt.current_ends_at} offset={offset} label="Осталось на задание" onExpire={reload} />}
           {attempt.ends_at && <Countdown until={attempt.ends_at} offset={offset} label="Осталось времени" onExpire={reload} />}
         </span>
       </div>
+      {(offline || errorCount > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <span>
+            {offline
+              ? "Нет подключения к интернету. Не закрывайте страницу — ответы сохранятся автоматически, как только связь восстановится."
+              : `Не удалось сохранить ответы (${errorCount}). Не закрывайте страницу — повторяю отправку автоматически.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void flushAll()}
+            className="shrink-0 cursor-pointer rounded-xl bg-surface px-3 py-1.5 text-xs font-semibold text-fg ring-1 ring-line hover:bg-muted"
+          >
+            Сохранить сейчас
+          </button>
+        </div>
+      )}
       {error && <Alert>{error}</Alert>}
       <ol className="space-y-4">
         {visible.map((item, i) => (
           <li key={item.task.id} className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-5">
             <TaskHead item={item} n={firstNumber + i} />
             <Markdown text={item.task.statement} />
-            <AnswerInput item={item} attemptId={attempt.id} onSave={(answer, fileIds) => saveAnswer(item.task.id, answer, fileIds)} />
+            <AnswerInput
+              item={item}
+              attemptId={attempt.id}
+              onSave={(answer, fileIds) => saveAnswer(item.task.id, answer, fileIds)}
+              onStateChange={handleStateChange}
+              registerFlusher={registerFlusher}
+            />
           </li>
         ))}
       </ol>
@@ -756,9 +1027,15 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
             Сдать работу
           </Button>
         )}
-        <Link href={`/dashboard/assignments/${attempt.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">
-          Вернуться позже — ответы сохранены
-        </Link>
+        {hasUnsaved ? (
+          <span className="text-sm text-danger">
+            {errorCount > 0 ? "Есть несохранённые ответы — дождитесь восстановления связи" : "Сохраняю ответы…"}
+          </span>
+        ) : (
+          <Link href={`/dashboard/assignments/${attempt.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">
+            Вернуться позже — ответы сохранены
+          </Link>
+        )}
       </div>
     </div>
   );

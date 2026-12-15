@@ -35,7 +35,7 @@ async def list_types(
 async def create_type(
     body: GradeTypeCreate, principal: Principal = Depends(moderator), session: AsyncSession = Depends(db.session)
 ) -> GradeTypeOut:
-    grade_type = GradeType(name=body.name, position=body.position)
+    grade_type = GradeType(name=body.name, weight=body.weight, position=body.position)
     session.add(grade_type)
     await _save(session, grade_type, "academic.grade_type.created", principal)
     return _out(grade_type)
@@ -65,7 +65,7 @@ async def _save(session: AsyncSession, grade_type: GradeType, event: str, princi
     await outbox.event(
         session,
         event,
-        {"grade_type_id": str(grade_type.id), "name": grade_type.name, "is_active": grade_type.is_active},
+        {"grade_type_id": str(grade_type.id), "name": grade_type.name, "weight": grade_type.weight, "is_active": grade_type.is_active},
         actor_id=principal.user_id,
     )
     await session.commit()
