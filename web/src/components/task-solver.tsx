@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Clock, Code2, Copy, Cpu, History, Play, RotateCcw, Terminal } from "lucide-react";
+import { ArrowRight, Check, Clock, Code2, Copy, Cpu, History, Play, RotateCcw, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -170,7 +170,7 @@ export function FailedTestDetails({ test }: { test: FailedTest }) {
 }
 
 /** Решение задачи прямо на странице (задача в модуле курса).
- * split — двухколоночный режим (условие + теория слева, редактор и попытки справа, решение №93). */
+ * split — шаг курса, где расположение условия и ответа зависит от типа задачи. */
 export function TaskSolver({
   taskId,
   contextId,
@@ -179,6 +179,7 @@ export function TaskSolver({
   compact = false,
   split = false,
   header,
+  onNextStep,
   beforeStatement,
 }: {
   taskId: string;
@@ -187,6 +188,7 @@ export function TaskSolver({
   compact?: boolean;
   split?: boolean;
   header?: React.ReactNode;
+  onNextStep?: () => void;
   beforeStatement?: React.ReactNode;
   onSolved?: (contextId: string) => void;
 }) {
@@ -208,6 +210,7 @@ export function TaskSolver({
       compact={compact}
       split={split}
       header={header}
+      onNextStep={onNextStep}
       beforeStatement={beforeStatement}
     />
   );
@@ -221,11 +224,13 @@ function Solver({
   compact,
   split,
   header,
+  onNextStep,
   beforeStatement,
 }: {
   compact: boolean;
   split: boolean;
   header?: React.ReactNode;
+  onNextStep?: () => void;
   beforeStatement?: React.ReactNode;
   view: SolveView;
   reload: () => void;
@@ -235,7 +240,7 @@ function Solver({
   const { status } = useAuth();
   const task = view.task;
   const last = view.submissions[0];
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(split && task.type === "choice" ? last?.answer.option_ids ?? [] : []);
   const [text, setText] = useState("");
   const [code, setCode] = useState(
     last?.answer.code ?? (task.type === "robot" ? task.starter_code || DEFAULT_KUMIR_STARTER : task.starter_code),
@@ -298,9 +303,15 @@ function Solver({
     ((task.type === "code" || task.type === "robot") && !code.trim()) ||
     (task.type === "long" && !text.trim() && !uploads.ids.length) ||
     (task.type === "long" && task.file_mode === "required" && !uploads.ids.length);
+  const isCodeLike = task.type === "code" || task.type === "robot";
+  const singleCard = split && !isCodeLike;
+  // Формулы, картинки и длинные варианты оставляем в одну колонку.
+  const gridOptions = singleCard && task.type === "choice" && task.options.every(
+    ({ text }) => text.length <= 40 && !/[\n$]|!\[|```/.test(text),
+  );
   const submitButton = (
     <Button type="submit" loading={busy || checking} disabled={disabled}>
-      {task.type === "code" || task.type === "robot" ? "Отправить на проверку" : "Ответить"}
+      {isCodeLike ? "Отправить на проверку" : singleCard && task.type === "choice" ? "Проверить ответ" : "Ответить"}
     </Button>
   );
 
@@ -314,36 +325,38 @@ function Solver({
       <form onSubmit={submit} className="space-y-3">
         {error && <Alert>{error}</Alert>}
         {task.type === "choice" && (
-          <fieldset className="space-y-2">
+          <fieldset className="min-w-0">
             <legend className="mb-1 text-sm text-fg-soft">{task.multiple ? "Выберите все верные варианты" : "Выберите один вариант"}</legend>
-            {task.options.map((o) => (
-              <label key={o.id} className={`tm-opt flex cursor-pointer items-start gap-2.5 rounded-xl border ${compact ? "px-3 py-2 text-sm" : "px-4 py-3"} ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
-                <input
-                  type={task.multiple ? "checkbox" : "radio"}
-                  name={`task-${task.id}`}
-                  checked={selected.includes(o.id)}
-                  onChange={(e) =>
-                    setSelected(task.multiple ? (e.target.checked ? [...selected, o.id] : selected.filter((x) => x !== o.id)) : [o.id])
-                  }
-                  className="mt-1 accent-brand"
-                />
-                <span className="min-w-0 flex-1">
-                  <Markdown text={o.text} compact={compact} />
-                </span>
-              </label>
-            ))}
+            <div className={gridOptions ? "grid gap-2 sm:grid-cols-2" : "space-y-2"}>
+              {task.options.map((o) => (
+                <label key={o.id} className={`tm-opt flex cursor-pointer ${singleCard ? "min-h-11 items-center [&_p]:my-0! focus-within:ring-2 focus-within:ring-brand/30" : "items-start"} gap-2.5 rounded-xl border ${compact ? "px-3 py-2 text-sm" : "px-4 py-3"} ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
+                  <input
+                    type={task.multiple ? "checkbox" : "radio"}
+                    name={`task-${task.id}`}
+                    checked={selected.includes(o.id)}
+                    onChange={(e) =>
+                      setSelected(task.multiple ? (e.target.checked ? [...selected, o.id] : selected.filter((x) => x !== o.id)) : [o.id])
+                    }
+                    className={singleCard ? "size-4 shrink-0 accent-brand" : "mt-1 accent-brand"}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <Markdown text={o.text} compact={compact} />
+                  </span>
+                </label>
+              ))}
+            </div>
           </fieldset>
         )}
         {task.type === "short" && (
           // Короткий ответ — поле и кнопка в одну строку с отступом.
-          <div className="flex flex-wrap items-center gap-3">
+          <div className={singleCard ? "grid gap-3 sm:grid-cols-[1fr_auto]" : "flex flex-wrap items-center gap-3"}>
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Ваш ответ"
               aria-label="Ответ"
               maxLength={500}
-              className="h-11 w-full max-w-sm min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+              className={`h-11 w-full min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${singleCard ? "" : "max-w-sm"}`}
             />
             {submitButton}
           </div>
@@ -426,20 +439,25 @@ function Solver({
             submitting={busy}
           />
         )}
-        {task.type !== "short" && task.type !== "robot" && !(split && task.type === "code") && <div>{submitButton}</div>}
+        {task.type !== "short" && task.type !== "robot" && !(split && task.type === "code") && (
+          <div className={singleCard ? "flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3" : undefined}>
+            {singleCard && task.type === "choice" && task.multiple && (
+              <span className="mr-auto text-sm text-fg-soft">Выбрано: {selected.length}</span>
+            )}
+            {submitButton}
+          </div>
+        )}
       </form>
     );
 
   const explanationBlock = view.explanation && (
-    <details className="tm-expl rounded-xl border border-ok/40 bg-ok/5 px-3.5 py-2.5 text-sm" open={view.solved}>
+    <details className="tm-expl rounded-xl border border-ok/40 bg-ok/5 px-3.5 py-2.5 text-sm" open={!singleCard && view.solved}>
       <summary className="cursor-pointer font-medium">Разбор решения</summary>
       <div className="mt-2">
         <Markdown text={view.explanation} compact={compact} />
       </div>
     </details>
   );
-
-  const isCodeLike = task.type === "code" || task.type === "robot";
 
   const codeResultBlock =
     isCodeLike && last ? <CodeCheckConsole submission={last} /> : null;
@@ -539,7 +557,7 @@ function Solver({
   const nonCodeSubmissionsBlock =
     !isCodeLike && view.submissions.length > 0 ? (
       <div>
-        <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-fg-soft">Мои попытки</h3>
+        {!singleCard && <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-fg-soft">Мои попытки</h3>}
         <ul className="space-y-1.5">
           {view.submissions.slice(0, 10).map((s) => {
             const r = resultText(s);
@@ -563,6 +581,42 @@ function Solver({
         </ul>
       </div>
     ) : null;
+
+  if (singleCard) {
+    return (
+      <section className="tm-card grid w-full grid-cols-1 gap-4 rounded-2xl border border-line bg-surface p-4 [overflow-wrap:anywhere] sm:p-6">
+        {header}
+        {beforeStatement}
+        <Markdown text={task.statement} compact />
+        {answerForm}
+        <div role="status" className="empty:hidden">
+          {last && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {last.status === "correct" ? (
+                <>
+                  <span className="flex items-center gap-2 font-semibold text-ok"><Check size={18} /> Верно! Отличная работа.</span>
+                  {onNextStep && (
+                    <button type="button" onClick={onNextStep} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ok px-4 text-sm font-semibold text-surface hover:bg-ok/90">
+                      Следующий шаг <ArrowRight size={16} />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <Badge tone={resultText(last).tone}>{resultText(last).text}</Badge>
+              )}
+            </div>
+          )}
+        </div>
+        {explanationBlock}
+        {nonCodeSubmissionsBlock && (
+          <details>
+            <summary className="cursor-pointer text-sm font-medium text-fg-soft">Мои попытки ({view.submissions.length})</summary>
+            {nonCodeSubmissionsBlock}
+          </details>
+        )}
+      </section>
+    );
+  }
 
   if (split && task.type === "robot") {
     return (
@@ -602,7 +656,6 @@ function Solver({
           <div className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-4">
             {answerForm}
             {codeResultBlock}
-            {nonCodeSubmissionsBlock}
           </div>
         </div>
       </>

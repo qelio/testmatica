@@ -8,6 +8,7 @@
 - Всё работает в Docker: `make up`, `make test`, `make test-<svc>`.
 - Тесты сервиса: `docker compose run --rm --no-deps <svc> pytest -q` (используют БД `<svc>_test`, брокер не нужен).
 - Веб: `docker compose exec -T web sh -c "npx tsc --noEmit && npm run lint"`.
+- После изменений интерфейса всегда готовить демонстрационные данные в локальном приложении, проверять результат в браузере и давать прямую ссылку на нужную страницу localhost. Если для проверки нужен вход, указывать локальную тестовую учётную запись.
 - Коды из писем при ручной проверке — в Mailpit: `http://localhost:8025`.
 - Прод: `compose.prod.yaml` + `infra/terraform` + `.github/workflows/deploy.yml`, порядок — `docs/deploy.md`.
   Новый сервис или переменная окружения — добавить и туда (и в `infra/prod/env.example`); новая база — в сервис `postgres` в `compose.prod.yaml` (решение №38, порядок — `docs/deploy.md`).
