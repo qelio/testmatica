@@ -22,5 +22,8 @@ print("EMAIL_ENABLED=false")
 print("SMTP_USERNAME=" + o["smtp_username"])
 print("SMTP_PASSWORD=" + o["smtp_password"])
 print("PAYMENT_PROVIDER=disabled")
+print("YOOKASSA_SHOP_ID=")
+print("YOOKASSA_SECRET_KEY=")
+print("YOOKASSA_LIVE=false")
 '
 sh "$(dirname "$0")/../prod/gen-secrets.sh"

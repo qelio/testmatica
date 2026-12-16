@@ -19,6 +19,7 @@ class PaymentOut(BaseModel):
 
 
 class SubscriptionOut(BaseModel):
+    payment_mode: Literal["disabled", "fake", "test", "live"]
     plan: Literal["free", "basic"]
     period_end: datetime | None = Field(description="До какого момента действует «Базовый» (или когда закончился)")
     auto_renew: bool
@@ -28,7 +29,7 @@ class SubscriptionOut(BaseModel):
 
 
 class CheckoutIn(BaseModel):
-    auto_renew: bool = Field(True, description="Сохранить способ оплаты и продлевать автоматически")
+    auto_renew: bool = Field(False, description="Сохранить способ оплаты и продлевать автоматически")
     accept_offer: bool = Field(description="Принимаю условия публичной оферты (акцепт — оплата с этой галочкой)")
 
     @field_validator("accept_offer")

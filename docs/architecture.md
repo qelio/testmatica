@@ -245,8 +245,9 @@ flowchart LR
 Сделано (подписка педагога, провайдер пока поддельный):
 - `subscriptions` — user_id, plan (basic), period_start / period_end (тариф «Базовый» действует, пока period_end в будущем; иначе — бесплатный), auto_renew, payment_method_id / payment_method_title (сохранённый у провайдера способ оплаты), renew_failures, reminded_at, expired_at
 - `payments` — user_id, purpose (subscription), amount_kop, status (pending / succeeded / canceled), provider, provider_payment_id, confirmation_url (страница оплаты), recurring (автопродление), save_method
-- Провайдеры — интерфейс `create` (платёж со страницей оплаты) и `charge` (списание сохранённым способом). Поддельный (`PAYMENT_PROVIDER=fake`): страница оплаты — `/dashboard/pay/<id>` на сайте, результат — `POST /fake-provider/payments/<id>` (карта •• 0002 — отказ). ЮKassa подключится тем же интерфейсом
-- Фоновая задача раз в 5 минут: автопродление за сутки до конца (после неудачи — не чаще раза в 6 часов, после 3 неудач автопродление выключается), напоминание за 3 дня без автопродления, возврат на бесплатный тариф
+- ЮKassa оплачивает один месяц без привязки карты. До запроса сохраняется заказ с идентификатором магазина и режима. Уведомления и возврат из формы запускают сверку через API под блокировкой платежа. Фоновая задача повторяет её каждые пять минут. [Подключение](deploy.md#оплата-подписки)
+- Только локальный симулятор (`PAYMENT_PROVIDER=fake`) поддерживает автопродление. Страница `/dashboard/pay/<id>`, карта •• 0002 имитирует отказ.
+- Фоновая задача раз в 5 минут: тестовое автопродление за сутки до конца (после неудачи — не чаще раза в 6 часов, после 3 неудач автопродление выключается), напоминание за 3 дня без автопродления, возврат на бесплатный тариф
 - События: `billing.subscription.changed` (reason: purchased / renewed / expired / auto_renew_on / auto_renew_off), `billing.subscription.expiring`, `billing.payment.succeeded|failed`
 - Тариф для лимитов: `POST /internal/plans {user_ids}` → free / basic; в сервисах — `testmatica_common.plans.Plans` (кэшируется только «Базовый», коротко). Лимиты: classroom — до 3 активных групп; video — 40 минут на бесплатных занятиях, записи 3 шт. / 14 дней (на «Базовом» — без лимитов, 30 дней; при недоступном billing — как бесплатный); moderation — реплика `subscribers`, их заявки первыми
 Дальше (оплата занятий, этап 4.4):

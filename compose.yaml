@@ -501,8 +501,10 @@ services:
       ROOT_PATH: /api/billing
       DATABASE_URL: postgresql+asyncpg://billing:billing_dev@postgres:5432/billing
       TEST_DATABASE_URL: postgresql+asyncpg://billing:billing_dev@postgres:5432/billing_test
-      # Пока только поддельный провайдер: оплата подтверждается на тестовой странице сайта.
-      PAYMENT_PROVIDER: fake
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-fake}
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_LIVE: ${YOOKASSA_LIVE:-false}
     volumes:
       - ./services/billing:/app
       - *libs-volume

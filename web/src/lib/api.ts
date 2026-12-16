@@ -2280,6 +2280,7 @@ export type BillingPayment = {
   paid_at: string | null;
 };
 export type SubscriptionState = {
+  payment_mode: "fake" | "test" | "live" | "disabled";
   plan: "free" | "basic";
   period_end: string | null;
   auto_renew: boolean;

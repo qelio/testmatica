@@ -5,7 +5,7 @@ from testmatica_common.errors import install_error_handlers
 from testmatica_common.logging import configure_logging
 from testmatica_common.service import ServiceRuntime, health_router
 
-from . import subscriptions
+from . import subscriptions, yookassa
 from .api import admin, subscription
 from .config import settings
 from .deps import db
@@ -13,6 +13,7 @@ from .deps import db
 configure_logging(settings.service_name, settings.log_level)
 
 runtime = ServiceRuntime(settings, db)
+runtime.every("yookassa", 300, yookassa.reconcile)
 runtime.every("subscriptions", 300, subscriptions.tick)
 
 
