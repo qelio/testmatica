@@ -49,6 +49,18 @@ async def clean():
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
 
+@pytest.fixture(autouse=True)
+def peers(monkeypatch):
+    pairs = {}
+
+    async def get(path, params):
+        assert path == "/internal/colleagues"
+        return pairs.get(params["teacher_id"], [])
+
+    monkeypatch.setattr(relations.classroom, "get", get)
+    return pairs
+
+
 @pytest.fixture
 async def client():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:

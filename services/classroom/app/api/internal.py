@@ -13,7 +13,7 @@ from .. import logic
 from ..config import settings
 from ..deps import db
 from ..models import LINK_ACTIVE, OWNER, PERMISSIONS, Group, GroupMember, GroupShare
-from .colleagues import are_colleagues
+from .colleagues import are_colleagues, colleague_ids
 from .groups import check_group_limit
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(internal_guard(settings.internal_token))])
@@ -114,6 +114,12 @@ async def link_info(
 
 class ColleagueCheck(BaseModel):
     colleagues: bool
+
+
+@router.get("/colleagues")
+async def active_colleagues(teacher_id: UUID, session: AsyncSession = Depends(db.session)) -> list[UUID]:
+    """Подтверждённые коллеги для списка контактов чата."""
+    return await colleague_ids(session, teacher_id)
 
 
 @router.get("/colleagues/check", response_model=ColleagueCheck)

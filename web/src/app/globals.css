@@ -925,3 +925,8 @@ select:not([multiple]):not([size]) {
 @media (max-width: 760px) {
   body:has(nextjs-portal) .lesson-call { padding-bottom: 56px; }
 }
+
+.tm-messenger :is(button:enabled, a[href], summary, select:enabled, [role="button"], label:has(input[type="file"]:enabled)) {
+  cursor: pointer;
+}
+.tm-messenger button:disabled { cursor: not-allowed; }

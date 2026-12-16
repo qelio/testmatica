@@ -96,12 +96,12 @@ async def _membership(session: AsyncSession, conversation_id: UUID, user_id: UUI
     return row[0], row[1]
 
 
-async def _can_write(session: AsyncSession, conv: Conversation, user_id: UUID, other: UUID | None) -> bool:
+async def _can_write(session: AsyncSession, conv: Conversation, user_id: UUID, other: UUID | None, peers: set[UUID] | None = None) -> bool:
     if conv.kind in (KIND_DEAL, KIND_SUPPORT):
         return True  # переговоры по заявке и поддержка — без привязки (решение №12)
     if conv.kind == KIND_DIRECT:
         # Переписка остаётся, но писать можно, только пока есть связь.
-        return other is not None and await relations.can_message(session, user_id, other)
+        return other is not None and await relations.can_message(session, user_id, other, peers)
     group = await session.get(RelGroup, conv.group_id)
     return group is not None and not group.archived
 
@@ -122,6 +122,7 @@ async def _serialize(session: AsyncSession, rows: list[tuple[Conversation, Conve
     ids = [c.id for c, _ in rows]
     direct_ids = [c.id for c, _ in rows if c.kind in (KIND_DIRECT, KIND_DEAL)]
     others = await _other_members(session, direct_ids, user_id)
+    peers = await relations.colleagues(session, user_id) if any(c.kind == KIND_DIRECT for c, _ in rows) else set()
     groups = {
         g.id: g
         for g in (
@@ -188,7 +189,7 @@ async def _serialize(session: AsyncSession, rows: list[tuple[Conversation, Conve
                 other_user_id=other,
                 my_role=member.role,
                 muted=member.muted,
-                can_write=await _can_write(session, conv, user_id, other),
+                can_write=await _can_write(session, conv, user_id, other, peers),
                 unread=unread.get(conv.id, 0),
                 last_message=_message_out(last[conv.id], names) if conv.id in last else None,
                 pinned=_message_out(pin, names) if pin and pin.deleted_at is None else None,
@@ -237,7 +238,7 @@ async def open_direct(
     """Открыть (или создать) личный диалог с пользователем, с которым есть связь."""
     me, other = principal.user_id, body.user_id
     if not await relations.can_message(session, me, other):
-        raise ApiError(403, "not_allowed", "Написать можно только своим педагогам, ученикам и одногруппникам")
+        raise ApiError(403, "not_allowed", "Написать можно только своим коллегам, педагогам, ученикам и одногруппникам")
     pair_key = ":".join(sorted((str(me), str(other))))
     await session.execute(
         insert(Conversation).values(kind=KIND_DIRECT, pair_key=pair_key).on_conflict_do_nothing(index_elements=["pair_key"])

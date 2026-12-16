@@ -490,7 +490,7 @@ export function Thread({
                     </div>
                     </div>
                     {!m.deleted && <button type="button" data-actions aria-label="Действия с сообщением"
-                      className={`absolute top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-fg-soft transition-opacity hover:bg-surface hover:shadow-sm focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0 ${mine ? "right-full" : "left-full"}`}
+                      className={`absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-fg-soft transition-opacity hover:bg-surface hover:shadow-sm focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0 ${mine ? "right-full mr-1.5" : "left-full ml-1.5"}`}
                       onClick={e => openMenu(m, e.currentTarget)}><MoreHorizontal size={17} /></button>}
                   </div>
                 </div>

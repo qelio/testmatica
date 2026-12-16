@@ -10,12 +10,12 @@ export function shortTime(iso: string): string {
 }
 
 export function Avatar({ name, group, online }: { name: string; group?: boolean; online?: boolean }) {
-  const initials = name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  // В названии класса сохраняем номер целиком и букву, год в скобках пропускаем.
+  const grade = group && name.trim().match(/^(\d{1,2})\s*[-–]?\s*(\p{L})?(?=$|[\s(.-])/u);
+  const initials = (grade
+    ? grade[1] + (grade[2] ?? "")
+    : (name.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 2).map(word => word[0]).join("")
+  ).toUpperCase();
   return (
     <span
       className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : avatarTone(name)}`}
