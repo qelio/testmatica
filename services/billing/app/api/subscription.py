@@ -10,7 +10,7 @@ from testmatica_common.auth import ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
-from .. import subscriptions, yookassa
+from .. import receipts, subscriptions, yookassa
 from ..config import settings
 from ..deps import auth, db
 from ..models import PAYMENT_PENDING, Payment, Subscription
@@ -42,7 +42,11 @@ async def _pending(session: AsyncSession, user_id: UUID) -> Payment | None:
 async def _state(session: AsyncSession, user_id: UUID) -> SubscriptionOut:
     sub = await session.get(Subscription, user_id)
     pending = await _pending(session, user_id)
+    email = pending.receipt_email if pending else None
+    if not email and mode() != "disabled":
+        email = await receipts.address(user_id)
     return SubscriptionOut(
+        receipt_email=email,
         payment_mode=mode(), plan=subscriptions.plan_of(sub), period_end=sub.period_end if sub else None, auto_renew=bool(mode() == "fake" and sub and sub.auto_renew),
         payment_method_title=sub.payment_method_title if sub and mode() == "fake" else None,
         price_rub=(await subscriptions.platform_settings(session))["basic_price_rub"],
@@ -67,11 +71,19 @@ async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), se
     # Параллельные вкладки должны получить один и тот же заказ.
     await session.execute(select(func.pg_advisory_xact_lock(principal.user_id.int % (2**63 - 1))))
     pending = await _pending(session, principal.user_id)
+    email = pending.receipt_email if pending else None
+    if not email:
+        email = await receipts.address(principal.user_id, body.receipt_email)
+    if not email:
+        raise ApiError(422, "email_required", "Укажите почту для получения чека")
+    if pending:
+        pending.receipt_email = email
     if yookassa.shop():
         if body.auto_renew:
             raise ApiError(409, "recurring_disabled", "Автопродление пока недоступно")
         if pending is None:
             pending = await subscriptions.new_payment(session, principal.user_id, recurring=False, save_method=False)
+            pending.receipt_email = email
             pending.offer_version = OFFER_VERSION
             pending.shop_id = yookassa.shop()
             session.add(pending)
@@ -82,10 +94,12 @@ async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), se
         await session.commit()
         return payment_out(current)
     if pending is not None and pending.save_method == body.auto_renew:
+        await session.commit()
         return payment_out(pending)
     if pending is not None:  # передумали насчёт автопродления — старый платёж отменяем
         pending.status, pending.error = "canceled", "Заменён новым платежом"
     payment = await subscriptions.new_payment(session, principal.user_id, recurring=False, save_method=body.auto_renew)
+    payment.receipt_email = email
     payment.offer_version = OFFER_VERSION
     session.add(payment)
     await session.flush()

@@ -108,6 +108,7 @@ function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: ()
 
 function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void }) {
   const [autoRenew, setAutoRenew] = useState(false);
+  const [email, setEmail] = useState("");
   const [offer, setOffer] = useState(false); // акцепт оферты — оплата с этой галочкой
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -131,7 +132,7 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
     setBusy(true);
     setError(undefined);
     try {
-      const p = await billing.checkout(fake && ((basic && s.auto_renew) || autoRenew));
+      const p = await billing.checkout(fake && ((basic && s.auto_renew) || autoRenew), s.receipt_email ? undefined : email.trim());
       window.location.assign(p.confirmation_url ?? `/dashboard/subscription?payment=${p.id}`);
     } catch (e) {
       setError(errorText(e));
@@ -189,7 +190,18 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
             {s.payment_mode !== "live" && <Badge tone="warn">Тестовый режим · деньги не спишутся</Badge>}
             {!fake && <span> Оплата через ЮKassa за один месяц без автоматических списаний.</span>}
           </p>
-          <Button onClick={pay} loading={busy} disabled={!offer}>
+          {s.receipt_email ? (
+            <p className="basis-full break-all text-sm text-fg-soft">Чек отправим на <strong className="text-fg">{s.receipt_email}</strong></p>
+          ) : (
+            <label className="basis-full text-sm font-medium">
+              Почта для чека
+              <input className="mt-1 block h-9 w-full max-w-sm rounded-lg border border-line bg-surface px-3" type="email"
+                required autoComplete="email" placeholder="name@example.com" value={email} maxLength={254}
+                onChange={(e) => setEmail(e.target.value)} />
+              <span className="mt-1 block text-xs font-normal text-fg-soft">Только для этой покупки. Почта в профиле не изменится.</span>
+            </label>
+          )}
+          <Button onClick={pay} loading={busy} disabled={!offer || (!s.receipt_email && !email.trim())}>
             {s.pending_payment && !fake ? "Продолжить оплату" : basic ? "Продлить на месяц" : "Подключить «Базовый»"} · {fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)}
           </Button>
           {fake && !(basic && s.auto_renew) && (

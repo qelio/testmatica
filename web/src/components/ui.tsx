@@ -115,6 +115,7 @@ export function CodeStep({
   loading,
   onSubmit,
   onResend,
+  onBack,
   children,
 }: {
   destination: string;
@@ -124,11 +125,13 @@ export function CodeStep({
   loading?: boolean;
   onSubmit: (code: string) => void;
   onResend: () => Promise<void>;
+  onBack?: () => void;
   children?: React.ReactNode;
 }) {
   const [code, setCode] = useState("");
   const [cooldown, setCooldown] = useState(60);
   const [resendError, setResendError] = useState<string>();
+  const [sending, setSending] = useState(false);
   const [resent, setResent] = useState(false);
 
   useEffect(() => {
@@ -138,13 +141,17 @@ export function CodeStep({
   }, [cooldown]);
 
   async function resend() {
+    setSending(true);
     setResendError(undefined);
     try {
       await onResend();
+      setCode("");
       setResent(true);
       setCooldown(60);
     } catch (e) {
       setResendError(e instanceof Error ? e.message : "Не удалось отправить код");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -178,17 +185,18 @@ export function CodeStep({
         className="text-center font-mono text-2xl tracking-[0.5em]"
       />
       {children}
-      <Button type="submit" className="w-full" loading={loading} disabled={code.length !== 6}>
+      <Button type="submit" className="w-full" loading={loading} disabled={sending || code.length !== 6}>
         {submitLabel}
       </Button>
       <div className="text-center text-sm text-fg-soft">
         {cooldown > 0 ? (
           <span>Отправить код повторно можно через {cooldown} с</span>
         ) : (
-          <button type="button" onClick={resend} className="font-medium text-brand-text hover:underline">
+          <button type="button" onClick={resend} disabled={loading || sending} className="font-medium text-brand-text hover:underline">
             Отправить код ещё раз
           </button>
         )}
+        {onBack && <button type="button" className="mx-auto mt-3 block cursor-pointer text-brand-text hover:underline" disabled={loading || sending} onClick={onBack}>Вернуться к входу</button>}
         {resendError && <p className="mt-2 text-danger">{resendError}</p>}
       </div>
     </form>

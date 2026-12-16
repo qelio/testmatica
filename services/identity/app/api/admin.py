@@ -191,6 +191,11 @@ async def set_roles(user_id: UUID, body: RolesIn, principal: Principal = Depends
     before = u.role_names
     if before == body.roles:
         return AdminUser.of(u)
+    if {"moderator", "admin"} & set(body.roles) and not {"moderator", "admin"} & set(before):
+        if not u.email or not u.email_verified_at:
+            raise ApiError(409, "email_required", "Для этой роли сначала подтвердите email пользователя")
+        u.two_factor_method = "email"
+        await sessions.revoke_all(session, u.id, "roles_changed")
     u.roles = [r for r in u.roles if r.role in body.roles] + [UserRole(role=r) for r in body.roles if r not in before]
     await session.flush()
     await session.refresh(u, ["roles"])

@@ -376,3 +376,22 @@ async def portraits(body: PresenceIn, session: AsyncSession = Depends(db.session
         urls.update(await media.post("/internal/files/urls", json={"file_ids": ids[start:start+50]}))
     return {str(uid): dict(url=(urls.get(str(fid)) or {}).get("url"), at=at,
                            online=bool(at and at > datetime.now(UTC)-timedelta(minutes=1))) for uid, fid, at in rows}
+
+
+@router.post("/users/{user_id}/receipt-email")
+async def receipt_email(user_id: UUID, body: dict[str, str | None], session: AsyncSession = Depends(db.session)):
+    """Адрес разового чека не меняет почту аккаунта."""
+    from email_validator import EmailNotValidError, validate_email
+
+    user = await session.get(User, user_id)
+    if not user or user.status == STATUS_DELETED:
+        raise ApiError(404, "user_not_found", "Пользователь не найден")
+    if user.email:
+        return {"email": user.email}
+    address = (body.get("email") or "").strip()
+    if not address:
+        return {"email": None}
+    try:
+        return {"email": validate_email(address, check_deliverability=False, allow_smtputf8=False).normalized}
+    except EmailNotValidError:
+        raise ApiError(422, "invalid_email", "Проверьте адрес для чека") from None

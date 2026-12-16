@@ -160,7 +160,10 @@ async def login(
             {"challenge_id": str(challenge.id), "destination": mask_email(challenge.destination)},
         )
 
-    if used_temp or user.two_factor_method is None or not settings.email_codes:
+    staff = bool({"admin", "moderator"} & set(user.role_names))
+    if settings.email_codes and staff and not user.email:
+        raise ApiError(403, "email_required", "Для входа нужен email. Обратитесь к администратору.")
+    if not settings.email_codes or (not staff and (used_temp or user.two_factor_method is None)):
         # Временный пароль на контрольную (№90), ученик без контактов (№6) или почты пока нет (№29) — без 2FA.
         result = await sessions.start_session(session, user, request, response)
         await session.commit()
@@ -169,7 +172,7 @@ async def login(
     challenge = await otp.issue(session, user, otp.PURPOSE_LOGIN)
     await session.commit()
     return TwoFactorRequired(
-        challenge_id=challenge.id, method=user.two_factor_method, destination=mask_email(challenge.destination)
+        challenge_id=challenge.id, method="email", destination=mask_email(challenge.destination)
     )
 
 
@@ -179,8 +182,12 @@ async def login_verify(
 ) -> Authenticated:
     challenge = await otp.verify(session, body.challenge_id, body.code, otp.PURPOSE_LOGIN)
     user = await session.get(User, challenge.user_id)
-    if user is None or user.status != STATUS_ACTIVE:
+    if user is None or user.status != STATUS_ACTIVE or user.email != challenge.destination:
         raise INVALID_CREDENTIALS
+    if {"admin", "moderator"} & set(user.role_names):
+        user.two_factor_method = "email"
+        if not user.email_verified_at:
+            user.email_verified_at = datetime.now(UTC)
     result = await sessions.start_session(session, user, request, response)
     await session.commit()
     return result
@@ -221,7 +228,8 @@ async def forgot_password(
 async def reset_password(body: ResetPasswordRequest, session: AsyncSession = Depends(db.session)) -> dict:
     challenge = await otp.verify(session, body.challenge_id, body.code, otp.PURPOSE_PASSWORD_RESET)
     user = await session.get(User, challenge.user_id)
-    assert user is not None
+    if user is None or user.email != challenge.destination:
+        raise INVALID_CREDENTIALS
     user.password_hash = hash_password(body.new_password)
     if user.status == STATUS_PENDING:
         # Код пришёл на почту — значит, email подтверждён.

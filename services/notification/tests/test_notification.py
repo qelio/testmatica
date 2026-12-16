@@ -26,7 +26,8 @@ async def test_email_command_sends_once(sent_emails):
 
     assert len(sent_emails) == 1
     assert sent_emails[0]["to"] == "u@example.com"
-    assert "123456" in sent_emails[0]["subject"]
+    assert "123456" not in sent_emails[0]["subject"]
+    assert "123456" in sent_emails[0]["text"]
     assert "Аня" in sent_emails[0]["text"]
 
 
@@ -377,3 +378,53 @@ async def test_admin_removal_notifications(client):
         ("Курс «Дроби» снят с платформы администратором", "Нарушение авторских прав"),
     ]
     assert items[1]["payload"]["href"].startswith("/dashboard/library/course/")
+
+
+@pytest.mark.parametrize("port,implicit", [(465, True), (587, False)])
+async def test_mailbox_tls(monkeypatch, port, implicit):
+    from unittest.mock import AsyncMock
+
+    from app import mailer
+
+    send = AsyncMock()
+    monkeypatch.setattr(mailer.aiosmtplib, "send", send)
+    monkeypatch.setattr(mailer.settings, "smtp_port", port)
+    monkeypatch.setattr(mailer.settings, "smtp_use_tls", True)
+    await mailer.send_email("teacher@example.com", "Тест", "Письмо", "Письмо")
+    message = send.await_args.args[0]
+    assert message["Date"] and message["Message-ID"]
+    assert send.await_args.kwargs["use_tls"] is implicit
+    assert send.await_args.kwargs["start_tls"] is not implicit
+
+
+async def test_receipt_attachment(monkeypatch):
+    from email.message import EmailMessage
+
+    messages = []
+
+    async def send(message: EmailMessage, **kwargs):
+        messages.append(message)
+
+    monkeypatch.setattr(handlers.mailer.aiosmtplib, "send", send)
+    monkeypatch.setattr(handlers.settings, "email_enabled", True)
+    command = make_envelope("notification.email.receipt", {
+        "payment_id": str(uuid4()), "to": "buyer@example.com", "content": "YWJj", "ext": "pdf",
+    })
+    c = consumer("notification.email", handlers.on_email_command)
+    assert await c.process(command)
+    assert not await c.process(command)
+    message, = messages
+    attachment, = message.iter_attachments()
+    assert attachment.get_payload(decode=True) == b"abc"
+    assert attachment.get_filename() == "receipt.pdf"
+
+async def test_disabled_mail_does_not_record_delivery(monkeypatch):
+    from sqlalchemy import text
+    from app.deps import db
+
+    monkeypatch.setattr(handlers.settings, "email_enabled", False)
+    c = consumer("notification.email", handlers.on_email_command)
+    with pytest.raises(ConnectionError, match="отключена"):
+        await c.process(email_command())
+    async with db.engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM email_deliveries")) == 0

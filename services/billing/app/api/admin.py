@@ -11,7 +11,7 @@ from testmatica_common.auth import ROLE_ADMIN, Principal
 from testmatica_common.errors import ApiError
 from testmatica_common.plans import PLATFORM_DEFAULTS
 
-from .. import subscriptions
+from .. import receipts, subscriptions
 from ..deps import auth, db, outbox
 from ..models import PAYMENT_SUCCEEDED, Payment, PlatformSetting, Subscription
 from ..schemas import PaymentOut
@@ -40,6 +40,11 @@ class SettingsIn(BaseModel):
 
 
 class AdminPayment(PaymentOut):
+    profile_email: str | None
+    receipt_email: str | None
+    receipt_state: str | None
+    receipt_sent_at: datetime | None
+    provider_payment_id: str | None
     user_id: UUID
     provider: str
 
@@ -96,6 +101,8 @@ async def put_settings(body: SettingsIn, principal: Principal = Depends(admin), 
 async def payments(
     status: str | None = Query(None, pattern="^(pending|succeeded|canceled)$"),
     user_id: UUID | None = None,
+    email: str | None = Query(None, max_length=254),
+    missing: bool = False,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     _: Principal = Depends(admin),
@@ -106,8 +113,50 @@ async def payments(
         query = query.where(Payment.status == status)
     if user_id:
         query = query.where(Payment.user_id == user_id)
-    rows = (await session.execute(query.order_by(Payment.created_at.desc()).limit(limit).offset(offset))).scalars()
-    return [AdminPayment(**payment_out(p).model_dump(), user_id=p.user_id, provider=p.provider) for p in rows]
+    if email:
+        query = query.where(Payment.receipt_email.icontains(email.strip(), autoescape=True))
+    if missing:
+        query = query.where(Payment.status == PAYMENT_SUCCEEDED,
+                            Payment.receipt_state.is_(None) | (Payment.receipt_state == "failed"))
+    rows = (await session.execute(query.order_by(Payment.created_at.desc(), Payment.id.desc()).limit(limit).offset(offset))).scalars().all()
+    legacy = {str(p.user_id) for p in rows if not p.receipt_email}
+    profiles = {}
+    if legacy:
+        users = await receipts.identity.post("/internal/users/logins", json={"user_ids": list(legacy)})
+        profiles = {u["user_id"]: u["email"] for u in users}
+    return [AdminPayment(**payment_out(p).model_dump(), user_id=p.user_id, provider=p.provider,
+                         provider_payment_id=p.provider_payment_id, receipt_email=p.receipt_email,
+                         profile_email=profiles.get(str(p.user_id)),
+                         receipt_state=p.receipt_state, receipt_sent_at=p.receipt_sent_at) for p in rows]
+
+
+class ReceiptIn(BaseModel):
+    content: str = Field(max_length=2796204)
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/payments/{payment_id}/receipt", status_code=202)
+async def upload_receipt(payment_id: UUID, body: ReceiptIn, principal: Principal = Depends(admin),
+                         session: AsyncSession = Depends(db.session)):
+    payment = await session.get(Payment, payment_id, with_for_update=True)
+    if not payment:
+        raise ApiError(404, "not_found", "Платёж не найден")
+    if payment.status != PAYMENT_SUCCEEDED or payment.receipt_state in ("queued", "sent"):
+        raise ApiError(409, "receipt_unavailable", "Для этого платежа отправка недоступна")
+    ext = receipts.attachment(body.content)
+    # Старые платежи могли быть оформлены без адреса.
+    email = payment.receipt_email or await receipts.address(payment.user_id, body.email)
+    if not email or email != body.email:
+        raise ApiError(409, "email_changed", "Проверьте адрес получателя в профиле плательщика")
+    payment.receipt_email = email
+    payment.receipt_state = "queued"
+    payment.receipt_command = await outbox.command(
+        session, "notification.email", "notification.email.receipt",
+        {"payment_id": str(payment.id), "to": email, "content": body.content, "ext": ext},
+        actor_id=principal.user_id,
+    )
+    await session.commit()
+    return {"state": "queued"}
 
 
 @router.get("/stats", response_model=BillingStats)

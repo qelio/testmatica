@@ -12,7 +12,7 @@ class Template:
 
 TEMPLATES: dict[str, Template] = {
     "email_verification": Template(
-        subject="Код подтверждения email — {code}",
+        subject="Код подтверждения email · ТестМатика",
         text=(
             "Здравствуйте, {name}!\n\n"
             "Ваш код подтверждения: {code}\n"
@@ -21,7 +21,7 @@ TEMPLATES: dict[str, Template] = {
         ),
     ),
     "login": Template(
-        subject="Код для входа — {code}",
+        subject="Код для входа · ТестМатика",
         text=(
             "Здравствуйте, {name}!\n\n"
             "Код для входа в ТестМатику: {code}\n"
@@ -30,7 +30,7 @@ TEMPLATES: dict[str, Template] = {
         ),
     ),
     "password_reset": Template(
-        subject="Сброс пароля — {code}",
+        subject="Сброс пароля · ТестМатика",
         text=(
             "Здравствуйте, {name}!\n\n"
             "Код для сброса пароля: {code}\n"
@@ -39,10 +39,10 @@ TEMPLATES: dict[str, Template] = {
         ),
     ),
     "email_change": Template(
-        subject="Подтверждение нового email — {code}",
+        subject="Подтверждение нового email · ТестМатика",
         text=(
             "Здравствуйте, {name}!\n\n"
-            "Код для смены email в ТестМатике: {code}\n"
+            "Код подтверждения адреса в ТестМатике: {code}\n"
             "Код действует {ttl_minutes} минут.\n\n"
             "Если вы не меняли email, просто проигнорируйте письмо — адрес останется прежним."
         ),

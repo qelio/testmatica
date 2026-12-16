@@ -4,7 +4,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 
@@ -28,6 +28,8 @@ async def issue(session: AsyncSession, user: User, purpose: str, destination: st
     destination — другой адрес (смена email: код на новый адрес); по умолчанию — email пользователя."""
     destination = destination or user.email
     assert destination, "коды отправляются только на email"
+    # Сначала блокируем пользователя, затем его коды. Одновременные входы не оставят двух активных кодов.
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update())
     now = _now()
     await session.execute(
         update(OtpChallenge)
@@ -54,13 +56,29 @@ async def issue(session: AsyncSession, user: User, purpose: str, destination: st
     return challenge
 
 
+async def invalidate(session: AsyncSession, user_id: UUID) -> None:
+    await session.execute(update(OtpChallenge).where(
+        OtpChallenge.user_id == user_id, OtpChallenge.consumed_at.is_(None)
+    ).values(consumed_at=_now()))
+
+
+async def _locked(session: AsyncSession, challenge_id: UUID) -> OtpChallenge | None:
+    owner = await session.scalar(select(OtpChallenge.user_id).where(OtpChallenge.id == challenge_id))
+    if owner is None:
+        return None
+    await session.execute(select(User.id).where(User.id == owner).with_for_update())
+    return await session.get(OtpChallenge, challenge_id, with_for_update=True)
+
+
 async def resend(session: AsyncSession, challenge_id: UUID) -> None:
     """Выслать код повторно. Для несуществующего кода молча ничего не делает,
     чтобы по ответу нельзя было понять, есть ли такой аккаунт."""
-    challenge = await session.get(OtpChallenge, challenge_id, with_for_update=True)
+    challenge = await _locked(session, challenge_id)
     if challenge is None or challenge.consumed_at is not None:
         return
     now = _now()
+    if challenge.purpose == PURPOSE_LOGIN and now >= challenge.created_at + timedelta(seconds=settings.otp_ttl_seconds):
+        raise ApiError(400, "login_expired", "Время входа истекло. Введите пароль ещё раз.")
     wait = settings.otp_resend_interval_seconds - (now - challenge.last_sent_at).total_seconds()
     if wait > 0:
         raise ApiError(
@@ -72,6 +90,8 @@ async def resend(session: AsyncSession, challenge_id: UUID) -> None:
     challenge.code_hash = hash_code(code)
     challenge.attempts = 0
     challenge.expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
+    if challenge.purpose == PURPOSE_LOGIN:
+        challenge.expires_at = min(challenge.expires_at, challenge.created_at + timedelta(seconds=settings.otp_ttl_seconds))
     challenge.last_sent_at = now
     await _send(session, user, challenge, code)
 
@@ -79,7 +99,7 @@ async def resend(session: AsyncSession, challenge_id: UUID) -> None:
 async def verify(session: AsyncSession, challenge_id: UUID, code: str, purpose: str) -> OtpChallenge:
     """Проверить код. При неверном коде счётчик попыток сохраняется (commit) до выброса ошибки,
     поэтому вызывать до любых других изменений в сессии."""
-    challenge = await session.get(OtpChallenge, challenge_id, with_for_update=True)
+    challenge = await _locked(session, challenge_id)
     if (
         challenge is None
         or challenge.purpose != purpose
@@ -109,7 +129,7 @@ async def _send(session: AsyncSession, user: User, challenge: OtpChallenge, code
             "params": {
                 "name": user.first_name or user.full_name,
                 "code": code,
-                "ttl_minutes": settings.otp_ttl_seconds // 60,
+                "ttl_minutes": max(1, round((challenge.expires_at - _now()).total_seconds() / 60)),
             },
         },
         actor_id=user.id,

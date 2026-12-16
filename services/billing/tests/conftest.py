@@ -58,3 +58,11 @@ async def outbox(key: str) -> list[dict]:
 async def sql(query: str, **params) -> None:
     async with db.engine.begin() as conn:
         await conn.execute(text(query), params)
+
+
+@pytest.fixture(autouse=True)
+def identity_mail(monkeypatch):
+    from app.receipts import identity
+
+    monkeypatch.setattr(identity, "transport", httpx.MockTransport(
+        lambda request: httpx.Response(200, json=[] if request.url.path.endswith("/logins") else {"email": "teacher@example.com"})))

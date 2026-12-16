@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 from testmatica_common.ids import uuid7
 
+from . import otp
 from .config import settings
 from .deps import issuer, outbox
 from .models import STATUS_ACTIVE, RefreshToken, User, UserActivity
@@ -149,6 +150,7 @@ async def revoke_family(session: AsyncSession, family_id: UUID, reason: str) -> 
 
 
 async def revoke_all(session: AsyncSession, user_id: UUID, reason: str) -> None:
+    await otp.invalidate(session, user_id)
     await session.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))

@@ -2280,6 +2280,7 @@ export type BillingPayment = {
   paid_at: string | null;
 };
 export type SubscriptionState = {
+  receipt_email: string | null;
   payment_mode: "fake" | "test" | "live" | "disabled";
   plan: "free" | "basic";
   period_end: string | null;
@@ -2291,8 +2292,8 @@ export type SubscriptionState = {
 
 export const billing = {
   subscription: () => api<SubscriptionState>(`${BL}/subscription`),
-  checkout: (autoRenew: boolean) =>
-    api<BillingPayment>(`${BL}/subscription/checkout`, { method: "POST", body: { auto_renew: autoRenew, accept_offer: true } }),
+  checkout: (autoRenew: boolean, receipt_email?: string) =>
+    api<BillingPayment>(`${BL}/subscription/checkout`, { method: "POST", body: { auto_renew: autoRenew, accept_offer: true, receipt_email } }),
   setAutoRenew: (enabled: boolean) => api<SubscriptionState>(`${BL}/subscription/auto-renew`, { method: "PUT", body: { enabled } }),
   forgetCard: () => api<SubscriptionState>(`${BL}/subscription/payment-method`, { method: "DELETE" }),
   payments: () => api<BillingPayment[]>(`${BL}/payments`),
@@ -2384,7 +2385,15 @@ export type AuditStats = {
   activity: { type: string; title: string; total: number; by_day: Record<string, number> }[];
   top_teachers: { actor_id: string; actions: number }[];
 };
-export type AdminPayment = BillingPayment & { user_id: string; provider: string };
+export type AdminPayment = BillingPayment & {
+  user_id: string;
+  provider: string;
+  provider_payment_id: string | null;
+  receipt_email: string | null;
+  profile_email: string | null;
+  receipt_state: "queued" | "sent" | "failed" | null;
+  receipt_sent_at: string | null;
+};
 export type BillingStats = {
   subscribers: number;
   auto_renew: number;
@@ -2393,7 +2402,7 @@ export type BillingStats = {
   months: { month: string; revenue_rub: number; payments: number }[];
 };
 
-function qs(params: Record<string, string | number | undefined | null | string[]>): string {
+function qs(params: Record<string, string | number | boolean | undefined | null | string[]>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === "") continue;
@@ -2432,7 +2441,9 @@ export const admin = {
 
   settings: () => api<Record<string, number>>(`${BL}/admin/settings`),
   saveSettings: (values: Record<string, number>) => api<Record<string, number>>(`${BL}/admin/settings`, { method: "PUT", body: { values } }),
-  payments: (p: { status?: string; user_id?: string; limit?: number; offset?: number }) => api<AdminPayment[]>(`${BL}/admin/payments?${qs(p)}`),
+  sendReceipt: (id: string, email: string, content: string) =>
+    api<{ state: "queued" }>(`${BL}/admin/payments/${id}/receipt`, { method: "POST", body: { email, content } }),
+  payments: (p: { status?: string; email?: string; missing?: boolean; user_id?: string; limit?: number; offset?: number }) => api<AdminPayment[]>(`${BL}/admin/payments?${qs(p)}`),
   billingStats: () => api<BillingStats>(`${BL}/admin/stats`),
   /** Снять любой контент с платформы без очереди модерации / вернуть. */
   removeContent: (kind: AdminContentKind, id: string, reason: string) =>

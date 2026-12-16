@@ -93,6 +93,10 @@ async def new_payment(session: AsyncSession, user_id: UUID, *, recurring: bool, 
 async def renew(session: AsyncSession, sub: Subscription) -> None:
     """Автопродление сохранённым способом. После трёх неудач подряд автопродление выключается."""
     payment = await new_payment(session, sub.user_id, recurring=True, save_method=False)
+    payment.receipt_email = await session.scalar(
+        select(Payment.receipt_email).where(Payment.user_id == sub.user_id, Payment.status == "succeeded",
+                                            Payment.receipt_email.is_not(None)).order_by(Payment.paid_at.desc()).limit(1)
+    )
     session.add(payment)
     await session.flush()
     result = await FakeProvider().charge(payment, sub.payment_method_id or "")

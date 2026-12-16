@@ -1,6 +1,6 @@
 # Выкладка в Яндекс Облако
 
-Схема (решения №28 и №38): одна ВМ с Docker Compose (`compose.prod.yaml`, в том числе PostgreSQL) + Object Storage + Container Registry + Cloud DNS + Postbox (почта). Инфраструктура описана в `infra/terraform`, сборка и выкладка — GitHub Actions (`.github/workflows/deploy.yml`).
+Схема (решения №28 и №38): одна ВМ с Docker Compose (`compose.prod.yaml`, в том числе PostgreSQL) + Object Storage + Container Registry + Cloud DNS + Timeweb (почта). Инфраструктура описана в `infra/terraform`, сборка и выкладка — GitHub Actions (`.github/workflows/deploy.yml`).
 
 ```
                  ┌────────────── ВМ testmatica-app (Ubuntu 24.04, Docker) ───────────────┐
@@ -48,12 +48,11 @@ terraform apply
 ### 3. Домен
 У регистратора testmatica.ru указать NS-серверы: `ns1.yandexcloud.net`, `ns2.yandexcloud.net`. Записи `testmatica.ru`, `www` и `live` Terraform уже создал. Проверка: `dig +short testmatica.ru` показывает `terraform output vm_ip`.
 
-### 4. Почта (Postbox) — можно позже
-Пока почты нет, в `.env` стоит `EMAIL_ENABLED=false` (решение №29): регистрация без подтверждения email, вход без кода, сброс пароля и смена email — «скоро» (временный пароль выдаёт администратор). Когда домен подтверждён — `EMAIL_ENABLED=true` и `docker compose -f compose.prod.yaml up -d`.
+### 4. Почта Timeweb
 
-1. В консоли: Postbox → «Создать адрес» → домен `testmatica.ru`.
-2. Добавить в Cloud DNS записи, которые покажет Postbox (DKIM — TXT), и SPF/DMARC по его подсказкам.
-3. Дождаться статуса «Подтверждён». Письма уходят с `no-reply@testmatica.ru`.
+1. Создать ящик `no-reply@testmatica.ru`. У текущего DNS-провайдера добавить MX 10 mx1.timeweb.ru., MX 20 mx2.timeweb.ru., SPF `v=spf1 include:_spf.timeweb.ru ~all` и DKIM из панели Timeweb. Существующий SPF нужно объединить. Смена MX переносит всю входящую почту домена, проверьте остальные ящики.
+2. Разрешить исходящий TCP 587 на сервере. В `/opt/testmatica/.env` указать `SMTP_HOST=smtp.timeweb.ru`, `SMTP_PORT=587` (STARTTLS), `MAILBOX_USERNAME=no-reply@testmatica.ru`, `MAILBOX_PASSWORD` из менеджера паролей. Для TLS с установления соединения можно выбрать порт 465. Старые SMTP_USERNAME и SMTP_PASSWORD приложение из файла сервера больше не читает.
+3. После выкладки проверить авторизацию и доставку на контрольный адрес. Только после проверки включить `EMAIL_ENABLED=true`, пересоздать notification, затем identity. Проверить вход с кодом в отдельном браузере, сохранив текущую сессию. Переключатель также включает подтверждение регистрации, сброс пароля и смену адреса. При отключении почты действует режим без кодов (решение №29).
 
 ### 5. Переменные окружения сервера
 ```bash
@@ -123,8 +122,11 @@ docker compose -f compose.prod.yaml exec identity python -m app.cli create-user 
 - **`.env` на сервере**: `REGISTRY=ghcr.io/qelio/testmatica`, `S3_ENDPOINT=https://s3.twcstorage.ru`, `S3_REGION=ru-1`,
   ключи S3 Timeweb, остальные секреты — прежние. Копию `.env` хранить в менеджере паролей.
 - **GitHub**: секреты `SSH_HOST` (адрес сервера), `SSH_USER`, `SSH_PRIVATE_KEY`; реестр — ghcr.io через `GITHUB_TOKEN`.
-- **DNS** пока в Yandex Cloud DNS: записи `testmatica.ru`, `www`, `live` — на адрес сервера. Перенос в reg.ru:
-  в зоне reg.ru завести A-записи `@`, `www`, `live` на адрес сервера, затем сменить DNS-серверы домена на `ns1.reg.ru`, `ns2.reg.ru`.
+- **DNS**. Регистратор — REG.RU. Зона подготовлена в Timeweb Cloud. Перед сменой делегирования
+  проверить на каждом из `ns1.timeweb.ru`, `ns2.timeweb.ru`, `ns3.timeweb.org`, `ns4.timeweb.org`
+  адреса `testmatica.ru`, `www`, `live` (IPv4 сервера), MX, TXT корня и TXT `dkim._domainkey`.
+  После смены проверить делегирование через `dig @a.dns.ripn.net testmatica.ru NS +norecurse`,
+  HTTPS сайта и видеосвязи. До обновления кешей сохранить прежнюю зону.
 
 ## Заглушка: авария или технические работы
 

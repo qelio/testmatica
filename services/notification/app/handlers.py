@@ -1,13 +1,18 @@
 """Обработчики сообщений из RabbitMQ."""
 
+import base64
 import logging
+
+from aiosmtplib.errors import SMTPException
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from testmatica_common.messaging import Envelope
+from testmatica_common.messaging import Envelope, Outbox
+
+from .config import settings
 
 from . import mailer
 from .models import EmailDelivery, Notification
@@ -19,12 +24,28 @@ log = logging.getLogger(__name__)
 async def on_email_command(envelope: Envelope, session: AsyncSession) -> None:
     """Команда notification.email.send: {"to", "template", "params"}."""
     data = envelope.data
+    if envelope.type == "notification.email.receipt":
+        text = f"Спасибо за оплату подписки ТестМатики! Чек во вложении. Номер платежа {data['payment_id']}."
+        try:
+            await mailer.send_email(data["to"], "Чек за подписку ТестМатики", text, f"<p>{text}</p>",
+                                    receipt=(data["ext"], base64.b64decode(data["content"], validate=True)))
+        except (SMTPException, OSError):
+            log.warning("Не удалось отправить чек платежа %s", data["payment_id"])
+            sent = False
+        else:
+            session.add(EmailDelivery(command_id=envelope.event_id, to=data["to"], template="receipt"))
+            sent = True
+        await Outbox(producer=settings.service_name).command(
+            session, "billing.receipts", "billing.receipt.result",
+            {"payment_id": data["payment_id"], "command_id": str(envelope.event_id), "sent": sent},
+        )
+        return
     subject, text, html = render(data["template"], data.get("params", {}))
-    session.add(EmailDelivery(command_id=envelope.event_id, to=data["to"], template=data["template"]))
     # Запись о доставке сохраняется в одной транзакции с inbox уже после отправки:
     # если отправка упадёт, сообщение уйдёт на повтор.
     await mailer.send_email(data["to"], subject, text, html)
-    log.info("email sent", extra={"template": data["template"], "command_id": str(envelope.event_id)})
+    session.add(EmailDelivery(command_id=envelope.event_id, to=data["to"], template=data["template"]))
+    log.info("SMTP принял письмо", extra={"template": data["template"], "command_id": str(envelope.event_id)})
 
 
 async def on_identity_event(envelope: Envelope, session: AsyncSession) -> None:

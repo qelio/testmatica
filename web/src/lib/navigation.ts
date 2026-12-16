@@ -4,6 +4,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Award,
+  ReceiptText,
   PenLine,
   BookOpen,
   CalendarClock,
@@ -185,6 +186,7 @@ NAV.admin = [
     icon: Settings,
     items: [
       { title: "Пользователи", href: "/dashboard/users", icon: UserCog, ready: true },
+      { title: "Платежи и чеки", href: "/dashboard/payments", icon: ReceiptText, ready: true },
       { title: "Статистика платформы", href: "/dashboard/platform-stats", icon: ChartNoAxesCombined, ready: true },
       { title: "Журнал аудита", href: "/dashboard/audit", icon: ScrollText, ready: true },
       { title: "Главная страница", href: "/dashboard/site", icon: House, ready: true },
