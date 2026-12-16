@@ -2,10 +2,13 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
-import { currentAccessToken } from "./api";
+import { chat, CHAT_READ, currentAccessToken, refreshSession } from "./api";
 import { useAuth } from "./auth";
 
 export type RealtimeEvent =
+  | { type: "typing"; conversation_id: string; name: string }
+  | { type: "receipt"; conversation_id: string; user_id: string; read: boolean; at: string }
+  | { type: "edited"; conversation_id: string; message_id: string; text: string; edited_at: string }
   | { type: "message"; conversation_id: string; message: import("./api").ChatMessage }
   | { type: "deleted"; conversation_id: string; message_id: string }
   | { type: "pinned"; conversation_id: string; message: null }
@@ -31,7 +34,28 @@ const RealtimeContext = createContext<{ subscribe: (l: Listener) => () => void }
 /** Одно WebSocket-подключение на вкладку. Переподключается с нарастающей паузой;
  *  после восстановления шлёт «reconnected», чтобы экраны догрузили пропущенное. */
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
-  const { status, signOut } = useAuth();
+  const { status, signOut, user } = useAuth();
+  const uid = user?.id;
+  useEffect(() => {
+    if (!uid) return;
+    let active = Date.now();
+    let sent = 0;
+    const beat = () => {
+      const now = Date.now();
+      if (document.hidden || now - active > 120000 || now - sent < 20000) return;
+      sent = now;
+      void chat.activity().catch(() => {});
+    };
+    const touch = () => { active = Date.now(); beat(); };
+    const events = ["focus", "pointerdown", "keydown", "scroll", "visibilitychange"];
+    events.forEach((event) => window.addEventListener(event, touch, true));
+    beat();
+    const timer = setInterval(beat, 25000);
+    return () => {
+      events.forEach((event) => window.removeEventListener(event, touch, true));
+      clearInterval(timer);
+    };
+  }, [uid]);
   const listeners = useRef(new Set<Listener>());
   const signOutRef = useRef(signOut);
   useEffect(() => {
@@ -58,6 +82,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       ws.onmessage = (msg) => {
         const data = JSON.parse(msg.data);
         if (data.type === "ready") {
+          // Подтверждаем получение только тех сообщений, которые браузер загрузил.
+          void chat.conversations().then((items) => {
+            for (const c of items) {
+              if (c.unread && c.last_message && c.last_message.author_id !== uid)
+                void chat.delivered(c.id, c.last_message.created_at).catch(() => {});
+            }
+          }).catch(() => {});
           if (wasConnected) emit({ type: "reconnected" });
           wasConnected = true;
           attempt = 0;
@@ -65,11 +96,17 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         } else if (data.type === "logout") {
           void signOutRef.current();
         } else if (data.type !== "pong") {
+          if (data.type === "message" && data.message.author_id !== uid)
+            void chat.delivered(data.conversation_id, data.message.created_at).catch(() => {});
+          if (data.type === "receipt" && data.read && data.user_id === uid && document.hidden)
+            window.dispatchEvent(new Event(CHAT_READ));
           emit(data);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = async (event) => {
         clearInterval(ping);
+        if (stopped) return;
+        if (event.code === 4401) await refreshSession().catch(() => {});
         if (stopped) return;
         attempt += 1;
         retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(attempt, 5)));
@@ -83,7 +120,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(retry);
       ws?.close();
     };
-  }, [status]);
+  }, [status, uid]);
 
   const [value] = useState(() => ({
     subscribe: (l: Listener) => {

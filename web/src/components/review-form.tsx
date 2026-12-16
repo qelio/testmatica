@@ -36,7 +36,7 @@ export function ReviewForm({
   }
   return (
     <form
-      className="space-y-2 rounded-xl bg-muted p-3"
+      className="space-y-2 rounded-xl bg-muted p-2 text-xs [&_input]:h-8 [&_input]:px-2 [&_input]:text-sm [&_label]:text-xs [&_button]:h-8 [&_button]:text-xs"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);

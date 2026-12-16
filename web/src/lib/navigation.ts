@@ -94,6 +94,7 @@ export const NAV = {
         { title: "Планирование (КТП)", href: "/dashboard/planning", icon: ClipboardList, ready: true },
         { title: "Тесты", href: "/dashboard/tests", icon: ListChecks, ready: true },
         { title: "Назначение тестов", href: "/dashboard/assignments", icon: ClipboardCheck, ready: true },
+        { title: "Уроки по модулям", href: "/dashboard/module-lessons", icon: ClipboardCheck, ready: true },
         { title: "Банк задач", href: "/dashboard/tasks", icon: Boxes, ready: true },
         { title: "Библиотека", href: "/dashboard/library", icon: LibraryBig, ready: true },
       ],
@@ -126,6 +127,7 @@ export const NAV = {
       items: [
         { title: "Расписание", href: "/dashboard/schedule", icon: CalendarClock, ready: true },
         { title: "Назначенные тесты", href: "/dashboard/assignments", icon: ClipboardCheck, ready: true },
+        { title: "Уроки по модулям", href: "/dashboard/module-lessons", icon: ClipboardCheck, ready: true },
         { title: "Доски", href: "/dashboard/boards", icon: PenLine, ready: true },
         { title: "Оценки", href: "/dashboard/grades", icon: Star, ready: true },
         { title: "ЕГЭ и ОГЭ", href: "/dashboard/exams", icon: Target, ready: true },

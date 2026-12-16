@@ -1,8 +1,11 @@
 "use client";
 
+import { KeyRound, LogOut, UserMinus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { Avatar } from "@/components/tutor-card";
+import { fmtDateTime } from "@/lib/dates";
+import { useEffect, useState } from "react";
 
 import { AddStudentModal } from "@/components/add-student";
 import { BillingSelect, PaidBadge } from "@/components/billing";
@@ -18,6 +21,13 @@ import { errorText, useLoad } from "@/lib/hooks";
 export default function GroupPage() {
   const { id } = useParams<{ id: string }>();
   const group = useLoad(() => classroom.group(id), [id]);
+  const portraits=useLoad(()=>classroom.portraits(id),[id,group.data?.members.length]);
+  const refresh=portraits.reload;
+  useEffect(()=>{const t=setInterval(()=>{if(!document.hidden)refresh();},20000);return ()=>clearInterval(t);},[refresh]);
+  const [passwordId,setPasswordId]=useState("");
+  const [password,setPassword]=useState("");
+  const [credentials,setCredentials]=useState("");
+  const [changing,setChanging]=useState(false);
   const students = useLoad(() => classroom.students(), []);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -134,6 +144,22 @@ export default function GroupPage() {
       {error && <Alert>{error}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
 
+      {own && !g.archived && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="accent-brand" checked={!!g.lock_names} onChange={e=>act(()=>classroom.updateGroup(id,{lock_names:e.target.checked}))}/>
+        Запретить ученикам менять ФИО
+      </label>}
+      <Modal compact open={!!passwordId} onClose={()=>{setPasswordId("");setPassword("");setCredentials("");}} title={g.members.find(m=>m.student_id===passwordId)?.full_name ?? "Пароль ученика"}>
+        {credentials ? <p className="select-all break-all rounded-lg bg-muted p-2 font-mono text-xs">{credentials}</p> :
+        <form className="space-y-3" onSubmit={async e=>{
+          e.preventDefault();setChanging(true);
+          try{const data=await classroom.resetPassword(passwordId,password||undefined);setCredentials(data.login+" · "+data.password);setPassword("");}
+          catch(err){setError(errorText(err));setPasswordId("");}finally{setChanging(false);}
+        }}>
+          <label className="block text-xs text-fg-soft">Новый пароль<input className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-[13px] text-fg" autoComplete="new-password" placeholder="Оставьте пустым для генерации" value={password} minLength={6} maxLength={128} onChange={e=>setPassword(e.target.value)}/></label>
+          <p className="text-xs text-fg-soft">Ученик выйдет из аккаунта на всех устройствах.</p>
+          <Button className="h-8! rounded-lg! px-3! text-xs!" loading={changing} type="submit">{password?"Сменить пароль":"Сгенерировать новый"}</Button>
+        </form>}
+      </Modal>
       {g.members.length === 0 ? (
         <EmptyState
           title="В группе пока нет учеников"
@@ -142,39 +168,35 @@ export default function GroupPage() {
       ) : (
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
           {g.members.map((m, i) => (
-            <li key={m.student_id} className="flex items-center gap-3 px-5 py-3">
-              <span className="w-6 text-right text-sm text-fg-soft">{i + 1}</span>
-              <div className="min-w-0 flex-1">
+            <li key={m.student_id} className="flex items-center gap-2 px-3 py-2">
+              <span className="hidden w-5 text-right text-xs text-fg-soft sm:block">{i + 1}</span>
+              <Avatar name={m.full_name} url={portraits.data?.[m.student_id]?.url??null} size={30}/>
+              <div className="min-w-0 flex-1 text-sm">
                 <Link href={`/dashboard/students/${m.student_id}`} className="block truncate font-medium hover:underline">
                   {m.full_name}
                 </Link>
-                {m.login && <p className="font-mono text-sm text-fg-soft">{m.login}</p>}
+                <p className="text-xs text-fg-soft">{m.login} · {portraits.data?.[m.student_id]?.online ? <span className="font-medium text-ok">● В сети</span> : portraits.data?.[m.student_id]?.at ? fmtDateTime(portraits.data[m.student_id].at!) : "Нет данных об активности"}</p>
                 {m.added_by_name && <p className="text-xs text-fg-soft">добавил(а) {m.added_by_name}</p>}
               </div>
-              {!own && m.can_remove && (
-                <Button variant="ghost" className="h-9 text-fg-soft" onClick={() => act(() => classroom.removeMember(g.id, m.student_id))}>
-                  Убрать из группы
-                </Button>
-              )}
-              {own && (
-                <>
-              <Button
-                variant="ghost"
-                className="h-9 text-fg-soft"
-                title="Выйти из аккаунта ученика на всех устройствах"
-                onClick={() => signOut(() => classroom.signOutStudent(m.student_id), () => `${m.full_name}: выход выполнен на всех устройствах.`)}
-              >
-                Выйти из аккаунта
-              </Button>
-              <Button
-                variant="ghost"
-                className="h-9 text-fg-soft"
-                onClick={() => act(() => classroom.removeMember(g.id, m.student_id))}
-              >
-                Убрать из группы
-              </Button>
-                </>
-              )}
+              <div className="flex shrink-0 items-center gap-0.5 text-fg-soft [&_button]:grid [&_button]:size-8 [&_button]:place-items-center [&_button]:rounded-lg [&_button:hover]:bg-muted">
+                {students.data?.some(s=>s.student_id===m.student_id && s.managed) && (
+                  <button title="Пароль ученика" aria-label={`Пароль · ${m.full_name}`} onClick={()=>{setCredentials("");setPassword("");setPasswordId(m.student_id);}}>
+                    <KeyRound size={15} />
+                  </button>
+                )}
+                {own && (
+                  <button title="Завершить все сеансы" aria-label={`Завершить сеансы · ${m.full_name}`}
+                    onClick={() => signOut(() => classroom.signOutStudent(m.student_id), () => `${m.full_name}: выход выполнен на всех устройствах.`)}>
+                    <LogOut size={15} />
+                  </button>
+                )}
+                {(own || m.can_remove) && (
+                  <button title="Убрать из группы" className="hover:text-danger" aria-label={`Убрать из группы · ${m.full_name}`}
+                    onClick={() => {if(window.confirm(`Убрать из группы ученика «${m.full_name}»?`)) act(() => classroom.removeMember(g.id, m.student_id))}}>
+                    <UserMinus size={16} />
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -183,10 +205,10 @@ export default function GroupPage() {
       {showWorks && <ClassWorks groupId={g.id} />}
 
       {g.members.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">Подготовка к ЕГЭ и ОГЭ</h2>
+        <details className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+          <summary className="cursor-pointer font-medium">Подготовка к экзаменам</summary>
           <ExamBoardView targetType="group" targetId={g.id} />
-        </section>
+        </details>
       )}
 
       <div className="border-t border-line pt-4">

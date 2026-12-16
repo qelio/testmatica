@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
-from .. import access, attempts, checker, views
+from .. import access, attempts, checker, kumir, views
 from ..config import settings
 from ..deps import auth, db, media, outbox
 from ..models import (
@@ -21,6 +21,7 @@ from ..models import (
     LONG,
     PENDING_REVIEW,
     REVIEWED,
+    ROBOT,
     SHORT,
     Submission,
     Task,
@@ -124,6 +125,19 @@ async def submit_answer(
             raise ApiError(429, "too_often", "Подождите пару секунд перед следующей отправкой")
         sub.answer = {"code": code}  # код сохраняется целиком в каждой попытке
         sub.status = CHECKING
+    elif task.type == ROBOT:
+        code = ans.code or ""
+        if not code.strip():
+            raise ApiError(422, "invalid_answer", "Напишите программу для Робота")
+        sub.answer = {"code": code}
+        ok, run_log = kumir.evaluate_robot(code, task.robot_config or {})
+        sub.run_log = run_log
+        sub.status = CORRECT if ok else INCORRECT
+        if not ok:
+            failed = next((r for r in run_log if r.get("status") != "ok"), None)
+            if failed:
+                sub.failed_case = failed["index"] + 1
+                sub.failure = failed.get("status")
     else:  # LONG
         text = (ans.text or "").strip()
         if task.file_mode == "required" and not body.file_ids:

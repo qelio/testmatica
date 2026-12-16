@@ -1,11 +1,12 @@
 """Личный кабинет: свои данные, аватар, email, пароль, двухфакторная защита."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import Principal
 from testmatica_common.errors import ApiError
@@ -13,7 +14,7 @@ from testmatica_common.names import PersonName
 
 from .. import avatars, legal_consents, otp, sessions
 from ..config import settings
-from ..deps import auth, db, media, outbox
+from ..deps import classroom, auth, db, media, outbox
 from ..models import STATUS_ACTIVE, User
 from ..schemas import ConsentsIn, UserOut, _check_password
 from ..security import hash_password, mask_email, verify_password
@@ -101,12 +102,20 @@ async def me(principal: Principal = Depends(auth.principal), session: AsyncSessi
     return await _out(session, await _load(session, principal))
 
 
+@router.get("/name-locked")
+async def name_locked(principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)) -> bool:
+    user = await _load(session, principal)
+    return "student" in user.role_names and await classroom.get(f"/internal/students/{user.id}/name-locked")
+
+
 @router.patch("", response_model=UserOut)
 async def update_me(body: ProfileIn, principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)) -> UserOut:
     """Имя и часовой пояс. Имя в других сервисах обновится по событию."""
     user = await _load(session, principal, lock=True)
     changed = False
     if body.name is not None and user.set_name(body.name):
+        if "student" in user.role_names and await classroom.get(f"/internal/students/{user.id}/name-locked"):
+            raise ApiError(403, "name_locked", "Педагог запретил изменение ФИО в классе")
         changed = True
     if body.timezone is not None and body.timezone != user.timezone:
         user.timezone, changed = body.timezone, True
@@ -208,3 +217,18 @@ async def give_consents(body: ConsentsIn, request: Request, principal: Principal
         await legal_consents.record(session, user.id, request, source="first_login", by_representative=body.by_representative)
         await session.commit()
     return await _out(session, user)
+
+
+@router.post("/activity", status_code=204)
+async def activity(principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)):
+    """Несколько вкладок обновляют отметку в БД не чаще раза в 15 секунд."""
+    now = datetime.now(UTC)
+    user = await session.scalar(
+        update(User).where(
+            User.id == principal.user_id, User.status == STATUS_ACTIVE,
+            or_(User.last_seen_at.is_(None), User.last_seen_at < now - timedelta(seconds=15)),
+        ).values(last_seen_at=now).returning(User)
+    )
+    if user:
+        await sessions.mark_active(session, user)
+    await session.commit()

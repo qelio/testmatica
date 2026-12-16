@@ -55,6 +55,8 @@ async def upload(
 
     # Тип определяем по расширению, а не по заголовку от клиента.
     mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    if purpose == "chat_attachment":
+        mime = {".weba": "audio/webm", ".m4a": "audio/mp4", ".ogg": "audio/ogg"}.get(ext, mime)
     stored = await _store(session, principal, purpose, filename, ext, mime, size, file.file)
     return file_out(stored)
 

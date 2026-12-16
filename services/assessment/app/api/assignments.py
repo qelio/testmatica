@@ -1,6 +1,7 @@
 """Назначение тестов (просто тест, на дом, на уроке) и их прохождение учениками."""
 
 import random
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from testmatica_common.errors import ApiError
 from testmatica_common.plans import BASIC
 
 from .. import access, attempts, class_access, sharing, views
-from ..deps import auth, classroom, db, media, outbox, plans, schedule
+from ..deps import identity, content, auth, classroom, db, media, outbox, plans, schedule
 from ..models import (
     CHECKING,
     CODE,
@@ -32,10 +33,12 @@ from ..models import (
     AssignmentStudent,
     Attempt,
     AttemptAnswer,
+    CodeRevision,
     ProctorEvent,
     Submission,
     Task,
     Test,
+    TestShare,
 )
 from ..schemas import (
     AddStudentsIn,
@@ -130,8 +133,20 @@ async def assign(
     test_id: UUID, body: AssignIn, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)
 ) -> AssignmentOut:
     """Назначить тест группе или ученику: просто тест, на дом (к уроку) или на уроке. Состав теста фиксируется."""
-    test = await assignable_test(session, test_id, principal)
-    if not test.items:
+    return await _issue(await assignable_test(session, test_id, principal), body, principal, session)
+
+
+@router.post("/modules/{module_id}/sessions", response_model=AssignmentOut, status_code=201)
+async def start_module(module_id: UUID, body: AssignIn, principal: Principal = Depends(teacher),
+                       session: AsyncSession = Depends(db.session)):
+    module = await content.get(f"/internal/modules/{module_id}/session", params={"user_id": str(principal.user_id)})
+    if not module or body.variant_test_ids:
+        raise ApiError(422, "invalid_module", "Модуль недоступен или выбраны варианты")
+    return await _issue(None, body, principal, session, module)
+
+
+async def _issue(test, body, principal, session, module=None):
+    if test and not test.items:
         raise ApiError(422, "test_empty", "Добавьте в тест хотя бы одну задачу")
     if body.target_type == "group":
         group = await classroom.get(f"/internal/groups/{body.target_id}", params={"teacher_id": str(principal.user_id)})
@@ -150,7 +165,22 @@ async def assign(
     if body.proctoring and await plans.of(principal.user_id) != BASIC:
         raise ApiError(403, "plan_required", "Прокторинг доступен на тарифе «Базовый»")
 
-    theme = await test_theme(test, principal.user_id)
+    if module:
+        ids = [m["task_id"] for m in module["materials"] if m["task_id"]]
+        if not ids or len(set(ids)) != len(ids):
+            raise ApiError(422, "module_tasks", "Для урока нужны задачи без повторов")
+        tasks = list(await session.scalars(select(Task.id).where(Task.id.in_([UUID(i) for i in ids]))))
+        if len(tasks) != len(ids):
+            raise ApiError(422, "module_missing", "В модуле есть недоступные задания")
+        snapshot = dict(test_id=None, test_title=module["title"], module_title=module["title"],
+                        module_id=UUID(module["id"]), course_id=UUID(module["course_id"]), module_session=module,
+                        subject_id=UUID(module["subject_id"]) if module["subject_id"] else None,
+                        settings=dict(order_mode="fixed", shuffle_options=False, time_mode="none", time_limit_s=None,
+                                      theme=module["course_theme"]),
+                        items=[dict(task_id=i, points=1, solution_file=False, code_check=CODE_LIVE) for i in ids])
+    else:
+        theme = await test_theme(test, principal.user_id)
+        snapshot = copy_of(test, theme)
     # Варианты: тесты 2-го, 3-го… вариантов; у каждого ученика — свой (решение №48).
     variant_tests = [test]
     for vid in body.variant_test_ids:
@@ -170,7 +200,8 @@ async def assign(
             variants.append({"test_id": str(vt.id), "test_title": vt.title, "items": copy["items"], "settings": copy["settings"]})
 
     a = Assignment(
-        **copy_of(test, theme), teacher_id=principal.user_id, title=body.title or test.title, kind=body.kind,
+        **snapshot, teacher_id=principal.user_id, title=body.title or snapshot["test_title"], kind=LIVE if module else body.kind,
+        hands_enabled=body.hands_enabled,
         target_type=body.target_type, target_id=body.target_id, target_title=target_title, lesson_id=body.lesson_id,
         opens_at=body.opens_at, deadline=body.deadline, max_attempts=body.max_attempts,
         grade_scale=body.grade_scale.stored(),
@@ -297,6 +328,7 @@ def _brief(
     task_statuses: dict[UUID, list[str]] | None = None,
 ) -> AttemptBrief:
     return AttemptBrief(
+        hand_up=t.hand_up and t.status == IN_PROGRESS,
         id=t.id, number=t.number, status=t.status, started_at=t.started_at, submitted_at=t.submitted_at,
         auto_submitted=t.auto_submitted, finished_by_teacher=t.finished_by_teacher, screen_sharing=t.screen_sharing,
         answered=answered, total=len(t.task_order),
@@ -359,10 +391,11 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
         limit = attempts.attempts_limit(a, own)
         attempts_left = None if limit is None else max(0, limit - len(mine))
         can_start = (
-            a.closed_at is None and not not_open_yet and not (deadline and now >= deadline)
+            a.closed_at is None and not a.paused_at and not not_open_yet and not (deadline and now >= deadline)
             and not any(t.status == IN_PROGRESS for t in mine) and (limit is None or len(mine) < limit)
         )
     return AssignmentOut(
+        paused_at=a.paused_at, hands_enabled=a.hands_enabled, is_module=a.module_session is not None,
         id=a.id, test_id=a.test_id, title=a.title, test_title=a.test_title, grade_level=a.grade_level,
         description=a.description, kind=a.kind,
         proctoring=a.proctoring, target_type=a.target_type,
@@ -371,7 +404,7 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
         target_title=names.get(a.target_id, a.target_title) if a.target_type == "student" else a.target_title,
         teacher_name=names.get(a.teacher_id, "Педагог"), lesson_id=a.lesson_id, opens_at=a.opens_at,
         module=ModuleRef(id=a.module_id, title=a.module_title or "", course_id=a.course_id) if a.module_id else None,
-        deadline=deadline, not_open_yet=not_open_yet, overdue=bool(deadline and now >= deadline), closed=a.closed_at is not None,
+        deadline=deadline, not_open_yet=not_open_yet, overdue=bool(deadline and (a.paused_at or now) >= deadline), closed=a.closed_at is not None,
         max_attempts=a.max_attempts, attempts_left=attempts_left,
         settings=attempts.settings_for(a, p.user_id) if own is not None else a.settings,
         tasks_count=len(items), max_score=sum(i["points"] for i in items), grade_scale=a.grade_scale,
@@ -388,6 +421,7 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
 
 @router.get("/assignments", response_model=list[AssignmentOut])
 async def list_assignments(
+    modules: bool | None = None,
     role: str = Query("student", pattern="^(teacher|student)$"),
     scope: str = Query("mine", pattern="^(mine|class)$",
                        description="Педагогу: mine — выданные им; class — все работы класса target_id от всех его педагогов "
@@ -416,6 +450,8 @@ async def list_assignments(
     else:
         query = select(Assignment).join(AssignmentStudent).where(AssignmentStudent.student_id == principal.user_id)
     query = query.where(Assignment.kind != SELF)  # самостоятельные — под модулем курса и в карточке ученика
+    if modules is not None:
+        query = query.where(Assignment.test_id.is_(None) if modules else Assignment.test_id.is_not(None))
     if lesson_id:
         query = query.where(Assignment.lesson_id == lesson_id)
     if target_id:
@@ -755,6 +791,7 @@ async def close(assignment_id: UUID, principal: Principal = Depends(teacher), se
     a, is_teacher = await _assignment(session, assignment_id, principal, write=True)
     if not is_teacher:
         raise ApiError(404, "assignment_not_found", "Задание не найдено")
+    a.paused_at = None
     a.closed_at = a.closed_at or datetime.now(UTC)
     for t in (await session.execute(select(Attempt).where(Attempt.assignment_id == a.id, Attempt.status == IN_PROGRESS))).scalars():
         await attempts.finalize(session, t, a, auto=True)
@@ -782,6 +819,7 @@ async def start(
     await _sync_open(session, a, list(mine))
     current = next((t for t in mine if t.status == IN_PROGRESS), None)
     if current is None:
+        _running(a)
         now = datetime.now(UTC)
         deadline = attempts.deadline_for(a, row)
         if a.closed_at is not None:
@@ -850,11 +888,20 @@ async def _attempt(
 
 async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Principal, teacher_view: bool) -> AttemptOut:
     """Попытка: ученику — задания без ответов (до сдачи) и с результатами (после), педагогу — всё, с ключами."""
+    teacher_versions = dict((await session.execute(select(CodeRevision.task_id, func.max(CodeRevision.version)).where(
+        CodeRevision.attempt_id == t.id, CodeRevision.teacher.is_(True)).group_by(CodeRevision.task_id))).all())
     submitted = t.status == SUBMITTED
     tasks = {x.id: x for x in (await session.execute(select(Task).where(Task.id.in_([UUID(i) for i in t.task_order])))).scalars()}
     drafts = {d.task_id: d for d in (await session.execute(select(AttemptAnswer).where(AttemptAnswer.attempt_id == t.id))).scalars()}
     subs = await attempts.latest_submissions(session, t.id) if submitted else {}
-    urls = await _file_urls([*subs.values(), *[_Files(d.files) for d in drafts.values()]])
+    # В снимке хранятся только идентификаторы. Ссылки подписываются заново при открытии урока.
+    lesson = deepcopy(a.module_session)
+    if lesson:
+        lesson["practice"] = not a.result_after_review
+    attachments = [m["file"] for m in lesson["materials"] if m.get("file")] if lesson else []
+    urls = await _file_urls([*subs.values(), *[_Files(d.files) for d in drafts.values()], _Files(attachments)])
+    for attachment in attachments:
+        attachment["url"] = urls.get(attachment["id"])
     points = {i["task_id"]: i["points"] for i in attempts.items_for(a, t.student_id)}
     with_file = attempts.solution_tasks(a, t.student_id)
     checks = await _checks(session, t.id)
@@ -882,7 +929,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         answer = sub.answer if sub else (draft.answer if draft else None)
         files = sub.files if sub else (draft.files if draft else [])
         out.append(AttemptTask(
-            task=view, points=points.get(task_id, 1), answer=answer,
+            teacher_version=teacher_versions.get(task.id, 0), task=view, points=points.get(task_id, 1), answer=answer,
             files=[FileRef(**f, url=urls.get(f["id"])) for f in files],
             locked=submitted or (per_task and n < t.current_index), solution_file=task_id in with_file,
             code_check=(mode := attempts.code_check(a, t.student_id, task_id)) if task.type == CODE else None,
@@ -891,6 +938,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
             earned=attempts._earned(sub, points.get(task_id, 1)) if submitted and (t.checked or teacher_view) else None,
         ))
     return AttemptOut(
+        module_session=lesson, paused_at=a.paused_at, hands_enabled=a.hands_enabled, hand_up=t.hand_up,
         id=t.id, assignment_id=a.id, self_study=a.kind == SELF, title=a.title, student_id=t.student_id, number=t.number, status=t.status,
         settings=settings, started_at=t.started_at, ends_at=t.ends_at, current_index=t.current_index,
         current_ends_at=attempts.current_ends_at(t, a) if not submitted else None, submitted_at=t.submitted_at,
@@ -948,6 +996,7 @@ async def save_answer(
 ) -> AttemptOut:
     """Сохранить черновик ответа. Проверка — только после сдачи всей работы."""
     t, a, is_teacher = await _attempt(session, attempt_id, principal, lock=True)
+    _running(a)
     if is_teacher:
         raise ApiError(403, "forbidden", "Отвечает ученик")
     if not await _synced(session, t, a):
@@ -973,12 +1022,45 @@ async def save_answer(
             json={"owner_id": str(principal.user_id), "purpose": "answer", "file_ids": [str(i) for i in new_ids], "claimed_by": "assessment"},
         )
         files += [{k: f[k] for k in ("id", "filename", "mime", "size")} for f in claimed]
+    if task.type == CODE:
+        await _student_code(session, t, task_id, body.teacher_version, body.answer.code or "")
     draft.answer = body.answer.model_dump(exclude_none=True, mode="json")
     draft.files = files
     draft.updated_at = datetime.now(UTC)
     session.add(draft)
     await session.commit()
     return await attempt_out(session, t, a, principal, teacher_view=False)
+
+
+async def _student_code(session: AsyncSession, t: Attempt, task_id: UUID, teacher_version: int, code: str) -> None:
+    previous = await session.scalar(select(func.max(CodeRevision.version)).where(
+        CodeRevision.attempt_id == t.id, CodeRevision.task_id == task_id, CodeRevision.teacher.is_(True)))
+    if previous and previous != teacher_version:
+        raise ApiError(409, "teacher_edit", "Педагог изменил код. Сверьте версии перед сохранением.")
+    await _record_code(session, t, task_id, t.student_id, False, code)
+
+
+@router.post("/attempts/{attempt_id}/tasks/{task_id}/practice")
+async def check_lesson_answer(attempt_id: UUID, task_id: UUID, principal: Principal = Depends(auth.principal),
+                              session: AsyncSession = Depends(db.session)) -> bool:
+    """Проверяем сохранённый ответ в уроке, не создавая итоговую отправку и не раскрывая ключ."""
+    t, a, staff = await _attempt(session, attempt_id, principal, lock=True)
+    if staff or not a.module_session or a.result_after_review or str(task_id) not in t.task_order:
+        raise ApiError(403, "disabled", "Проверка недоступна")
+    _running(a)
+    if not await _synced(session, t, a):
+        await session.commit()
+        raise _closed(t)
+    if not _screen_ok(t, a):
+        raise SCREEN_REQUIRED
+    task = await session.get(Task, task_id)
+    draft = await session.get(AttemptAnswer, (t.id, task_id))
+    if not task or task.type in (CODE, LONG) or not draft:
+        raise ApiError(422, "empty", "Сначала дайте ответ")
+    sub = attempts.build_submission(task, draft.answer, [], t.student_id, t.id, datetime.now(UTC))
+    if not sub:
+        raise ApiError(422, "empty", "Сначала дайте ответ")
+    return sub.status == CORRECT
 
 
 @router.post("/attempts/{attempt_id}/tasks/{task_id}/check", response_model=AttemptOut)
@@ -992,6 +1074,7 @@ async def check_code(
     """Проверить код по кнопке (решение №49) — если так задано в тесте. Ученик видит, сколько тестов не прошло;
     проверять можно сколько угодно раз, в оценку пойдёт лучшая проверка. Код сохраняется как черновик."""
     t, a, is_teacher = await _attempt(session, attempt_id, principal, lock=True)
+    _running(a)
     if is_teacher:
         raise ApiError(403, "forbidden", "Отвечает ученик")
     if not await _synced(session, t, a):
@@ -1001,7 +1084,8 @@ async def check_code(
         raise SCREEN_REQUIRED
     if str(task_id) not in t.task_order:
         raise ApiError(404, "task_not_found", "Такого задания нет в работе")
-    if attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
+    task = await session.get(Task, task_id)
+    if not task or task.type != CODE or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
         raise ApiError(409, "check_not_allowed", "Эту задачу проверят после сдачи работы")
     if attempts.settings_for(a, t.student_id).get("time_mode") == "per_task" and t.task_order.index(str(task_id)) != t.current_index:
         raise ApiError(409, "task_locked", "К этому заданию уже нельзя вернуться")
@@ -1017,6 +1101,7 @@ async def check_code(
         raise ApiError(409, "check_running", "Предыдущая проверка ещё идёт")
     now = datetime.now(UTC)
     draft = await session.get(AttemptAnswer, (t.id, task_id)) or AttemptAnswer(attempt_id=t.id, task_id=task_id, files=[])
+    await _student_code(session, t, task_id, body.teacher_version, body.code)
     draft.answer, draft.updated_at = {"code": body.code}, now
     session.add(draft)
     sub = Submission(task_id=task_id, student_id=t.student_id, context_type="check", context_id=t.id,
@@ -1057,6 +1142,7 @@ def _check_out(checks: list[Submission], total: int) -> CodeCheckOut | None:
 async def next_task(attempt_id: UUID, principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)) -> AttemptOut:
     """Таймер на каждое задание: перейти к следующему (вернуться нельзя). После последнего — сдача."""
     t, a, is_teacher = await _attempt(session, attempt_id, principal, lock=True)
+    _running(a)
     if is_teacher or attempts.settings_for(a, t.student_id).get("time_mode") != "per_task":
         raise ApiError(409, "not_sequential", "В этой работе задания открыты все сразу")
     if await _synced(session, t, a):
@@ -1097,6 +1183,7 @@ async def finish_by_teacher(attempt_id: UUID, principal: Principal = Depends(aut
 async def submit(attempt_id: UUID, principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)) -> AttemptOut:
     """Сдать работу. Отправка — один раз; повторно — только после переназначения."""
     t, a, is_teacher = await _attempt(session, attempt_id, principal, lock=True)
+    _running(a)
     if is_teacher:
         raise ApiError(403, "forbidden", "Сдаёт ученик")
     if t.status != IN_PROGRESS:
@@ -1202,3 +1289,143 @@ async def proctor_events(attempt_id: UUID, principal: Principal = Depends(auth.p
     t, _, _ = await _attempt(session, attempt_id, principal)
     rows = (await session.execute(select(ProctorEvent).where(ProctorEvent.attempt_id == t.id).order_by(ProctorEvent.at))).scalars()
     return [ProctorEventOut(kind=e.kind, at=e.at) for e in rows]
+
+
+def _running(a):
+    if a.paused_at:
+        raise ApiError(409, "paused", "Внимание на доску. Работа приостановлена")
+
+
+async def _record_code(session, attempt, task_id, author, by_teacher, source, base=None):
+    # Вызывающий держит блокировку попытки до фиксации кода и версии.
+    latest = await session.scalar(select(CodeRevision).where(
+        CodeRevision.attempt_id == attempt.id, CodeRevision.task_id == task_id
+    ).order_by(CodeRevision.version.desc()).limit(1))
+    version = latest.version if latest else 0
+    if base is not None and version != base:
+        raise ApiError(409, "new_version", "Ученик успел изменить код. Сверьте новую версию перед сохранением.")
+    if latest and latest.source == source:
+        return version
+    session.add(CodeRevision(attempt_id=attempt.id, task_id=task_id, author_id=author, teacher=by_teacher,
+                             version=version + 1, source=source))
+    return version + 1
+
+
+@router.get("/attempts/{attempt_id}/code/{task_id}")
+async def history(attempt_id: UUID, task_id: UUID, after: int = 0, principal: Principal = Depends(teacher),
+                  session: AsyncSession = Depends(db.session)):
+    t, a, allowed = await _attempt(session, attempt_id, principal)
+    if not allowed or a.kind == SELF or str(task_id) not in t.task_order:
+        raise ApiError(404, "missing", "Задание недоступно")
+    rows = await session.scalars(select(CodeRevision).where(
+        CodeRevision.attempt_id == t.id, CodeRevision.task_id == task_id,
+        CodeRevision.version > after).order_by(CodeRevision.version).limit(100))
+    return [dict(version=r.version, code=r.source, teacher=r.teacher, at=r.created_at) for r in rows]
+
+
+@router.put("/attempts/{attempt_id}/code/{task_id}")
+async def edit_code(attempt_id: UUID, task_id: UUID, base: int, body: CodeCheckIn, principal: Principal = Depends(teacher),
+                    session: AsyncSession = Depends(db.session)):
+    t, a, allowed = await _attempt(session, attempt_id, principal, lock=True, write=True)
+    if not allowed or a.kind == SELF or str(task_id) not in t.task_order or (await session.get(Task, task_id)).type != CODE:
+        raise ApiError(404, "missing", "Задание недоступно")
+    _running(a)
+    if not await _synced(session, t, a):
+        await session.commit()
+        raise _closed(t)
+    if attempts.per_task_limit(a, t.student_id) and t.task_order[t.current_index] != str(task_id):
+        raise ApiError(409, "locked", "У ученика открыто другое задание")
+    version = await _record_code(session, t, task_id, principal.user_id, True, body.code, base)
+    draft = await session.get(AttemptAnswer, (t.id, task_id)) or AttemptAnswer(attempt_id=t.id, task_id=task_id)
+    draft.answer = {"code": body.code}
+    session.add(draft)
+    await session.commit()
+    return version
+
+
+@router.get("/attempts/{attempt_id}/live")
+async def live(attempt_id: UUID, principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)):
+    t, a, _ = await _attempt(session, attempt_id, principal)
+    latest = select(CodeRevision.task_id, func.max(CodeRevision.version).label("version")).where(
+        CodeRevision.attempt_id == t.id, CodeRevision.teacher.is_(True)
+    ).group_by(CodeRevision.task_id).subquery()
+    edits = await session.scalars(select(CodeRevision).join(latest, (latest.c.task_id == CodeRevision.task_id) &
+        (latest.c.version == CodeRevision.version)).where(CodeRevision.attempt_id == t.id))
+    return dict(paused=a.paused_at is not None, enabled=a.hands_enabled, hand=t.hand_up,
+                finished=t.status != IN_PROGRESS, edits={r.task_id: dict(version=r.version, code=r.source) for r in edits})
+
+
+@router.put("/attempts/{attempt_id}/hand")
+async def hand(attempt_id: UUID, raised: bool, principal: Principal = Depends(auth.principal),
+               session: AsyncSession = Depends(db.session)):
+    t, a, staff = await _attempt(session, attempt_id, principal, lock=True)
+    if a.kind == SELF or (staff and raised) or not a.hands_enabled or t.status != IN_PROGRESS:
+        raise ApiError(403, "disabled", "Поднятие руки недоступно")
+    t.hand_up = raised
+    await session.commit()
+    return raised
+
+
+@router.put("/assignments/{assignment_id}/control")
+async def control(assignment_id: UUID, paused: bool | None = None, hands: bool | None = None,
+                  principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    a, staff = await _assignment(session, assignment_id, principal, write=True)
+    if not staff or a.kind == SELF:
+        raise ApiError(404, "missing", "Работа недоступна")
+    await session.refresh(a, ["paused_at", "closed_at", "deadline"], with_for_update=True)
+    if a.closed_at:
+        raise ApiError(409, "closed", "Работа завершена")
+    active = list(await session.scalars(select(Attempt).where(
+        Attempt.assignment_id == a.id, Attempt.status == IN_PROGRESS).with_for_update()))
+    now = datetime.now(UTC)
+    if hands is not None:
+        a.hands_enabled = hands
+        if not hands:
+            for t in active:
+                t.hand_up = False
+    if paused and not a.paused_at:
+        await _sync_open(session, a, active)
+        a.paused_at = now
+    elif paused is False and a.paused_at:
+        delta = now - a.paused_at
+        for t in active:
+            if t.ends_at:
+                t.ends_at += delta
+            if t.current_started_at:
+                t.current_started_at += delta
+        for row in [a, *a.students]:
+            if row.deadline and row.deadline > a.paused_at:
+                row.deadline += delta
+        a.paused_at = None
+    await session.commit()
+    return {"paused": bool(a.paused_at), "enabled": a.hands_enabled}
+
+
+@router.get("/assignments/{assignment_id}/guide")
+async def guide(assignment_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    a, staff = await _assignment(session, assignment_id, principal)
+    if not staff or a.kind == SELF:
+        raise ApiError(404, "missing", "Работа недоступна")
+    variants = [v["items"] for v in a.variants] if a.variants else [a.items]
+    tasks = await session.scalars(select(Task).where(Task.id.in_({UUID(i["task_id"]) for v in variants for i in v})))
+    details = {str(t.id): await views.full(session, t, principal, key=True) for t in tasks}
+    return [[details[i["task_id"]] for i in items if i["task_id"] in details] for items in variants]
+
+
+@router.get("/assignments/{assignment_id}/portraits")
+async def student_portraits(assignment_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    a, staff = await _assignment(session, assignment_id, principal)
+    if not staff:
+        raise ApiError(404, "missing", "Работа недоступна")
+    ids = [str(s.student_id) for s in a.students]
+    result = {}
+    for n in range(0, len(ids), 200):
+        result.update(await identity.post("/internal/users/portraits", json={"user_ids":ids[n:n+200]}))
+    return result
+
+
+@router.get("/colleagues/{user_id}/access")
+async def test_grants(user_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    rows = await session.execute(select(Test.id, Test.title).join(TestShare, TestShare.test_id == Test.id).where(
+        TestShare.user_id == user_id, (Test.owner_id == principal.user_id) | (TestShare.shared_by == principal.user_id)))
+    return [dict(id=tid, title=title) for tid,title in rows]

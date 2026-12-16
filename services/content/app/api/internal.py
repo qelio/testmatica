@@ -8,9 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.internal import internal_guard
 
+from .. import views
 from ..config import settings
 from ..deps import db
-from ..models import PUBLISHED, REMOVED, Node
+from ..models import PUBLISHED, REMOVED, Node, Material
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(internal_guard(settings.internal_token))])
 
@@ -50,3 +51,21 @@ async def modules_lookup(body: ModulesIn, session: AsyncSession = Depends(db.ses
             course_theme=course.theme, course_status=course.status, revision_status=drafts.get(course.id), owner_id=course.owner_id, usable=course.status == PUBLISHED or (course.owner_id == body.user_id and course.status != REMOVED),
         ))
     return out
+
+
+@router.get("/modules/{module_id}/session")
+async def module_session(module_id: UUID, user_id: UUID, session: AsyncSession = Depends(db.session)):
+    found = await modules_lookup(ModulesIn(module_ids=[module_id], user_id=user_id), session)
+    if not found or not found[0].usable:
+        return None
+    module = await session.get(Node, module_id)
+    course = await session.get(Node, module.course_id)
+    materials = await session.scalars(select(Material).where(Material.module_id == module_id).order_by(Material.position))
+    steps = [None, *module.steps]
+    rows = []
+    for material in materials:
+        step = str(material.step_id)
+        data = views.material_out(material, {}, {}, set()).model_dump(mode="json")
+        rows.append({**data, "step": steps.index(step) if step in steps else 0})
+    return {**found[0].model_dump(), "materials": sorted(rows, key=lambda m: m["step"]),
+            "layout": course.layout, "subject_id": course.subject_id}

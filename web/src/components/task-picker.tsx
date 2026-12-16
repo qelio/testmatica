@@ -123,7 +123,7 @@ export function TaskPicker({
       )}
       <Modal open={creating} onClose={() => setCreating(false)} title="Новая задача">
         <TaskEditor
-          types={autoOnly ? ["choice", "short", "code"] : undefined}
+          types={autoOnly ? ["choice", "short", "code", "robot"] : undefined}
           onCancel={() => setCreating(false)}
           onSaved={(t) => {
             setCreating(false);

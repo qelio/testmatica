@@ -69,7 +69,7 @@ async def summaries(session: AsyncSession, courses: Sequence[Node]) -> list[Cour
             status=c.status,
             review_comment=c.review_comment,
             theme=c.theme,
-            layout=c.layout,
+            layout=c.layout, cover_id=c.cover_id,
             sections_count=sections.get(c.id, 0),
             materials_count=materials.get(c.id, 0),
             updated_at=c.updated_at,

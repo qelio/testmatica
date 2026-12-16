@@ -1242,3 +1242,67 @@ async def test_add_students_to_assignment(client, fakes):
     assert started.status_code == 200
 
 
+
+
+async def test_lesson_controls_and_code_conflicts(client, fakes):
+    teacher, pupil = uuid4(), uuid4()
+    staff, author = bearer(teacher), student(pupil)
+    task = (await make_tasks(client, teacher))[2]
+    test = await make_test(client, teacher, [task], time_mode="total", time_limit_s=600)
+    gid = await group_of(fakes, teacher, pupil)
+    work = await assign(client, teacher, test, kind="test", target_type="group", target_id=gid)
+    root = f"/assignments/{work['id']}"
+    attempt = (await client.post(root + "/start", headers=author)).json()
+    path = f"/attempts/{attempt['id']}"
+    code = path + "/code/" + task["id"]
+    assert (await client.get(root + "/guide", headers=author)).status_code == 403
+    assert (await client.get(code, headers=bearer(uuid4()))).status_code == 404
+    assert (await client.put(path + "/hand?raised=true", headers=author)).json() is True
+    assert (await client.put(root + "/control?hands=false&paused=true", headers=staff)).status_code == 200
+    state = (await client.get(path + "/live", headers=author)).json()
+    assert state["paused"] and not state["enabled"] and not state["hand"]
+    assert (await client.put(path + "/hand?raised=true", headers=author)).status_code == 403
+    assert (await answer(client, attempt, task, pupil, code="a=0")).status_code == 409
+    assert (await client.post(path + "/submit", headers=author)).status_code == 409
+    assert (await client.put(root + "/control?paused=false", headers=staff)).status_code == 200
+    resumed = (await client.get(path, headers=author)).json()
+    assert datetime.fromisoformat(resumed["ends_at"]) > datetime.fromisoformat(attempt["ends_at"])
+    assert (await answer(client, attempt, task, pupil, code="a=1")).status_code == 200
+    assert (await client.put(code + "?base=0", json={"code": "a=2"}, headers=staff)).status_code == 409
+    assert (await client.put(code + "?base=1", json={"code": "a=2"}, headers=staff)).json() == 2
+    assert (await answer(client, attempt, task, pupil, code="a=3")).status_code == 409
+    state = (await client.get(path + "/live", headers=author)).json()
+    assert state["edits"][task["id"]] == {"version": 2, "code": "a=2"}
+    history = (await client.get(code, headers=staff)).json()
+    assert [(item["teacher"], item["code"]) for item in history] == [(False, "a=1"), (True, "a=2")]
+
+
+async def test_module_lesson_separate_and_frozen(client, fakes):
+    teacher, pupil = uuid4(), uuid4()
+    headers = student(pupil)
+    group = await group_of(fakes, teacher, pupil)
+    module = fakes.module(teacher, theme="code")
+    task = (await make_tasks(client, teacher))[0]
+    materials = [
+        {"title": "Теория", "kind": "card", "step": 0, "task_id": None},
+        {"title": "Выбор", "kind": "task", "step": 0, "task_id": task["id"]},
+    ]
+    fakes.modules[module].update(layout="steps", subject_id=None, materials=materials)
+    resp = await client.post(f"/modules/{module}/sessions", headers=bearer(teacher),
+                             json={"target_type": "group", "target_id": group})
+    assert resp.status_code == 201, resp.text
+    work = resp.json()
+    assert work["is_module"] and work["test_id"] is None
+    assert not (await client.get("/assignments?role=student&modules=false", headers=headers)).json()
+    lessons = (await client.get("/assignments?role=student&modules=true", headers=headers)).json()
+    assert [lesson["id"] for lesson in lessons] == [work["id"]]
+    materials.clear()
+    attempt = (await client.post(f"/assignments/{work['id']}/start", headers=headers)).json()
+    assert attempt["module_session"]["materials"][0]["title"] == "Теория"
+    assert attempt["settings"]["theme"] == "code"
+    assert all(o["is_correct"] is None for o in attempt["tasks"][0]["task"]["options"])
+    right = next(o["id"] for o in task["options"] if o["is_correct"])
+    check = f"/attempts/{attempt['id']}/tasks/{task['id']}/practice"
+    assert (await answer(client, attempt, task, pupil, option_ids=[right])).status_code == 200
+    assert (await client.post(check, headers=headers)).json() is True
+    assert (await client.post(f"/attempts/{attempt['id']}/submit", headers=headers)).json()["status"] == "submitted"

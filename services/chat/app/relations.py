@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -31,8 +31,10 @@ async def on_identity_event(envelope: Envelope, session: AsyncSession) -> None:
     if envelope.type not in ("identity.user.registered", "identity.user.snapshot", "identity.user.updated"):
         return
     d = envelope.data
-    values = {"user_id": UUID(d["user_id"]), "full_name": d["full_name"], "login": d.get("login")}
-    upd = {"full_name": values["full_name"], "login": values["login"]}
+    # В чатах показываем имя и фамилию, без отчества.
+    name = f"{d['first_name']} {d['last_name']}" if d.get("first_name") and d.get("last_name") else d["full_name"]
+    values = {"user_id": UUID(d["user_id"]), "full_name": d["full_name"], "chat_name": name, "login": d.get("login")}
+    upd = {"chat_name": name, "full_name": values["full_name"], "login": values["login"]}
     if d.get("roles") is not None:
         values["roles"] = upd["roles"] = d["roles"]
     await session.execute(insert(Person).values(**values).on_conflict_do_update(index_elements=["user_id"], set_=upd))
@@ -175,6 +177,6 @@ async def contacts(session: AsyncSession, user_id: UUID) -> list[tuple[UUID, str
         found.setdefault(cid, "одногруппник")
     if not found:
         return []
-    names = dict((await session.execute(select(Person.user_id, Person.full_name).where(Person.user_id.in_(found)))).all())
+    names = dict((await session.execute(select(Person.user_id, func.coalesce(Person.chat_name, Person.full_name)).where(Person.user_id.in_(found)))).all())
     result = [(uid, names.get(uid, "Пользователь"), who) for uid, who in found.items()]
     return sorted(result, key=lambda c: c[1])

@@ -24,6 +24,7 @@ class GroupCreate(BaseModel):
 
 
 class GroupUpdate(BaseModel):
+    lock_names: bool | None = None
     title: str | None = Field(None, min_length=1, max_length=120)
     subject: str | None = Field(None, max_length=80)
     description: str | None = Field(None, max_length=2000)
@@ -33,6 +34,8 @@ class GroupUpdate(BaseModel):
 
 
 class GroupOut(BaseModel):
+    lock_names: bool = False
+    preview: list[dict] = Field(default_factory=list)
     id: UUID
     kind: str
     paid: bool

@@ -124,6 +124,9 @@ class Fakes:
         return httpx.Response(200, json={"id": lesson_id})
 
     def content(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/session"):
+            mid = request.url.path.split("/")[-2]
+            return httpx.Response(200, json=self.modules[mid] | {"id": mid})
         body = json.loads(request.content)
         out = []
         for mid in body["module_ids"]:

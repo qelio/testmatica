@@ -164,9 +164,9 @@ function ProfileEditor({ initial }: { initial: MyTutorProfile }) {
           void save();
         }}
       >
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-4">
           <Avatar url={photoUrl} name={saved.profile.full_name} size={80} />
-          <div className="space-y-1">
+          <div className="min-w-0 flex-1 space-y-1">
             <AvatarUploadButton onCropped={(f) => photo.add([f])} disabled={photo.busy} label={photoUrl ? "Заменить фото" : "Загрузить фото"} />
             <UploadChips items={photo.items.filter((u) => u.status !== "done")} onRemove={photo.remove} />
             <p className="text-xs text-fg-soft">JPG, PNG или WebP; кадр и масштаб выбираются после выбора файла. Фото сохранится вместе с профилем — это же фото в{" "}

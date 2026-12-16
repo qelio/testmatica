@@ -311,7 +311,7 @@ export function ProctorAlertsIcon({
         }}
         onBlur={() => setOpen(false)}
         aria-label={`Нарушения прокторинга: ${count}`}
-        className="inline-flex h-6 items-center gap-0.5 rounded-md bg-danger/10 px-1 text-[11px] font-semibold text-danger hover:bg-danger/20"
+        className="flex h-5 items-center gap-0.5 rounded-md bg-danger/10 px-1 text-[11px] font-semibold text-danger hover:bg-danger/20"
       >
         <AlertTriangle size={12} />
         {count > 0 && <span className="tabular-nums">{count}</span>}

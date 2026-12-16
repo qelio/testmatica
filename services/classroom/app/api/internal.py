@@ -154,3 +154,10 @@ async def student_groups(student_id: UUID, session: AsyncSession = Depends(db.se
         )
     )
     return list(rows.scalars().all())
+
+
+@router.get("/students/{student_id}/name-locked")
+async def name_locked(student_id: UUID, session: AsyncSession = Depends(db.session)):
+    return bool(await session.scalar(select(Group.id).join(GroupMember, GroupMember.group_id == Group.id).where(
+        Group.lock_names.is_(True), Group.archived_at.is_(None),
+        GroupMember.student_id == student_id, GroupMember.left_at.is_(None)).limit(1)))

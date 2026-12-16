@@ -196,3 +196,22 @@ async def test_me_requires_valid_token(client):
     assert (await client.get("/me")).status_code == 401
     bad = await client.get("/me", headers={"Authorization": "Bearer not-a-jwt"})
     assert bad.status_code == 401
+
+
+async def test_visible_activity_not_background_refresh(client):
+    from sqlalchemy import select
+    from app.models import User
+
+    await register(client, "presence@example.com")
+    info = await login(client, "presence@example.com")
+    old = datetime.now(UTC) - timedelta(hours=1)
+    async with db.sessionmaker() as session, session.begin():
+        await session.execute(update(User).values(last_seen_at=old))
+    assert (await client.post("/auth/refresh")).status_code == 200
+    async with db.sessionmaker() as session:
+        assert await session.scalar(select(User.last_seen_at)) == old
+    assert (await client.post("/me/activity")).status_code == 401
+    headers = {"Authorization": "Bearer " + info["access_token"]}
+    assert (await client.post("/me/activity", headers=headers)).status_code == 204
+    async with db.sessionmaker() as session:
+        assert await session.scalar(select(User.last_seen_at)) > old

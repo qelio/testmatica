@@ -66,6 +66,13 @@ async def test_manual_student(client, teacher, fake_identity):
     assert detail["student_count"] == 1
 
     sid = student["student_id"]
+    from app.config import settings
+
+    internal = {"X-Internal-Token": settings.internal_token}
+    for lock in (True, False):
+        changed = await client.patch(f"/groups/{group['id']}", json={"lock_names": lock}, headers=bearer(teacher))
+        assert changed.json()["lock_names"] is lock
+        assert (await client.get(f"/internal/students/{sid}/name-locked", headers=internal)).json() is lock
     renamed = await client.patch(f"/students/{sid}", json={"name": {"last_name": "Сидоров", "first_name": "Пётр"}}, headers=bearer(teacher))
     assert renamed.json()["full_name"] == "Сидоров Пётр"
     reset = await client.post(f"/students/{sid}/reset-password", headers=bearer(teacher))

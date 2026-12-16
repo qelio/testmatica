@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/tutor-card";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -18,7 +19,7 @@ type Tab = "groups" | "students" | "invitations";
 export default function GroupsPage() {
   const [tab, setTab] = useState<Tab>("groups");
   const [archived, setArchived] = useState(false);
-  const groups = useLoad(() => classroom.groups(archived), [archived]);
+  const groups = useLoad(() => classroom.groups(archived, true), [archived]);
   const students = useLoad(() => classroom.students(), []);
   const invitations = useLoad(() => classroom.invitations(), []);
   const [creating, setCreating] = useState(false);
@@ -126,12 +127,12 @@ function GroupsTab({
           action={!archived && <Button onClick={onCreate}>Создать</Button>}
         />
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {groups?.map((g) => (
           <Link
             key={g.id}
             href={`/dashboard/groups/${g.id}`}
-            className="rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand/50"
+            className="flex min-w-0 flex-col rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-brand/50"
           >
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-lg font-semibold">{g.title}</h2>
@@ -142,7 +143,7 @@ function GroupsTab({
             </div>
             {g.subject && <p className="mt-1 text-sm text-fg-soft">{g.subject}</p>}
             {g.shared && <p className="mt-1 text-sm text-brand-text">класс коллеги · {g.owner_name}</p>}
-            <p className="mt-4 text-sm text-fg-soft">{pluralStudents(g.student_count)}</p>
+            <div className="mt-auto flex items-center gap-3 pt-4 text-sm"><div className="flex h-7 -space-x-1.5">{g.preview?.map(m=><span title={m.name} key={m.id} className="rounded-full bg-surface ring-2 ring-surface"><Avatar name={m.name} url={m.url} size={28}/></span>)}</div><span className="text-sm text-fg-soft">{pluralStudents(g.student_count)}</span></div>
           </Link>
         ))}
       </div>

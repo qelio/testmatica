@@ -68,18 +68,19 @@ function VideoPlayer({ material, signedIn }: { material: Material; signedIn: boo
 
 /** n — номер материала в модуле: виден в игровых оформлениях курса (кружок у заголовка).
  * embedded — компактный вид внутри единой карточки шага (пошаговый курс, решение №93). */
-export function MaterialView({ material, n, onFavorite, onStudied, onSolved, numbered = false, embedded = false, actions }: {
+export function MaterialView({ material, n, onFavorite, onStudied, onSolved, numbered = false, embedded = false, lesson = false, actions }: {
   material: Material;
   n?: number;
   numbered?: boolean;
   embedded?: boolean;
+  lesson?: boolean;
   actions?: React.ReactNode;
   onFavorite?: (on: boolean) => void;
   onStudied?: (id: string) => void;
   onSolved?: (id: string) => void;
 }) {
   const { status } = useAuth();
-  const signedIn = status === "authenticated";
+  const signedIn = !lesson && status === "authenticated";
   const [favorite, setFavorite] = useState(material.favorite);
   const article = useRef<HTMLElement>(null);
   const bodyId = useId();

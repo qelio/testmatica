@@ -4,6 +4,7 @@
  *  произвольное выделение и перенос; бумага — линейка, клетка, точки, цвет. Правки видны всем вживую. */
 
 import {
+  CodeXml,
   Brush,
   Circle,
   Diamond,
@@ -48,6 +49,7 @@ import {
   uploadFile,
   whiteboard,
 } from "@/lib/api";
+import { CodeBlockEditor } from "./code-block";
 import { errorText } from "@/lib/hooks";
 
 import { formulaHtml, ItemView } from "./items";
@@ -812,6 +814,11 @@ export function BoardEditor({ initial }: { initial: Board }) {
                 {toolButton("select", "Выделение", <LassoSelect size={20} />)}
                 {toolButton("pan", "Рука", <Hand size={20} />)}
                 {toolButton("text", "Текст", <Type size={20} />)}
+                <RibbonButton label="Блок кода" onClick={()=>{
+                  const [x,y]=viewCenter();
+                  setEditingText({id:newId(),kind:"text",z:Date.now(),data:{x:x-180,y:y-100,text:"",language:"Python",w:360,h:200,color,size:18}});
+                  setTool("select");
+                }}><CodeXml size={20}/></RibbonButton>
               </Group>
               <Group>
                 {toolButton("eraser", "Ластик", <Eraser size={20} />)}
@@ -865,6 +872,11 @@ export function BoardEditor({ initial }: { initial: Board }) {
             <>
               <Group>
                 {toolButton("text", "Текст", <Type size={20} />)}
+                <RibbonButton label="Блок кода" onClick={()=>{
+                  const [x,y]=viewCenter();
+                  setEditingText({id:newId(),kind:"text",z:Date.now(),data:{x:x-180,y:y-100,text:"",language:"Python",w:360,h:200,color,size:18}});
+                  setTool("select");
+                }}><CodeXml size={20}/></RibbonButton>
                 <RibbonButton label="Рисунок" onClick={() => fileInput.current?.click()}>
                   <ImagePlus size={20} />
                 </RibbonButton>
@@ -1078,7 +1090,7 @@ export function BoardEditor({ initial }: { initial: Board }) {
         )}
         {!closed &&
           [...cursors.entries()].map(([id, c]) => <CursorMark key={id} cursor={c} view={view} />)}
-        {editingText && (
+        {editingText?.data.language ? <CodeBlockEditor item={editingText} close={()=>setEditingText(null)} save={item=>{commit([item]);setEditingText(null);}}/> : editingText && (
           <TextEditor key={editingText.id} item={editingText} view={view} onDone={(text, h) => saveText(editingText, text, h)} />
         )}
       </div>

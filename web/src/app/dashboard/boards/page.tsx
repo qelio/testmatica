@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { BoardThumbnail } from "@/components/whiteboard/board-thumbnail";
 import { Pager } from "@/components/pager";
-import { Alert, Badge, Button, EmptyState, Field, Modal, Select, Spinner } from "@/components/ui";
+import { Alert, Button, EmptyState, Field, Modal, Select, Spinner } from "@/components/ui";
 import { classroom, type BoardAccess, whiteboard } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { fmtDate } from "@/lib/dates";
@@ -66,21 +66,19 @@ export default function BoardsPage() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((b) => (
-            <li key={b.id}>
+            <li key={b.id} className="min-w-0">
               <Link href={`/dashboard/boards/${b.id}`} className="block h-full overflow-hidden rounded-2xl border border-line bg-surface hover:border-brand">
                 <BoardThumbnail board={b} />
-                <div className="space-y-1.5 p-4">
-                  <span className="line-clamp-2 font-medium">{b.title}</span>
-                  <span className="block text-sm text-fg-soft">
-                    {[b.lesson_id ? "к занятию" : "свободная", b.target_title, b.role === "owner" ? ACCESS[b.access] : b.owner_name]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  <span className="flex items-center gap-2 text-xs text-fg-soft">
-                    {b.role === "read" && <Badge>только просмотр</Badge>}
-                    {b.role === "edit" && <Badge tone="ok">можно рисовать</Badge>}
-                    изменена {fmtDate(b.updated_at, { day: "numeric", month: "short" })}
-                  </span>
+                <div className="px-3 py-2.5" title={b.role === "owner" ? ACCESS[b.access] : b.owner_name ?? undefined}>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate font-medium text-brand-text">{b.target_title || "Личная доска"}</span>
+                    <span className="shrink-0 tabular-nums text-fg-soft">
+                      {b.lesson_starts_at ? fmtDate(b.lesson_starts_at, {day:"2-digit", month:"2-digit",year:"2-digit"}) : b.lesson_id ? "К занятию" : "Свободная"}
+                    </span>
+                  </div>
+                  <div title={b.title} className="mt-1 truncate text-sm font-semibold">
+                    {b.lesson_starts_at ? b.title.replace(/\s*—\s*\d{2}\.\d{2}\.\d{4}/, "") : b.title}
+                  </div>
                 </div>
               </Link>
             </li>

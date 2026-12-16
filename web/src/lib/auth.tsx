@@ -10,6 +10,7 @@ import {
   setSessionLostHandler,
   type UserInfo,
 } from "./api";
+import { disablePush } from "./chat-push";
 import { setDisplayTimezone } from "./dates";
 
 type AuthState =
@@ -64,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
+      await disablePush().catch(() => {});
       await identity.logout();
     } finally {
       setAccessToken(null);

@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import checker, class_access
+from . import checker, class_access, kumir
 from .deps import db, outbox
 from .models import (
     CHECKING,
@@ -29,6 +29,7 @@ from .models import (
     INCORRECT,
     PENDING_REVIEW,
     REVIEWED,
+    ROBOT,
     SHORT,
     SUBMITTED,
     Assignment,
@@ -123,6 +124,8 @@ def sync_timer(attempt: Attempt, a: Assignment, now: datetime, deadline: datetim
         return False
     if a.closed_at is not None:
         return True
+    if a.paused_at:
+        return False
     if attempt.ends_at and now >= attempt.ends_at + GRACE:
         return True
     if deadline and now >= deadline + GRACE:
@@ -164,6 +167,19 @@ def build_submission(task: Task, answer: dict, files: list[dict], student_id: UU
             return None
         # Код, который проверяет педагог (решение №49), — без прогона тестов.
         sub.answer, sub.status = {"code": code}, PENDING_REVIEW if manual_code else CHECKING
+    elif task.type == ROBOT:
+        code = answer.get("code") or ""
+        if not code.strip():
+            return None
+        sub.answer = {"code": code}
+        ok, run_log = kumir.evaluate_robot(code, task.robot_config or {})
+        sub.run_log = run_log
+        sub.status = CORRECT if ok else INCORRECT
+        if not ok:
+            failed = next((r for r in run_log if r.get("status") != "ok"), None)
+            if failed:
+                sub.failed_case = failed["index"] + 1
+                sub.failure = failed.get("status")
     else:
         text = (answer.get("text") or "").strip()
         if not text and not files:
@@ -184,6 +200,7 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
     by_teacher — педагог завершил досрочно (кто именно — в событии для аудита)."""
     if attempt.status != IN_PROGRESS:
         return
+    attempt.hand_up = False
     now = datetime.now(UTC)
     tasks = {t.id: t for t in (await session.execute(select(Task).where(Task.id.in_([UUID(i) for i in attempt.task_order])))).scalars()}
     drafts = {d.task_id: d for d in (await session.execute(select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id))).scalars()}
@@ -306,6 +323,7 @@ async def expire_job() -> None:
                   & (AssignmentStudent.student_id == Attempt.student_id))
             .where(
                 Attempt.status == IN_PROGRESS,
+                Assignment.paused_at.is_(None),
                 or_(
                     Attempt.ends_at < now - GRACE,
                     func.coalesce(AssignmentStudent.deadline, Assignment.deadline) < now - GRACE,

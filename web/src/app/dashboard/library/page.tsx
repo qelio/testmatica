@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { CourseDetailsModal } from "@/components/course-view";
 import { Catalog, CourseGrid } from "@/components/library";
@@ -17,11 +17,15 @@ type Tab = "public" | "mine" | "shared" | "favorites";
 const BASE = "/dashboard/library";
 
 export default function LibraryPage() {
+  return <Suspense fallback={<Spinner />}><LibraryContent /></Suspense>;
+}
+
+function LibraryContent() {
   const { user } = useAuth();
   const router = useRouter();
   const isAuthor = !!user?.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin");
   const isStudent = !!user?.roles.includes("student");
-  const [tab, setTab] = useState<Tab>("public");
+  const selected = useSearchParams().get("tab");
   const [creating, setCreating] = useState(false);
 
   const tabs: { value: Tab; label: string; show: boolean }[] = [
@@ -30,6 +34,7 @@ export default function LibraryPage() {
     { value: "shared", label: "От моих педагогов", show: isStudent },
     { value: "favorites", label: "Избранное", show: true },
   ];
+  const tab = tabs.find(t => t.show && t.value === selected)?.value ?? "public";
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6">
@@ -45,7 +50,7 @@ export default function LibraryPage() {
               key={t.value}
               role="tab"
               aria-selected={tab === t.value}
-              onClick={() => setTab(t.value)}
+              onClick={() => router.replace(t.value === "public" ? BASE : BASE + "?tab=" + t.value, { scroll: false })}
               className={`-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium ${tab === t.value ? "border-brand text-fg" : "border-transparent text-fg-soft hover:text-fg"}`}
             >
               {t.label}

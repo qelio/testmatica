@@ -43,6 +43,7 @@ class Group(Base):
     """Школьный класс или учебная группа педагога. Платная или бесплатная — решает педагог (режимов нет)."""
 
     __tablename__ = "groups"
+    lock_names: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (
         CheckConstraint("kind IN ('class', 'group')", name="kind_valid"),
         Index("ix_groups_teacher", "teacher_id"),

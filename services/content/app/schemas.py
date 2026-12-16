@@ -34,6 +34,7 @@ CourseLayout = Literal["feed", "steps"]
 
 
 class CourseSummary(BaseModel):
+    cover_id: UUID | None = None
     id: UUID
     title: str
     description: str
@@ -136,6 +137,7 @@ class ModuleContent(BaseModel):
 
 
 class CourseCreate(BaseModel):
+    cover_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     subject_id: UUID | None = None
     description: str = Field("", max_length=5000)
@@ -153,6 +155,7 @@ class NodeCreate(BaseModel):
 
 
 class NodeUpdate(BaseModel):
+    cover_id: UUID | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = Field(None, max_length=5000)
     subject_id: UUID | None = None

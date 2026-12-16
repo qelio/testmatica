@@ -55,7 +55,7 @@ function Given() {
   const [page, setPage] = useState(0);
   // Постранично и с фильтрами на сервере: работ бывает много, а каждая — со сводкой по ученикам.
   const list = useLoad(
-    () => assessment.assignments("teacher", { grade_level: grade, target_id: target, offset: page * PAGE, limit: PAGE + 1 }),
+    () => assessment.assignments("teacher", { modules:false, grade_level: grade, target_id: target, offset: page * PAGE, limit: PAGE + 1 }),
     [grade, target, page],
   );
   const targets = useLoad(() => assessment.assignmentTargets(), []);
@@ -122,7 +122,7 @@ function Given() {
 }
 
 function StudentView() {
-  const list = useLoad(() => assessment.assignments("student"), []);
+  const list = useLoad(() => assessment.assignments("student",{modules:false}), []);
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <h1 className="text-2xl font-semibold tracking-tight">Назначенные тесты</h1>

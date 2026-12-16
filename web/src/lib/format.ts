@@ -60,6 +60,7 @@ export const TASK_TYPE_LABELS = {
   short: "Короткий ответ",
   long: "Развёрнутый ответ",
   code: "Код (Python)",
+  robot: "Робот (Кумир)",
 } as const;
 
 export const DIFFICULTY_LABELS = { 1: "базовый", 2: "средний", 3: "сложный" } as const;

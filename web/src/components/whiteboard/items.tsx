@@ -2,6 +2,7 @@
 
 import "katex/dist/katex.min.css";
 
+import { Source } from "../source";
 import katex from "katex";
 import { memo, useMemo } from "react";
 
@@ -66,6 +67,11 @@ export const ItemView = memo(function ItemView({ item, hidden }: { item: BoardIt
     }
     case "text": {
       const t = d as TextData;
+      if (typeof item.data.language==="string" && typeof t.text==="string" && t.text.length<=20000) return (
+        <foreignObject x={t.x} y={t.y} width={t.w} height={t.h} style={{fontSize:t.size}}>
+          <Source text={t.text} language={item.data.language}/>
+        </foreignObject>
+      );
       return (
         <foreignObject x={t.x} y={t.y} width={Math.max(t.w, 20)} height={Math.max(t.h, t.size * 1.4)} style={{ overflow: "visible" }}>
           <div style={{ color: t.color, fontSize: t.size, lineHeight: 1.35, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "inherit" }}>

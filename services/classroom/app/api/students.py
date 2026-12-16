@@ -3,7 +3,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import Body, APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_TEACHER, Principal
@@ -210,12 +210,13 @@ async def set_billing(
 
 @router.post("/{student_id}/reset-password", response_model=StudentCredentials)
 async def reset_password(
-    student_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)
+    student_id: UUID, password: str | None = Body(None, embed=True, min_length=6, max_length=128),
+    principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)
 ) -> StudentCredentials:
     await _require_managed(session, principal.user_id, student_id)
     updated = await identity.patch(
         f"/internal/managed-students/{student_id}",
-        json={"teacher_id": str(principal.user_id), "reset_password": True},
+        json={"teacher_id": str(principal.user_id), "reset_password": True, "password": password},
     )
     return StudentCredentials(
         student=await _one(session, principal.user_id, student_id),

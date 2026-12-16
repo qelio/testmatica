@@ -2,10 +2,11 @@
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { UploadChips, useUploads } from "@/components/files";
 import { KIND_LABELS, MaterialView } from "@/components/material-view";
+import { ModuleLaunch } from "./live-lesson";
 import { ModuleWorks } from "@/components/module-works";
 import { RichEditor } from "@/components/rich-editor";
 import { TaskPicker } from "@/components/task-picker";
@@ -32,9 +33,11 @@ export function ModuleView({ id, base }: { id: string; base: string }) {
 }
 
 function ModulePage({ id, base }: { id: string; base: string }) {
+  const {user}=useAuth();
   const mod = useLoad(() => content.module(id, true), [id]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const nextStepButton = useRef<HTMLButtonElement>(null);
   const [changingSteps, setChangingSteps] = useState(false);
   const [addingInStep, setAddingInStep] = useState(false);
   const [error, setError] = useState<string>();
@@ -63,8 +66,8 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   const progress = new Map<string | null, boolean>();
   if (numbered) {
     for (const material of m.materials) {
-      if (!isTheory(material) && material.kind !== "task") continue;
-      const done = completed.has(material.id) || (material.kind === "task" ? material.solved : material.viewed);
+      if (material.kind !== "task") continue;
+      const done = completed.has(material.id) || material.solved;
       progress.set(material.step_id, (progress.get(material.step_id) ?? true) && done);
     }
   }
@@ -78,14 +81,26 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   // В черновике изменений тесты относятся к модулю опубликованной версии.
   const awaitingPublication = !!(m.revision_of && !m.origin_id);
   const works = !awaitingPublication && (
-    <ModuleWorks moduleId={m.origin_id ?? m.id} courseId={m.revision_of ?? m.course_id} inModal={numbered} />
+    <>{user?.roles.includes("teacher") && m.materials.some(t=>t.kind==="task") && <ModuleLaunch id={m.id}/>}<ModuleWorks moduleId={m.origin_id ?? m.id} courseId={m.revision_of ?? m.course_id} inModal={numbered} /></>
   );
-  const hasCardInStep = numbered && materials.some((mat) => mat.kind === "card");
+  const hasCardInStep = numbered && materials.some(isTheory);
   const hasTaskInStep = numbered && materials.some((mat) => mat.kind === "task");
 
-  // В пошаговом курсе (решение №93): двухколоночный сплит-экран на всю ширину —
-  // тонкая панель модуля и шагов 1..N сверху, слева карточка теории и условия, справа карточка редактора и попыток.
+  // Панель шагов и теория общие, компоновку задания выбирает TaskSolver.
   if (numbered) {
+    const nextIndex = steps.indexOf(active) + 1;
+    function selectStep(step: string | null) {
+      setEditingId(null);
+      setAddingInStep(false);
+      setSelected(step);
+    }
+
+    function goToNextStep() {
+      selectStep(steps[nextIndex]);
+      nextStepButton.current?.focus({ preventScroll: true });
+      nextStepButton.current?.scrollIntoView({ block: "center" });
+    }
+
     const stepCard = materials.find((mat) => mat.kind === "card") ?? null;
     const stepTask = materials.find((mat) => mat.kind === "task") ?? null;
     const otherMaterials = materials.filter((mat) => mat.id !== stepCard?.id && mat.id !== stepTask?.id);
@@ -160,18 +175,15 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                 return (
                   <button
                     key={step ?? "first"}
+                    ref={index === nextIndex ? nextStepButton : undefined}
                     type="button"
                     aria-label={`Подраздел ${index + 1}${done ? ", выполнен" : ""}`}
                     aria-current={isCurrent ? "step" : undefined}
                     disabled={changingSteps}
-                    onClick={() => {
-                      setEditingId(null);
-                      setAddingInStep(false);
-                      setSelected(step);
-                    }}
+                    onClick={() => selectStep(step)}
                     className={`grid size-8 place-items-center rounded-lg border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${
                       isCurrent
-                        ? "border-brand bg-brand text-on-brand shadow-xs"
+                        ? done ? "border-ok bg-ok/15 text-ok ring-2 ring-sky ring-offset-2" : "border-sky bg-sky/15 text-fg ring-1 ring-sky"
                         : done
                           ? "border-ok/40 bg-ok/10 text-ok hover:bg-ok/20"
                           : "border-line bg-bg text-fg hover:bg-muted"
@@ -260,6 +272,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                 compact
                 split
                 onSolved={markCompleted}
+                onNextStep={nextIndex < steps.length && !changingSteps ? goToNextStep : undefined}
                 header={
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="min-w-0 text-base font-semibold leading-snug text-fg">{stepTask.title}</h2>
@@ -375,7 +388,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                 aria-current={active === step ? "step" : undefined}
                 disabled={changingSteps}
                 onClick={() => { setEditingId(null); setSelected(step); }}
-                className={`relative grid size-11 place-items-center rounded-md bg-surface text-base font-semibold tabular-nums hover:bg-muted disabled:opacity-50 after:absolute after:inset-x-2.5 after:bottom-1 after:h-0.5 after:rounded-full aria-[current=step]:after:bg-brand ${done ? "text-ok" : active === step ? "text-brand-strong" : "text-fg"}`}
+                className={`relative grid size-11 place-items-center rounded-md bg-surface text-base font-semibold tabular-nums hover:bg-muted disabled:opacity-50 after:absolute after:inset-x-2.5 after:bottom-1 after:h-0.5 after:rounded-full aria-[current=step]:after:bg-sky aria-[current=step]:ring-1 aria-[current=step]:ring-sky ${done ? "text-ok" : "text-fg"}`}
               >
                 {index + 1}
               </button>
@@ -521,7 +534,7 @@ function NewMaterial({
   onClose?: () => void;
   onAdded: () => void;
 }) {
-  const defaultKind: MaterialKind = numbered ? (!hasTask ? "task" : !hasCard ? "card" : "text") : "text";
+  const defaultKind: MaterialKind = numbered ? (!hasTask ? "task" : !hasCard ? "card" : "link") : "text";
   const [open, setOpen] = useState(defaultOpen);
   const [collapsed, setCollapsed] = useState(numbered);
   const [kind, setKind] = useState<MaterialKind>(defaultKind);
@@ -587,7 +600,7 @@ function NewMaterial({
         }}
       >
         {(Object.keys(KIND_LABELS) as MaterialKind[]).map((k) => {
-          const blocked = numbered && ((k === "card" && hasCard) || (k === "task" && hasTask));
+          const blocked = numbered && (((k === "card" || k === "text") && hasCard) || (k === "task" && hasTask));
           return (
             <option key={k} value={k} disabled={blocked}>
               {KIND_LABELS[k]}

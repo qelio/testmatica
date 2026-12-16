@@ -84,7 +84,7 @@ async def test_search_filters_and_presence(client, fakes):
     await publish(client, b, subject_ids=[PHYSICS], levels=["student", "adult"], formats=["individual"], price=3000,
                   headline="Физика для студентов и взрослых")
     await client.put("/me/profile", json=FULL, headers=bearer(c))  # не опубликован — в поиске нет
-    fakes.online(a, minutes_ago=2)
+    fakes.online(a, minutes_ago=0)
     fakes.online(b, minutes_ago=300)
 
     def names(r):

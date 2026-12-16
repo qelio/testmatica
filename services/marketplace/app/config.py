@@ -10,8 +10,8 @@ class Settings(CommonSettings):
     classroom_url: str = "http://classroom:8000"
     web_base_url: str = "http://localhost:8080"
 
-    # Онлайн-статус: сессия продлевается примерно раз в 15 минут, пока человек на сайте.
-    online_window_minutes: int = 20
+    # Онлайн-статус: активная вкладка сообщает о себе раз в 25 секунд.
+    online_window_minutes: int = 1
 
 
 settings = Settings()

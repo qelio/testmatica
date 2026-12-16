@@ -680,3 +680,41 @@ h1.tm-compact-h1 {
     display: none;
   }
 }
+
+/* Подсветка на тёмной панели доски и сообщений одинакова в обеих темах. */
+.tm-source {
+  --syntax-keyword: #c7a4ff;
+  --syntax-string: #a1d88d;
+  --syntax-number: #ffb980;
+  --syntax-name: #80caff;
+  --syntax-comment: #a0adc0;
+}
+.tm-source :is(.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-tag) { color: var(--syntax-keyword); }
+.tm-source :is(.hljs-string,.hljs-attr,.hljs-regexp) { color: var(--syntax-string); }
+.tm-source :is(.hljs-number,.hljs-symbol,.hljs-variable) { color: var(--syntax-number); }
+.tm-source :is(.hljs-title,.hljs-built_in,.hljs-type,.hljs-name) { color: var(--syntax-name); }
+.tm-source .hljs-comment { color: var(--syntax-comment); font-style: italic; }
+
+
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 2rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-soft) 50%), linear-gradient(135deg, var(--fg-soft) 50%, transparent 50%);
+  background-size: 5px 5px;
+  background-position: right 16px center, right 11px center;
+  background-repeat: no-repeat;
+}
+
+/* Команды работы с назначением и вложенная кнопка экспорта. */
+.lesson-actions > :is(button, a), .lesson-actions > div > button {
+  display: flex;
+  width: 100%;
+  height: 2rem;
+  padding: 0 .625rem;
+  gap: .5rem;
+  justify-content: flex-start;
+  border: none;
+  border-radius: .5rem;
+  font-size: 13px;
+  box-shadow: none;
+}

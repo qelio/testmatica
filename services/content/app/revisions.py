@@ -12,7 +12,7 @@ from testmatica_common.ids import uuid7
 
 from .models import PRIVATE, PUBLISHED, Material, Node
 
-COURSE_FIELDS = ("title", "description", "subject_id", "theme", "layout")
+COURSE_FIELDS = ("title", "description", "subject_id", "theme", "layout", "cover_id")
 NODE_FIELDS = ("title", "description", "position", "steps")
 MATERIAL_FIELDS = ("kind", "title", "body", "file_id", "file_name", "file_mime", "file_size", "url", "task_id", "position", "step_id", "collapsed_by_default")
 
