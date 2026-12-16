@@ -53,10 +53,13 @@ async def room_out(session: AsyncSession, room: Room, lesson: dict, is_teacher: 
     rec = await session.scalar(select(Recording).where(Recording.room_id == room.id, Recording.status == RECORDING))
     state = None if rec is None else "stopping" if rec.stop_requested_at else "active" if rec.active_at else "starting"
     status = "ended" if room.ended_at else "active" if room.started_at else "waiting"
+    denied = set(room.screen_denied)
+    participants = map(UUID, lesson["participant_ids"])
     return RoomOut(
         lesson_id=room.lesson_id, title=room.title, is_teacher=is_teacher, status=status, started_at=room.started_at,
         lesson_ends_at=lesson["ends_at"], limit_ends_at=rooms.limit_ends_at(room), end_reason=room.end_reason,
-        screen_share=room.screen_share, recording=state, max_participants=room.max_participants - 1,
+        screen_share=[uid for uid in participants if uid not in denied] if is_teacher else [],
+        recording=state, max_participants=room.max_participants - 1,
         external_url=lesson.get("video_url"),
     )
 
@@ -98,7 +101,7 @@ async def join(lesson_id: UUID, principal: Principal = Depends(auth.principal), 
     ttl = max(ends + timedelta(minutes=settings.join_after_end_min) - now, timedelta(hours=1))
     token = livekit.token(
         room.livekit_name, str(principal.user_id), name, teacher=is_teacher,
-        screen_share=principal.user_id in room.screen_share, ttl=ttl,
+        screen_share=principal.user_id not in room.screen_denied, ttl=ttl,
     )
     await session.commit()
     return JoinOut(url=livekit.public_url, token=token, room=await room_out(session, room, lesson, is_teacher))
@@ -119,8 +122,7 @@ async def screen_share(
     room, lesson = await _teacher_room(session, lesson_id, principal)
     if str(body.student_id) not in lesson["participant_ids"]:
         raise ApiError(404, "student_not_found", "Ученик не участвует в занятии")
-    allowed = [s for s in room.screen_share if s != body.student_id] + ([body.student_id] if body.allowed else [])
-    room.screen_share = allowed
+    room.screen_denied = [s for s in room.screen_denied if s != body.student_id] + ([] if body.allowed else [body.student_id])
     await livekit.set_screen_share(room.livekit_name, str(body.student_id), body.allowed)
     await session.commit()
     return await room_out(session, room, lesson, True)

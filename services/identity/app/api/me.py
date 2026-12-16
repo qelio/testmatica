@@ -163,9 +163,10 @@ async def confirm_email(body: CodeIn, principal: Principal = Depends(auth.princi
     other = await find_by_identifier(session, challenge.destination)
     if other is not None and other.id != user.id:
         raise ApiError(409, "email_taken", "Этот email уже занят")
-    first_contact = user.email is None
+    await otp.invalidate(session, user.id)
+    first_contact = user.email_verified_at is None
     user.email, user.email_verified_at = challenge.destination, datetime.now(UTC)
-    # Решение №6: ученик, созданный педагогом, привязал контакт — включаем вход с кодом.
+    # Первый подтверждённый адрес, в том числе у зарегистрированных до включения почты.
     if first_contact and user.two_factor_method is None:
         user.two_factor_method = "email"
     await outbox.event(session, "identity.user.email_changed", {"user_id": str(user.id)}, actor_id=user.id)
@@ -203,6 +204,7 @@ async def set_two_factor(body: TwoFactorIn, principal: Principal = Depends(auth.
         if STAFF & set(user.role_names):
             raise ApiError(409, "two_factor_required", "Модераторам и администраторам вход с кодом обязателен")
         user.two_factor_method = None
+    await otp.invalidate(session, user.id)
     await outbox.event(session, "identity.user.two_factor_changed", {"user_id": str(user.id), "enabled": body.enabled}, actor_id=user.id)
     await session.commit()
     return await _out(session, user)

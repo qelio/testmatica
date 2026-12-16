@@ -63,7 +63,8 @@
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.lesson-call {
   color-scheme: dark;
   --bg: #121314;
   --surface: #1b1c1f;
@@ -729,3 +730,203 @@ select:not([multiple]):not([size]) {
 }
 
 @theme { --color-current-task: #000; }
+
+/* Тёмная палитра ограничена подключённой комнатой. */
+.lesson-call {
+  --line: #404650;
+  --surface: #1b2027;
+  --muted: #2a3039;
+  --bg: #11151b;
+  --fg-soft: #bac3cf;
+  --call-size: 36px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.lesson-call .lk-video-conference {
+  --lk-border-radius: 12px;
+  --lk-control-bar-height: 60px;
+  background: var(--bg);
+  gap: 6px;
+  padding-inline: 8px;
+}
+.lesson-call .lk-video-conference-inner { min-width: 0; }
+.lesson-call .lk-participant-tile {
+  --tile-gap: 12px;
+  border-radius: 18px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.lesson-call .lk-participant-metadata {
+  inset: auto var(--tile-gap) var(--tile-gap);
+  font-size: 13px;
+}
+.lesson-call .lk-participant-metadata-item,
+.lesson-call .lk-participant-tile .lk-focus-toggle-button {
+  height: 30px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border: 1px solid var(--line);
+  padding: 0 8px;
+}
+.lesson-call .lk-participant-metadata .lk-connection-quality {
+  flex: 0 0 30px;
+  padding: 6px;
+  justify-content: center;
+}
+.lesson-call .lk-connection-quality svg { width: 16px; height: 16px; }
+.lesson-call .lk-participant-metadata-item:first-child { min-width: 0; gap: 4px; }
+.lesson-call .lk-participant-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lesson-call .lk-participant-tile .lk-focus-toggle-button {
+  top: var(--tile-gap);
+  right: var(--tile-gap);
+  width: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.lesson-call .lk-focus-toggle-button:focus-visible { opacity: 1; }
+@container (max-width: 240px) {
+  .lesson-call .lk-participant-metadata, .lesson-call .lk-participant-tile .lk-focus-toggle-button {
+    --tile-gap: 7px;
+    font-size: 11px;
+  }
+}
+.lesson-call .lk-control-bar {
+  border: 0;
+  gap: 6px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 56px;
+  align-items: center;
+}
+.lesson-call .lk-control-bar > :is(.lk-button-group, .lk-button, .lk-disconnect-button),
+.lesson-call header > div > button, .lesson-call header [role="timer"], .lesson-call header [role="alert"] {
+  height: var(--call-size);
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+.lesson-call .lk-control-bar > :is(.lk-button, .lk-disconnect-button) {
+  padding: 0 12px;
+}
+.lesson-call .lk-control-bar .lk-button-group-menu > button { padding: 0 9px; }
+.lesson-call .lk-control-bar .lk-button-group,
+.lesson-call .lk-control-bar > .lk-button:not(.lk-disconnect-button),
+.lesson-call header > div > button {
+  background: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.lesson-call .lk-control-bar :is(.lk-button-group, .lk-button-group-menu) > .lk-button {
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 500;
+  padding-block: 0;
+  background: transparent;
+  height: 100%;
+}
+.lesson-call .lk-control-bar .lk-button-group-menu { border-left: 1px solid var(--line); }
+.lesson-call .lk-control-bar .lk-button-group .lk-button:hover,
+.lesson-call .lk-control-bar > .lk-button:not(.lk-disconnect-button):hover,
+.lesson-call header > div > button:hover { background: var(--line); }
+.lesson-call .lk-control-bar .lk-button-group .lk-button[data-lk-enabled="true"],
+.lesson-call .lk-control-bar > .lk-button:is([aria-pressed="true"], [data-lk-enabled="true"]),
+.lesson-call header > div > button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  color: var(--brand);
+}
+.lesson-call .lk-chat {
+  --lk-bg: var(--surface);
+  --lk-bg2: var(--muted);
+  --lk-fg: var(--fg);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  font-size: 14px;
+  margin-block: 8px;
+  height: auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.lesson-call .lk-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.lesson-call .lk-chat-header button {
+  color: var(--fg);
+  background: var(--muted);
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
+}
+.lesson-call .lk-chat > div:last-child { border-top: 1px solid var(--line); }
+.lesson-call .lk-chat form input { border: 1px solid var(--line); outline: none; }
+.lesson-call .lk-chat form input:focus { border-color: var(--brand); }
+/* Сбрасываем накопленные отступы LiveKit у имени, времени и текста. */
+.lesson-call .lk-chat .lk-chat-messages {
+  padding: 16px;
+  gap: 5px;
+}
+.lesson-call .lk-chat-messages > li { flex: none; }
+.lesson-call .lk-chat .lk-chat-entry { margin: 0; gap: 3px; }
+.lesson-call .lk-chat .lk-chat-entry :is(.lk-meta-data, .lk-participant-name, .lk-message-body) {
+  margin: 0;
+}
+.lesson-call .lk-chat .lk-chat-entry .lk-timestamp { margin-block: 0; }
+.lesson-call .lk-chat .lk-chat-entry > :empty { display: none; }
+.lesson-call .lk-chat-messages > li + li:has(.lk-meta-data) { padding-top: 7px; }
+.lesson-call .lk-chat .lk-meta-data {
+  align-items: center;
+  padding: 0 2px;
+  gap: 8px;
+  line-height: 16px;
+}
+.lesson-call .lk-chat .lk-chat-entry .lk-meta-data {
+  color: var(--fg-soft);
+  opacity: 1;
+  font-size: 12px;
+}
+.lesson-call .lk-chat .lk-chat-entry .lk-message-body {
+  color: var(--fg);
+  background: var(--muted);
+  border-radius: 12px;
+  padding: 10px 14px;
+  max-width: 100%;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.lesson-call .lk-chat .lk-chat-entry[data-lk-message-origin="local"] .lk-message-body {
+  background: color-mix(in srgb, var(--brand) 15%, var(--surface));
+}
+.lesson-call .lk-control-bar .lk-disconnect-button {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+@media (max-width: 760px) {
+  .lesson-call .lk-chat { position: absolute; inset: 6px; width: auto; margin: 0; z-index: 20; }
+  .lesson-call header > div > button { font-size: 12px; }
+  .lesson-call .lk-control-bar > :is(.lk-button, .lk-disconnect-button),
+  .lesson-call .lk-control-bar .lk-button-group > .lk-button { padding: 0 8px; }
+  .lesson-call .lk-video-conference-inner { flex-direction: column-reverse; }
+  .lesson-call .lk-control-bar { padding-top: 0; min-height: 46px; }
+}
+
+/* В локальной сборке индикатор Next.js может перекрыть вложения и имя участника. */
+@media (max-width: 760px) {
+  body:has(nextjs-portal) .lesson-call { padding-bottom: 56px; }
+}
+
+.tm-messenger :is(button:enabled, a[href], summary, select:enabled, [role="button"], label:has(input[type="file"]:enabled)) {
+  cursor: pointer;
+}
+.tm-messenger button:disabled { cursor: not-allowed; }

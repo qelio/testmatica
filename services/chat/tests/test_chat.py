@@ -8,7 +8,7 @@ from app import realtime
 from app.deps import redis
 from app.main import app
 
-from .conftest import bearer, event, outbox, token
+from .conftest import bearer, event, outbox, person, token
 
 
 async def group_chat(client, user, roles=("student",)):
@@ -23,6 +23,22 @@ async def send(client, conv_id, user, text, roles=("student",), announcement=Fal
 
 
 T = ("teacher",)
+
+
+async def test_colleague_chat(client, school, peers):
+    a, b = school["maria"], await person("Дмитрий Орлов", T)
+    body = {"user_id": str(b)}
+    assert (await client.post("/conversations/direct", json=body, headers=bearer(a, T))).status_code == 403
+    peers.update({str(a): [str(b)], str(b): [str(a)]})
+    contacts = (await client.get("/contacts", headers=bearer(a, T))).json()
+    assert {"id": str(b), "full_name": "Дмитрий Орлов", "relation": "коллега"} in contacts
+    conv = (await client.post("/conversations/direct", json=body, headers=bearer(a, T))).json()
+    assert conv["can_write"]
+    assert (await send(client, conv["id"], b, "Привет", T)).status_code == 201
+    peers.clear()
+    assert (await send(client, conv["id"], a, "Привет", T)).status_code == 403
+    history = (await client.get("/conversations", headers=bearer(b, T))).json()
+    assert history[0]["id"] == conv["id"] and not history[0]["can_write"]
 
 
 async def test_group_chat_follows_group(client, school):

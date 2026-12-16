@@ -1,6 +1,9 @@
 import os
 
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+os.environ["PAYMENT_PROVIDER"] = "fake"
+os.environ["YOOKASSA_SECRET_KEY"] = ""
+os.environ["YOOKASSA_LIVE"] = "false"
 os.environ["RUN_BACKGROUND"] = "false"
 
 from uuid import UUID  # noqa: E402
@@ -55,3 +58,11 @@ async def outbox(key: str) -> list[dict]:
 async def sql(query: str, **params) -> None:
     async with db.engine.begin() as conn:
         await conn.execute(text(query), params)
+
+
+@pytest.fixture(autouse=True)
+def identity_mail(monkeypatch):
+    from app.receipts import identity
+
+    monkeypatch.setattr(identity, "transport", httpx.MockTransport(
+        lambda request: httpx.Response(200, json=[] if request.url.path.endswith("/logins") else {"email": "teacher@example.com"})))

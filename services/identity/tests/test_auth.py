@@ -215,3 +215,32 @@ async def test_visible_activity_not_background_refresh(client):
     assert (await client.post("/me/activity", headers=headers)).status_code == 204
     async with db.sessionmaker() as session:
         assert await session.scalar(select(User.last_seen_at)) > old
+
+
+async def test_login_code_revoked_on_password_reset(client):
+    email = "reset-2fa@example.com"
+    await register(client, email)
+    challenge = (await client.post("/auth/login", json={"identifier": email, "password": PASSWORD})).json()
+    assert "access_token" not in challenge and challenge["method"] == "email"
+    code = await sent_code(email, "login")
+    reset = (await client.post("/auth/password/forgot", json={"email": email})).json()
+    result = await client.post("/auth/password/reset", json={
+        "challenge_id": reset["challenge_id"], "code": await sent_code(email, "password_reset"),
+        "new_password": "NewSecret2027",
+    })
+    assert result.status_code == 200
+    denied = await client.post("/auth/login/verify", json={"challenge_id": challenge["challenge_id"], "code": code})
+    assert denied.json()["error"]["code"] == "invalid_code"
+
+
+async def test_login_code_single_use_after_resend(client, monkeypatch):
+    email = "once@example.com"
+    await register(client, email)
+    monkeypatch.setattr(settings, "otp_resend_interval_seconds", 0)
+    with patch("app.otp.generate_code", side_effect=["123456", "654321"]):
+        ch = (await client.post("/auth/login", json={"identifier": email, "password": PASSWORD})).json()
+        payload = {"challenge_id": ch["challenge_id"]}
+        assert (await client.post("/auth/resend-code", json=payload)).status_code == 202
+    for code, expected in [("123456", 400), ("654321", 200), ("654321", 400)]:
+        resp = await client.post("/auth/login/verify", json={**payload, "code": code})
+        assert resp.status_code == expected

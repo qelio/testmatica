@@ -41,6 +41,7 @@ async def test_confirm_email_after_mail_appears(client, monkeypatch):
     code = await sent_code("anna@example.com", "email_change")
     done = (await client.post("/me/email/confirm", json={"challenge_id": ch["challenge_id"], "code": code}, headers=auth)).json()
     assert done["email_verified"] is True
+    assert done["two_factor_method"] == "email"
     # Уже подтверждённый — «это ваш текущий email».
     again = await client.post("/me/email", json={"email": "anna@example.com", "password": PASSWORD}, headers=auth)
     assert again.json()["error"]["code"] == "same_email"

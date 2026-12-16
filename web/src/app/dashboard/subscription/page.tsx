@@ -46,6 +46,7 @@ function Subscription() {
       </div>
       {returned && (
         <PaymentResult
+          key={returned}
           id={returned}
           onFinished={() => {
             state.reload();
@@ -64,6 +65,7 @@ function Subscription() {
 
 /** Вернулись со страницы оплаты: ждём, пока провайдер подтвердит платёж. */
 function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: () => void; onClose: () => void }) {
+  const [delayed, setDelayed] = useState(false);
   const [p, setP] = useState<BillingPayment>();
   useEffect(() => {
     let stop = false;
@@ -80,7 +82,9 @@ function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: ()
       } catch {
         /* повторим */
       }
-      if (++tries < 20 && !stop) setTimeout(poll, 1500);
+      if (stop) return;
+      if (++tries < 15) setTimeout(poll, 2000);
+      else setDelayed(true);
     }
     void poll();
     return () => {
@@ -88,6 +92,7 @@ function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: ()
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  if (delayed) return <Alert kind="info">Подтверждения пока нет. Если деньги списаны, не платите повторно. <button className="underline" onClick={() => window.location.reload()}>Проверить ещё раз</button></Alert>;
   if (!p || p.status === "pending") return <Alert kind="info">Проверяем оплату…</Alert>;
   return (
     <Alert kind={p.status === "succeeded" ? "success" : "error"}>
@@ -102,10 +107,12 @@ function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: ()
 }
 
 function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void }) {
-  const [autoRenew, setAutoRenew] = useState(true);
+  const [autoRenew, setAutoRenew] = useState(false);
+  const [email, setEmail] = useState("");
   const [offer, setOffer] = useState(false); // акцепт оферты — оплата с этой галочкой
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const fake = s.payment_mode === "fake";
   const basic = s.plan === "basic";
 
   async function run(action: () => Promise<unknown>) {
@@ -125,9 +132,8 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
     setBusy(true);
     setError(undefined);
     try {
-      const p = await billing.checkout(basic ? s.auto_renew || autoRenew : autoRenew);
-      // Страница оплаты провайдера (сейчас — тестовая страница на нашем сайте).
-      if (p.confirmation_url) window.location.assign(p.confirmation_url);
+      const p = await billing.checkout(fake && ((basic && s.auto_renew) || autoRenew), s.receipt_email ? undefined : email.trim());
+      window.location.assign(p.confirmation_url ?? `/dashboard/subscription?payment=${p.id}`);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -153,7 +159,7 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
         <Badge tone={basic ? "ok" : "neutral"}>{basic ? "подписка активна" : "без подписки"}</Badge>
       </div>
 
-      {basic && (
+      {basic && fake && (
         <div className="space-y-2 border-t border-line pt-4 text-sm">
           <label className="flex items-center gap-3">
             <input
@@ -176,33 +182,47 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        {s.pending_payment?.confirmation_url && (
-          <Button variant="secondary" onClick={() => window.location.assign(s.pending_payment!.confirmation_url!)}>
-            Продолжить начатую оплату
+      {s.payment_mode === "disabled" ? (
+        <p className="border-t border-line pt-3 text-sm text-fg-soft">Онлайн-оплата пока недоступна. Для подключения обратитесь в поддержку.</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <p className="basis-full text-sm text-fg-soft">
+            {s.payment_mode !== "live" && <Badge tone="warn">Тестовый режим · деньги не спишутся</Badge>}
+            {!fake && <span> Оплата через ЮKassa за один месяц без автоматических списаний.</span>}
+          </p>
+          {s.receipt_email ? (
+            <p className="basis-full break-all text-sm text-fg-soft">Чек отправим на <strong className="text-fg">{s.receipt_email}</strong></p>
+          ) : (
+            <label className="basis-full text-sm font-medium">
+              Почта для чека
+              <input className="mt-1 block h-9 w-full max-w-sm rounded-lg border border-line bg-surface px-3" type="email"
+                required autoComplete="email" placeholder="name@example.com" value={email} maxLength={254}
+                onChange={(e) => setEmail(e.target.value)} />
+              <span className="mt-1 block text-xs font-normal text-fg-soft">Только для этой покупки. Почта в профиле не изменится.</span>
+            </label>
+          )}
+          <Button onClick={pay} loading={busy} disabled={!offer || (!s.receipt_email && !email.trim())}>
+            {s.pending_payment && !fake ? "Продолжить оплату" : basic ? "Продлить на месяц" : "Подключить «Базовый»"} · {fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)}
           </Button>
-        )}
-        <Button onClick={pay} loading={busy} disabled={!offer}>
-          {basic ? `Продлить на месяц — ${fmtRub(s.price_rub)}` : `Подключить «Базовый» — ${fmtRub(s.price_rub)} в месяц`}
-        </Button>
-        {!(basic && s.auto_renew) && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4 accent-brand" />
-            Сохранить карту и продлевать автоматически
+          {fake && !(basic && s.auto_renew) && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4 accent-brand" />
+              Сохранить карту и продлевать автоматически
+            </label>
+          )}
+          <label className="flex basis-full items-start gap-2 text-sm">
+            <input type="checkbox" checked={offer} onChange={(e) => setOffer(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
+            <span className="text-fg-soft">
+              Принимаю условия{" "}
+              <Link href="/legal/offer" target="_blank" className="text-brand-text underline">
+                публичной оферты
+              </Link>
+              {autoRenew || (basic && s.auto_renew) ? ", в том числе автоматические списания раз в месяц — отключить можно здесь в любой момент" : ""}
+            </span>
           </label>
-        )}
-        <label className="flex basis-full items-start gap-2 text-sm">
-          <input type="checkbox" checked={offer} onChange={(e) => setOffer(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
-          <span className="text-fg-soft">
-            Принимаю условия{" "}
-            <Link href="/legal/offer" target="_blank" className="text-brand-text underline">
-              публичной оферты
-            </Link>
-            {autoRenew || (basic && s.auto_renew) ? ", в том числе автоматические списания раз в месяц — отключить можно здесь в любой момент" : ""}
-          </span>
-        </label>
-      </div>
-      {basic && <p className="text-xs text-fg-soft">Досрочная оплата добавит месяц к текущему сроку.</p>}
+        </div>
+      )}
+      {basic && s.payment_mode !== "disabled" && <p className="text-xs text-fg-soft">Досрочная оплата добавит месяц к текущему сроку.</p>}
     </section>
   );
 }

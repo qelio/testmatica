@@ -30,9 +30,9 @@ export default function AccountPage() {
       )}
       <AvatarBlock user={user} onChanged={setUser} />
       <ProfileBlock key={`${user.full_name}|${user.timezone}`} user={user} onChanged={setUser} />
-      <EmailBlock user={user} onChanged={setUser} />
+      <div id="email" className="scroll-mt-20"><EmailBlock user={user} onChanged={setUser} /></div>
+      <div id="security" className="scroll-mt-20"><TwoFactorBlock user={user} onChanged={setUser} /></div>
       <PasswordBlock />
-      <TwoFactorBlock user={user} onChanged={setUser} />
       {user.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin") && <ClaudeConnect />}
     </div>
   );
@@ -181,7 +181,7 @@ function EmailBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserIn
   const [codeError, setCodeError] = useState<string>();
 
   return (
-    <Block title="Email" hint="На него приходят коды для входа и восстановления пароля.">
+    <Block title="Email" hint="На этот адрес приходят коды для входа и восстановления пароля. При первом подтверждении включится вход с кодом.">
       {feedback}
       <p className="flex flex-wrap items-center gap-2">
         {user.email ? <b>{user.email}</b> : <span className="text-fg-soft">не указан</span>}
@@ -209,7 +209,7 @@ function EmailBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserIn
       {challenge ? (
         <CodeStep
           destination={challenge.destination}
-          title="Подтвердите новый email"
+          title={user.email_verified ? "Подтвердите новый email" : "Подтвердите адрес для входа с кодом"}
           submitLabel="Подтвердить"
           error={codeError}
           loading={busy}
@@ -226,11 +226,12 @@ function EmailBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserIn
               setEditing(false);
               setEmail("");
               setPassword("");
-              return "Email изменён";
+              return user.email_verified ? "Email изменён" : "Адрес подтверждён. Вход с кодом включён";
             })
           }
           onResend={async () => {
-            setChallenge(await identity.changeEmail(email, password));
+            await identity.resendCode(challenge.challenge_id);
+            setCodeError(undefined);
           }}
         />
       ) : (
@@ -239,7 +240,10 @@ function EmailBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserIn
             className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
-              void run(async () => setChallenge(await identity.changeEmail(email, password)));
+              void run(async () => {
+                setChallenge(await identity.changeEmail(email, password));
+                setPassword("");
+              });
             }}
           >
             <Field label="Новый email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -331,8 +335,8 @@ function TwoFactorBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: Us
 
   return (
     <Block
-      title="Вход с кодом (двухфакторная защита)"
-      hint="При входе, кроме пароля, нужен код из письма — так аккаунт не украдут, даже если узнают пароль."
+      title="Двухфакторная защита"
+      hint="После пароля понадобится одноразовый код из письма."
     >
       {feedback}
       {user.email_codes === false ? (
@@ -342,13 +346,13 @@ function TwoFactorBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: Us
         </p>
       ) : (
       <p className="flex flex-wrap items-center gap-2">
-        Сейчас: {enabled ? <Badge tone="ok">включён</Badge> : <Badge tone="warn">выключен</Badge>}
+        Вход с кодом {enabled ? <Badge tone="ok">включён</Badge> : <Badge tone="warn">выключен</Badge>}
       </p>
       )}
       {user.email_codes === false ? null : locked ? (
         <p className="text-sm text-fg-soft">Модераторам и администраторам вход с кодом обязателен — выключить нельзя.</p>
       ) : !enabled && !canEnable ? (
-        <p className="text-sm text-fg-soft">Чтобы включить, сначала добавьте и подтвердите email — на него будут приходить коды.</p>
+        <p className="text-sm text-fg-soft"><a className="text-brand-text underline" href="#email">Подтвердить email и включить защиту</a></p>
       ) : asking ? (
         <form
           className="flex flex-wrap items-end gap-2"
@@ -375,7 +379,7 @@ function TwoFactorBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: Us
           <Button type="submit" loading={busy} variant={enabled ? "secondary" : "primary"}>
             {enabled ? "Выключить" : "Включить"}
           </Button>
-          <Button type="button" variant="ghost" onClick={() => setAsking(false)}>
+          <Button type="button" variant="ghost" onClick={() => { setPassword(""); setAsking(false); }}>
             Отмена
           </Button>
         </form>

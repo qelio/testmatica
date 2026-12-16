@@ -9,13 +9,29 @@ import {
   useParticipants,
 } from "@livekit/components-react";
 import { DisconnectReason } from "livekit-client";
+import {
+  Hand,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  Users,
+  Presentation,
+  Smile,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RuConference } from "@/components/room-conference";
 import { ScreenQualityToggle } from "@/components/screen-quality";
 import { Alert, Button, Spinner } from "@/components/ui";
-import { assessment, video, type VideoJoin, type VideoRoom } from "@/lib/api";
+import {
+  assessment,
+  whiteboard,
+  video,
+  type VideoJoin,
+  type VideoRoom,
+} from "@/lib/api";
 import { summary } from "@/lib/assignments";
 import { fmtDateTime, fmtTime } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
@@ -41,8 +57,8 @@ function endMessage(
 export function VideoRoomScreen({ lessonId }: { lessonId: string }) {
   const info = useLoad(() => video.room(lessonId), [lessonId]);
   const [session, setSession] = useState<VideoJoin | null>(null);
-  const [camera, setCamera] = useState(true);
-  const [mic, setMic] = useState(true);
+  const [camera, setCamera] = useState(false);
+  const [mic, setMic] = useState(false);
   const [left, setLeft] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -63,6 +79,8 @@ export function VideoRoomScreen({ lessonId }: { lessonId: string }) {
   const onDisconnected = useCallback(
     async (reason?: DisconnectReason) => {
       setSession(null);
+      setCamera(false);
+      setMic(false);
       const fresh = await video.room(lessonId).catch(() => undefined);
       setLeft(endMessage(fresh, reason));
       info.reload();
@@ -113,42 +131,42 @@ export function VideoRoomScreen({ lessonId }: { lessonId: string }) {
   const room = info.data;
   return (
     <Centered>
-      <div className="w-full max-w-md space-y-5 rounded-2xl border border-line bg-surface p-6">
+      <div className="w-full max-w-md space-y-4 rounded-3xl border border-line bg-surface p-5 shadow-sm">
         <div>
           <p className="text-sm text-fg-soft">Занятие</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+          <h1 className="mt-1 text-xl font-semibold tracking-tight">
             {room.title}
           </h1>
           <p className="mt-1 text-sm text-fg-soft">
             {room.status === "active"
               ? "Идёт сейчас"
-              : room.status === "ended"
+              : room.status === "ended" && room.end_reason !== "empty"
                 ? "Завершено"
-                : "Ещё не началось"}{" "}
+                : room.end_reason === "empty"
+                  ? "Можно вернуться"
+                  : "Ещё не началось"}{" "}
             · до {fmtTime(room.lesson_ends_at)}
           </p>
         </div>
         {left && <Alert kind="info">{left}</Alert>}
         {error && <Alert>{error}</Alert>}
-        <div className="space-y-2 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={camera}
-              onChange={(e) => setCamera(e.target.checked)}
-              className="h-4 w-4 accent-brand"
-            />
-            Включить камеру
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={mic}
-              onChange={(e) => setMic(e.target.checked)}
-              className="h-4 w-4 accent-brand"
-            />
-            Включить микрофон
-          </label>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ["Камера", camera, setCamera, camera ? Video : VideoOff],
+              ["Микрофон", mic, setMic, mic ? Mic : MicOff],
+            ] as const
+          ).map(([label, enabled, toggle, Icon]) => (
+            <button
+              key={label}
+              aria-pressed={enabled}
+              disabled={busy}
+              onClick={() => toggle(!enabled)}
+              className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg py-2 text-sm hover:bg-muted aria-pressed:border-brand aria-pressed:bg-brand/10 aria-pressed:text-brand-text"
+            >
+              <Icon size={17} /> {label} · {enabled ? "вкл" : "выкл"}
+            </button>
+          ))}
         </div>
         <Button className="w-full" loading={busy} onClick={join}>
           {left ? "Вернуться в занятие" : "Войти в занятие"}
@@ -237,53 +255,118 @@ function InRoom({
     show(emoji, "Вы");
   }
 
+  const [boardError, setBoardError] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
+
+  async function openBoard() {
+    setBoardError("");
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) return setBoardError("Разрешите открывать доску в новой вкладке");
+    tab.opener = null;
+    try {
+      const board = await (room.is_teacher
+        ? whiteboard.openLesson(lessonId)
+        : whiteboard.lessonBoard(lessonId));
+      tab.location.replace(`/dashboard/boards/${board.id}`);
+    } catch (e) {
+      tab.close();
+      setBoardError(
+        room.is_teacher
+          ? errorText(e)
+          : "Попросите педагога открыть доступ к доске",
+      );
+    }
+  }
+
+  const tool =
+    "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 max-[360px]:px-1.5 text-xs font-medium hover:bg-muted aria-pressed:bg-brand/15 aria-pressed:text-brand-text aria-expanded:bg-muted";
+
   return (
-    <div className="flex h-full min-h-0 overflow-hidden">
-      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
-        <RuConference />
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start gap-2 p-3">
-          <span className="pointer-events-auto rounded-lg bg-surface/90 px-3 py-1.5 text-sm font-medium text-fg shadow">
+    <div className="lesson-call relative flex h-full min-h-0 overflow-hidden">
+      <div className="relative flex h-full min-w-0 flex-1 flex-col">
+        <header className="flex flex-wrap items-center gap-1.5 bg-bg px-3 py-2 text-fg">
+          <span className="mr-auto min-w-0 truncate pr-1 text-sm font-semibold">
             {room.title}
           </span>
           {room.recording === "active" && (
-            <span className="rounded-lg bg-danger px-2.5 py-1.5 text-sm font-medium text-white shadow">
-              ● Идёт запись
+            <span className="rounded-full bg-danger px-2 py-1 text-xs text-on-danger">
+              ● Запись
             </span>
           )}
           <LimitTimer endsAt={room.limit_ends_at} />
-          <span className="flex-1" />
-          <span className="pointer-events-auto flex gap-1 rounded-lg bg-surface/90 p-1 shadow">
+          <div className="relative flex items-center gap-1.5 max-[360px]:gap-1">
             <button
+              className={tool}
+              onClick={openBoard}
+              title="Доска занятия в новой вкладке"
+            >
+              <Presentation size={16} /> Доска
+            </button>
+            <button
+              className={tool}
+              aria-pressed={raised}
+              title={raised ? "Опустить руку" : "Поднять руку"}
               onClick={() => {
                 setRaised(!raised);
                 void localParticipant.setAttributes({
                   hand: raised ? "" : "1",
                 });
               }}
-              className={`rounded-md px-2 py-1 text-sm ${raised ? "bg-tutor/20 text-tutor" : "text-fg hover:bg-muted"}`}
-              aria-pressed={raised}
-              title={raised ? "Опустить руку" : "Поднять руку"}
             >
-              ✋ {raised ? "Опустить" : "Рука"}
+              <Hand size={16} /> {raised ? "Опустить" : "Рука"}
             </button>
-            {REACTIONS.map((e) => (
-              <button
-                key={e}
-                onClick={() => react(e)}
-                className="rounded-md px-1.5 py-1 hover:bg-muted"
-                aria-label={`Реакция ${e}`}
-              >
-                {e}
-              </button>
-            ))}
             <button
-              onClick={() => setPanel((p) => !p)}
-              className="rounded-md px-2 py-1 text-sm text-fg hover:bg-muted"
-              aria-expanded={panel}
+              className={tool}
+              aria-expanded={emojiOpen}
+              aria-label="Реакции"
+              onClick={() => setEmojiOpen(!emojiOpen)}
             >
-              {room.is_teacher ? "Управление" : "Участники"}
+              <Smile size={16} />
             </button>
-          </span>
+            <button
+              className={tool}
+              aria-expanded={panel}
+              onClick={() => {
+                setEmojiOpen(false);
+                setPanel(!panel);
+              }}
+            >
+              <Users size={16} /> {room.is_teacher ? "Управление" : "Участники"}
+            </button>
+            {emojiOpen && (
+              <div
+                className="absolute right-12 top-full z-30 mt-1 flex rounded-2xl border border-line bg-surface p-1 shadow-lg"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEmojiOpen(false);
+                }}
+              >
+                {REACTIONS.map((e) => (
+                  <button
+                    key={e}
+                    onClick={() => {
+                      react(e);
+                      setEmojiOpen(false);
+                    }}
+                    className="size-9 rounded-xl text-lg hover:bg-muted"
+                    aria-label={`Реакция ${e}`}
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </header>
+        {boardError && (
+          <button
+            className="bg-muted p-2 text-xs text-fg"
+            onClick={() => setBoardError("")}
+          >
+            {boardError} ×
+          </button>
+        )}
+        <div className="min-h-0 flex-1">
+          <RuConference />
         </div>
         <div
           className="pointer-events-none absolute bottom-20 left-4 z-10 flex flex-col gap-1"
@@ -328,7 +411,7 @@ function LimitTimer({ endsAt }: { endsAt: string | null }) {
   const warn = left <= WARN_BEFORE_MS;
   return (
     <span
-      className={`rounded-lg px-2.5 py-1.5 text-sm font-medium shadow ${warn ? "bg-tutor text-white" : "bg-surface/90 text-fg"}`}
+      className={`inline-flex items-center rounded-xl border border-line px-2.5 text-xs font-medium ${warn ? "bg-danger text-on-danger" : "bg-surface/90 text-fg"}`}
       role={warn ? "alert" : "timer"}
       title="Бесплатное занятие длится до 40 минут"
     >
@@ -366,7 +449,7 @@ function SidePanel({
 
   const people = participants.filter((p) => !p.identity.startsWith("EG_"));
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-4 text-fg">
+    <aside className="flex h-full w-80 max-w-full shrink-0 flex-col gap-4 max-lg:absolute max-lg:right-0 max-lg:z-40 overflow-y-auto border-l border-line bg-surface p-4 text-fg">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Участники · {people.length}</h2>
         <button
@@ -399,9 +482,14 @@ function SidePanel({
                     act(() => video.screenShare(lessonId, p.identity, !allowed))
                   }
                   className={`rounded-md border px-2 py-0.5 text-xs ${allowed ? "border-brand text-brand-text" : "border-line text-fg-soft hover:text-fg"}`}
-                  title="Разрешить ученику показывать экран"
+                  title={
+                    allowed
+                      ? "Запретить показ экрана"
+                      : "Разрешить показ экрана"
+                  }
+                  aria-pressed={allowed}
                 >
-                  {allowed ? "Экран: можно" : "Экран"}
+                  {allowed ? "Экран вкл" : "Экран выкл"}
                 </button>
               )}
             </li>
@@ -443,7 +531,8 @@ function SidePanel({
             }
           </Button>
           <p className="text-xs text-fg-soft">
-            Запись включаете вы. Её увидят вы и ученики занятия; хранится 14 дней, не больше 3 записей.
+            Запись включаете вы. Её увидят вы и ученики занятия; хранится 14
+            дней, не больше 3 записей.
           </p>
           <Button
             variant="ghost"

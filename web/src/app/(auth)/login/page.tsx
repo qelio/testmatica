@@ -57,6 +57,7 @@ function LoginForm() {
       if (result.status === "authenticated") {
         signIn(result);
       } else {
+        setPassword("");
         setStep({ kind: "code", challenge: result });
       }
     });
@@ -74,12 +75,13 @@ function LoginForm() {
     return (
       <CodeStep
         title="Подтвердите вход"
+        onBack={() => { setStep({ kind: "credentials" }); setError(undefined); }}
         submitLabel="Войти"
         destination={step.challenge.destination}
         error={error}
         loading={loading}
         onSubmit={(code) => run(async () => signIn(await identity.loginVerify(step.challenge.challenge_id, code)))}
-        onResend={async () => void (await identity.resendCode(step.challenge.challenge_id))}
+        onResend={async () => { await identity.resendCode(step.challenge.challenge_id); setError(undefined); }}
       />
     );
   }

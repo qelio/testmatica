@@ -7,8 +7,11 @@ from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from testmatica_common.auth import ROLE_TEACHER
+from testmatica_common.errors import ApiError
 from testmatica_common.messaging import Envelope
 
+from .deps import classroom
 from .models import (
     KIND_GROUP,
     Conversation,
@@ -142,8 +145,20 @@ def _classmates_clause(a: UUID, b: UUID):
     )
 
 
-async def can_message(session: AsyncSession, a: UUID, b: UUID) -> bool:
-    """Писать можно привязанному педагогу/ученику и одногруппнику."""
+async def colleagues(session: AsyncSession, user_id: UUID) -> set[UUID]:
+    roles = await session.scalar(select(Person.roles).where(Person.user_id == user_id))
+    if ROLE_TEACHER not in (roles or []):
+        return set()
+    try:
+        ids = await classroom.get("/internal/colleagues", params={"teacher_id": str(user_id)})
+    except ApiError:
+        # При недоступности classroom сохраняем доступ к остальным чатам.
+        return set()
+    return {UUID(uid) for uid in ids}
+
+
+async def can_message(session: AsyncSession, a: UUID, b: UUID, peers: set[UUID] | None = None) -> bool:
+    """Писать можно привязанному педагогу/ученику, одногруппнику или коллеге."""
     if a == b:
         return False
     linked = exists(
@@ -154,12 +169,14 @@ async def can_message(session: AsyncSession, a: UUID, b: UUID) -> bool:
             )
         )
     )
-    return bool(await session.scalar(select(or_(linked, _classmates_clause(a, b)))))
+    if await session.scalar(select(or_(linked, _classmates_clause(a, b)))):
+        return True
+    return b in (peers if peers is not None else await colleagues(session, a))
 
 
 async def contacts(session: AsyncSession, user_id: UUID) -> list[tuple[UUID, str, str]]:
     """(id, имя, кто это) — все, кому пользователь может написать."""
-    found: dict[UUID, str] = {}
+    found = {uid: "коллега" for uid in await colleagues(session, user_id)}
     for (sid,) in (await session.execute(select(RelLink.student_id).where(RelLink.teacher_id == user_id))).all():
         found.setdefault(sid, "ученик")
     for (tid,) in (await session.execute(select(RelLink.teacher_id).where(RelLink.student_id == user_id))).all():

@@ -67,6 +67,23 @@ async def list_colleagues(principal: Principal = Depends(teacher), session: Asyn
     return ColleaguesOut(colleagues=colleagues, incoming=incoming, outgoing=outgoing)
 
 
+async def colleague_ids(session: AsyncSession, me: UUID) -> list[UUID]:
+    rows = await session.execute(select(Colleague.requester_id, Colleague.addressee_id).where(
+        Colleague.status == COLLEAGUE_ACTIVE, or_(Colleague.requester_id == me, Colleague.addressee_id == me)
+    ))
+    return [b if a == me else a for a, b in rows]
+
+
+@router.get("/portraits")
+async def colleague_portraits(principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    """Активность видна только взаимно подтверждённым коллегам."""
+    ids = [str(uid) for uid in await colleague_ids(session, principal.user_id)]
+    result = {}
+    for n in range(0, len(ids), 200):
+        result.update(await identity.post("/internal/users/portraits", json={"user_ids": ids[n:n + 200]}))
+    return result
+
+
 @router.post("", response_model=ColleaguesOut, status_code=201)
 async def request_colleague(
     body: ColleagueRequestIn, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)

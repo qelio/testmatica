@@ -2,6 +2,8 @@
 # Pull Request в main — те же проверки и сборка, но без загрузки образов и без выкладки (решение №30).
 # Образы — в GitHub Container Registry, ghcr.io/<репозиторий>/<сервис> (решение №45): вход — встроенным GITHUB_TOKEN,
 # отдельных ключей реестра нет. Секреты репозитория: SSH_PRIVATE_KEY, SSH_HOST, SSH_USER.
+# PAYMENT_PROVIDER, YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY и YOOKASSA_LIVE берутся из .env сервера только при запуске billing.
+# MAILBOX_USERNAME и MAILBOX_PASSWORD передаются в notification из .env сервера, отдельно от старых ключей SMTP.
 name: Сборка и выкладка
 
 # Сейчас аккаунт GitHub заблокирован по оплате, задания не запускаются: выкладка — make deploy с компьютера

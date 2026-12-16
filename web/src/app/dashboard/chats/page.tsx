@@ -73,7 +73,7 @@ function Chats() {
   }, [openId, single.error, retry]);
 
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4.5rem)] sm:-m-6 lg:-m-8">
+    <div className="tm-messenger -m-4 flex h-[calc(100dvh-4.5rem)] sm:-m-6 lg:-m-8">
       <aside className={`${openId ? "hidden md:flex" : "flex"} w-full flex-col border-r border-line bg-surface md:w-80 md:shrink-0`}>
         <div className="flex h-16 shrink-0 items-center justify-between px-4">
           <h1 className="text-xl font-semibold tracking-tight">{picking ? "Новый диалог" : "Сообщения"}</h1>
@@ -159,14 +159,17 @@ function ContactList({ onOpened }: { onOpened: (c: Conversation) => void }) {
   if (contacts.error) return <Alert>{contacts.error}</Alert>;
   if (!contacts.data) return <Spinner />;
   if (!contacts.data.length) {
-    return <p className="text-sm text-fg-soft">Писать можно своим педагогам, ученикам и одногруппникам — пока их нет.</p>;
+    return <p className="text-sm text-fg-soft">Писать можно своим коллегам, педагогам, ученикам и одногруппникам — пока их нет.</p>;
   }
+  const words = filter.toLowerCase().trim().split(/\s+/);
+  const matches = contacts.data.filter(c => words.every(word => c.full_name.toLowerCase().includes(word)));
   return (
     <div className="space-y-3">
       {error && <Alert>{error}</Alert>}
       <input autoFocus type="search" placeholder="Поиск по имени" aria-label="Поиск по имени" className="w-full rounded-xl bg-muted px-3 py-2 text-sm" value={filter} onChange={e => setFilter(e.target.value)} />
       <ul className="space-y-1">
-        {contacts.data.filter(c => c.full_name.toLowerCase().includes(filter.trim().toLowerCase())).map((c) => (
+        {!matches.length && <li className="px-2 text-sm text-fg-soft">Никого не нашли</li>}
+        {matches.map((c) => (
           <li key={c.id}>
             <button
               onClick={async () => {

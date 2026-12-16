@@ -12,7 +12,7 @@ from testmatica_common.plans import PLATFORM_DEFAULTS
 from .config import settings
 from .deps import db, outbox
 from .models import PAYMENT_CANCELED, PAYMENT_PENDING, PAYMENT_SUCCEEDED, Payment, PlatformSetting, Subscription
-from .providers import get_provider
+from .providers import FakeProvider, mode
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ async def payment_failed(session: AsyncSession, payment: Payment, error: str | N
 
 async def new_payment(session: AsyncSession, user_id: UUID, *, recurring: bool, save_method: bool) -> Payment:
     return Payment(
-        user_id=user_id, purpose="subscription", plan=BASIC, amount_kop=await price_kop(session), provider=get_provider().name,
+        user_id=user_id, purpose="subscription", plan=BASIC, amount_kop=await price_kop(session), provider=settings.payment_provider,
         description="Подписка «Базовый» на 1 месяц" + (" (автопродление)" if recurring else ""),
         recurring=recurring, save_method=save_method, status=PAYMENT_PENDING,
     )
@@ -93,9 +93,13 @@ async def new_payment(session: AsyncSession, user_id: UUID, *, recurring: bool, 
 async def renew(session: AsyncSession, sub: Subscription) -> None:
     """Автопродление сохранённым способом. После трёх неудач подряд автопродление выключается."""
     payment = await new_payment(session, sub.user_id, recurring=True, save_method=False)
+    payment.receipt_email = await session.scalar(
+        select(Payment.receipt_email).where(Payment.user_id == sub.user_id, Payment.status == "succeeded",
+                                            Payment.receipt_email.is_not(None)).order_by(Payment.paid_at.desc()).limit(1)
+    )
     session.add(payment)
     await session.flush()
-    result = await get_provider().charge(payment, sub.payment_method_id or "")
+    result = await FakeProvider().charge(payment, sub.payment_method_id or "")
     payment.provider_payment_id = result.provider_payment_id
     if result.succeeded:
         await payment_succeeded(session, payment, None, None)
@@ -118,6 +122,8 @@ async def tick() -> None:
             .with_for_update(skip_locked=True)
         )).scalars().all()
         for sub in due:
+            if mode() != "fake":
+                continue
             # Не чаще раза в 6 часов после неудачи.
             last = await session.scalar(
                 select(Payment.created_at).where(Payment.user_id == sub.user_id, Payment.recurring.is_(True))

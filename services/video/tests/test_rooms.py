@@ -21,7 +21,7 @@ async def test_join_access_window_and_capacity(client, lk, lessons):
     assert body["url"] == "ws://lk.test" and body["token"] == f"token-{pupil}"
     assert body["room"]["is_teacher"] is False and body["room"]["max_participants"] == 16 and body["room"]["status"] == "waiting"
     assert lk.rooms == {f"lesson-{lesson}": 17}  # 16 + невидимый участник записи
-    assert lk.tokens[-1] == {"room": f"lesson-{lesson}", "identity": str(pupil), "name": "Участник", "teacher": False, "screen_share": False}
+    assert lk.tokens[-1] == {"room": f"lesson-{lesson}", "identity": str(pupil), "name": "Участник", "teacher": False, "screen_share": True}
 
     assert (await client.post(f"/rooms/{lesson}/join", headers=bearer(stranger))).status_code == 404
     early = lessons.lesson(teacher, [pupil], minutes_from_now=25)
@@ -49,6 +49,8 @@ async def test_screen_share_permission(client, lk, lessons):
     await client.post(f"/rooms/{lesson}/screen-share", json={"student_id": str(pupil), "allowed": False}, headers=bearer(teacher, T))
     await client.post(f"/rooms/{lesson}/join", headers=bearer(pupil))
     assert lk.tokens[-1]["screen_share"] is False
+    restored = await client.post(f"/rooms/{lesson}/screen-share", json={"student_id": str(pupil), "allowed": True}, headers=bearer(teacher, T))
+    assert restored.json()["screen_share"] == [str(pupil)]
 
 
 async def test_connections_log_and_time_limit(client, lk, lessons):
