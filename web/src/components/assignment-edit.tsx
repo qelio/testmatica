@@ -45,7 +45,7 @@ export function AssignmentEdit({ a, onClose, onSaved }: { a: Assignment; onClose
       deadline: closeDate ? fromInputs(closeDate, closeTime).toISOString() : null,
       max_attempts: attempts ? Number(attempts) : null,
       grade_scale: a.is_module ? undefined : scale,
-      result_after_review: afterReview,
+      result_after_review: a.is_module ? undefined : afterReview,
       ...(points ? { points } : {}),
     };
     try {
@@ -84,13 +84,13 @@ export function AssignmentEdit({ a, onClose, onSaved }: { a: Assignment; onClose
           </div>
         </fieldset>
         {!a.is_module && <GradeCriteria scale={scale} onChange={setScale} />}
-        <label className="flex items-start gap-3">
+        {!a.is_module && <label className="flex items-start gap-3">
           <input type="checkbox" checked={afterReview} onChange={(e) => setAfterReview(e.target.checked)} className="mt-1 h-4 w-4 accent-brand" />
           <span className="text-sm">
             <span className="font-medium">Показать результаты только после моей проверки</span>
-            <span className="block text-fg-soft">Ученик не видит «верно/неверно», разбор{!a.is_module && " и оценку"}, пока вы не подтвердите проверку.</span>
+            <span className="block text-fg-soft">Ученик не видит «верно/неверно», разбор и оценку, пока вы не подтвердите проверку.</span>
           </span>
-        </label>
+        </label>}
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

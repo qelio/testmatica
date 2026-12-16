@@ -34,6 +34,9 @@ runtime.every("expire_attempts", 10, attempts.expire_job)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Повторный запуск не затрагивает уже проверенные ответы.
+    async with db.sessionmaker() as session, session.begin():
+        await attempts.restore_module_answers(session)
     await runtime.start()
     yield
     await runtime.stop()

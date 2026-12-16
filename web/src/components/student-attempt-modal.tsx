@@ -10,7 +10,7 @@ import { LiveCode } from "./live-lesson";
 import { AttachmentView } from "@/components/files";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
-import { ReviewForm } from "@/components/review-form";
+import { ReviewCorrection, ReviewForm } from "@/components/review-form";
 import { FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button, Spinner } from "@/components/ui";
 import { assessment, type Assignment, type Attempt, type AttemptTask, type TaskDotStatus } from "@/lib/api";
@@ -29,7 +29,7 @@ function taskStatusOf(item: AttemptTask, inProgress: boolean, practice?: boolean
       if (item.check.status === "checking") return "pending";
       return "incorrect";
     }
-    if (practice && item.task.type !== "long") return item.practice_correct == null ? "empty" : item.practice_correct ? "correct" : "incorrect";
+    if (practice && item.task.type !== "long") return item.practice_best == null ? "empty" : item.practice_best ? "correct" : "incorrect";
     if (item.code_check === "live") return "empty";
     const ans = item.answer;
     const hasAns =
@@ -333,6 +333,7 @@ function AttemptModalBody({
           <TaskDetail key={item.task.id} attemptId={attempt.id}
             item={item}
             number={safeIdx + 1}
+            lesson={!!attempt.module_session}
             inProgress={!!inProgress}
             reviewing={reviewing}
             overrideValue={marks[item.task.id]}
@@ -350,7 +351,7 @@ function AttemptModalBody({
       </div>
 
       {/* Закреплённая нижняя панель: итог проверки или досрочное завершение */}
-      {reviewing && (
+      {reviewing && (!attempt.module_session || attempt.needs_review || Object.keys(marks).length > 0) && (
         <div className="shrink-0 border-t border-line px-4 py-2.5">
           <CompactReviewBar attempt={attempt} marks={marks} onSaved={refreshAll} />
         </div>
@@ -374,6 +375,7 @@ function AttemptModalBody({
 }
 
 function TaskDetail({
+  lesson,
   attemptId,
   item,
   number,
@@ -383,6 +385,7 @@ function TaskDetail({
   onOverride,
   onChanged,
 }: {
+  lesson: boolean;
   attemptId:string;
   item: AttemptTask;
   number: number;
@@ -466,6 +469,11 @@ function TaskDetail({
           <span className="text-[11px] font-medium tracking-wide text-fg-soft uppercase">
             {inProgress ? "Ответ сейчас" : "Решение ученика"}
           </span>
+          {lesson && inProgress && (task.type === "choice" || task.type === "short") && (
+            <span className={`text-xs font-medium ${item.practice_correct == null ? "text-fg-soft" : item.practice_correct ? "text-ok" : "text-danger"}`}>
+              {item.practice_correct == null ? "Без проверки" : item.practice_correct ? "Верно" : "Неверно"}
+            </span>
+          )}
           {task.type === "code" && (inProgress || codeText) && (
             <button
               type="button"
@@ -546,6 +554,9 @@ function TaskDetail({
           <div className="space-y-1.5 border-t border-line pt-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone={resultText(item.result).tone}>{resultText(item.result).text}</Badge>
+              {lesson && !item.result.reviewed_at && ["short", "choice"].includes(item.task.type) && (
+                  <span className="text-xs text-fg-soft">Проверено автоматически</span>
+                )}
               {item.result.reviewed_at && <Badge>решение педагога</Badge>}
             </div>
             {task.type!=="code" && item.result.failed_test && <FailedTestDetails test={item.result.failed_test} />}
@@ -561,37 +572,43 @@ function TaskDetail({
         )}
 
         {!item.result && !inProgress && (
-          <p className="border-t border-line pt-2 text-xs text-fg-soft">Без ответа — 0 баллов</p>
+          <p className="border-t border-line pt-2 text-xs text-fg-soft">
+              {lesson && (item.answer?.text?.trim() || item.answer?.option_ids?.length)
+                ? "Сохранённый ответ требует проверки"
+                : "Без ответа — 0 баллов"}
+            </p>
         )}
 
         {/* Переключатель Верно/Неверно для заданий с автопроверкой */}
         {reviewing && task.type !== "long" && !(task.type === "code" && item.result) && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2 text-xs">
-            <span className="text-fg-soft">Ваше решение:</span>
-            <button
-              type="button"
-              onClick={() => onOverride(item.points)}
-              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                (overrideValue ?? earnedOf(item)) === item.points
-                  ? "border-ok bg-ok/10 text-ok"
-                  : "border-line text-fg-soft hover:text-fg"
-              }`}
-            >
-              ✓ Верно
-            </button>
-            <button
-              type="button"
-              onClick={() => onOverride(0)}
-              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                (overrideValue ?? earnedOf(item)) === 0
-                  ? "border-danger bg-danger/10 text-danger"
-                  : "border-line text-fg-soft hover:text-fg"
-              }`}
-            >
-              ✗ Неверно
-            </button>
-            {overrideValue !== undefined && <span className="text-[11px] text-brand-text">изменено</span>}
-          </div>
+          <ReviewCorrection lesson={lesson}>
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2 text-xs">
+              <span className="text-fg-soft">Ваше решение:</span>
+              <button
+                type="button"
+                onClick={() => onOverride(item.points)}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                  (overrideValue ?? earnedOf(item)) === item.points
+                    ? "border-ok bg-ok/10 text-ok"
+                    : "border-line text-fg-soft hover:text-fg"
+                }`}
+              >
+                ✓ Верно
+              </button>
+              <button
+                type="button"
+                onClick={() => onOverride(0)}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                  (overrideValue ?? earnedOf(item)) === 0
+                    ? "border-danger bg-danger/10 text-danger"
+                    : "border-line text-fg-soft hover:text-fg"
+                }`}
+              >
+                ✗ Неверно
+              </button>
+              {overrideValue !== undefined && <span className="text-[11px] text-brand-text">изменено</span>}
+            </div>
+          </ReviewCorrection>
         )}
       </div>
     </div>

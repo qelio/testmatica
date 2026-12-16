@@ -87,7 +87,7 @@ def code_check(a: Assignment, student_id, task_id: str) -> str:
 def needs_review(a: Assignment, student_id=None) -> bool:
     """Итог только после проверки педагогом: так выбрано при назначении (решение №49), к заданиям прикладывают файл
     с решением или код проверяет педагог. student_id — по варианту ученика, иначе по всем вариантам."""
-    if a.result_after_review:
+    if a.defer_results:
         return True
     items = items_for(a, student_id) if student_id is not None else all_items(a)
     return any(item.get("solution_file") or item.get("code_check") == CODE_MANUAL for item in items)
@@ -211,15 +211,22 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
         if task is None or draft is None:
             continue
         answer = draft.answer
-        if a.module_session and not a.result_after_review and task.type in (CHOICE, SHORT, ROBOT, CODE):
-            # Черновик после последней проверки не подменяет отправленное решение.
+        if a.module_session and task.type in (CHOICE, SHORT, ROBOT, CODE):
             run = await session.scalar(select(Submission).where(
                 Submission.context_type == "check", Submission.context_id == attempt.id,
                 Submission.task_id == task.id,
             ).order_by((Submission.status == CORRECT).desc(), Submission.created_at.desc()).limit(1))
-            if run is None:
+            if task.type in (CHOICE, SHORT):
+                # Сохраняем уже полученный зачёт. Иначе проверяем последнее введённое
+                # значение, даже если ученик ни разу не нажал «Проверить ответ».
+                filled = (answer.get("text") or "").strip() if task.type == SHORT else answer.get("option_ids")
+                if run and (run.status == CORRECT or not filled):
+                    answer = run.answer
+            elif run is None:
                 continue
-            answer = run.answer
+            else:
+                # Незавершённый код и стартовые шаблоны автоматически не запускаем.
+                answer = run.answer
         mode = code_check(a, attempt.student_id, task_id) if task.type == CODE else None
         sub = build_submission(task, answer, draft.files, attempt.student_id, attempt.id, now, task_id in with_file,
                                manual_code=mode == CODE_MANUAL)
@@ -329,7 +336,6 @@ async def lesson_solutions(session: AsyncSession, user_id: UUID, materials: dict
         .where(
             Submission.student_id == user_id, Attempt.student_id == user_id,
             Assignment.module_session.is_not(None),
-            (~Assignment.result_after_review | Attempt.reviewed_at.is_not(None)),
             Submission.context_type.in_(("assignment", "check")),
             Submission.task_id.in_(set(materials.values())),
             (Submission.status == CORRECT) | ((Submission.status == REVIEWED) & (Submission.score >= 1)),
@@ -363,6 +369,49 @@ async def on_submission_changed(session: AsyncSession, sub: Submission) -> None:
     attempt = await session.get(Attempt, sub.context_id, with_for_update=True)
     if attempt is not None:
         await recompute(session, attempt)
+
+
+async def restore_module_answers(session: AsyncSession) -> int:
+    """Восстановить пропущенные до исправления отправки в завершённых уроках."""
+    has_result = select(Submission.id).where(
+        Submission.context_type == "assignment", Submission.context_id == AttemptAnswer.attempt_id,
+        Submission.task_id == AttemptAnswer.task_id,
+    ).exists()
+    candidates = select(AttemptAnswer.attempt_id).join(
+        Task, Task.id == AttemptAnswer.task_id
+    ).where(
+        ~has_result,
+        or_((Task.type == SHORT) & (func.btrim(AttemptAnswer.answer["text"].astext) != ""),
+            (Task.type == CHOICE) & (AttemptAnswer.answer["option_ids"][0].astext.is_not(None))),
+    )
+    ids = await session.scalars(select(Attempt.id).join(Assignment, Assignment.id == Attempt.assignment_id).where(
+        Assignment.module_session.is_not(None), Attempt.status == SUBMITTED,
+        Attempt.id.in_(candidates),
+    ).order_by(Attempt.id))
+    restored = 0
+    for attempt_id in ids:
+        attempt = await session.get(Attempt, attempt_id, with_for_update=True)
+        if not attempt or attempt.status != SUBMITTED or not attempt.submitted_at:
+            continue
+        # Повторно проверяем под блокировкой, чтобы не перезаписать ручное решение.
+        existing = await latest_submissions(session, attempt_id)
+        rows = await session.execute(select(AttemptAnswer, Task).join(Task, Task.id == AttemptAnswer.task_id).where(
+            AttemptAnswer.attempt_id == attempt_id, Task.type.in_((SHORT, CHOICE)),
+            Task.updated_at <= attempt.submitted_at,
+        ))
+        changed = False
+        for draft, task in rows:
+            if task.id in existing or str(task.id) not in attempt.task_order:
+                continue
+            sub = build_submission(task, draft.answer, [], attempt.student_id, attempt_id, attempt.submitted_at)
+            if sub is not None:
+                session.add(sub)
+                changed = True
+                restored += 1
+        if changed:
+            await session.flush()
+            await recompute(session, attempt)
+    return restored
 
 
 async def expire_job() -> None:
