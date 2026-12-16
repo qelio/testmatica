@@ -10,7 +10,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, column, func, or_, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import checker, class_access, kumir
@@ -209,8 +210,18 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
         task, draft = tasks.get(UUID(task_id)), drafts.get(UUID(task_id))
         if task is None or draft is None:
             continue
+        answer = draft.answer
+        if a.module_session and not a.result_after_review and task.type in (CHOICE, SHORT, ROBOT, CODE):
+            # Черновик после последней проверки не подменяет отправленное решение.
+            run = await session.scalar(select(Submission).where(
+                Submission.context_type == "check", Submission.context_id == attempt.id,
+                Submission.task_id == task.id,
+            ).order_by((Submission.status == CORRECT).desc(), Submission.created_at.desc()).limit(1))
+            if run is None:
+                continue
+            answer = run.answer
         mode = code_check(a, attempt.student_id, task_id) if task.type == CODE else None
-        sub = build_submission(task, draft.answer, draft.files, attempt.student_id, attempt.id, now, task_id in with_file,
+        sub = build_submission(task, answer, draft.files, attempt.student_id, attempt.id, now, task_id in with_file,
                                manual_code=mode == CODE_MANUAL)
         if sub is not None and mode == CODE_LIVE and (best := await best_check(session, attempt.id, task.id)) is not None:
             # Проверка по кнопке: в оценку — лучшая (решение №49). Прошла все тесты — засчитана без нового прогона;
@@ -269,9 +280,11 @@ async def recompute(session: AsyncSession, attempt: Attempt, a: Assignment | Non
     attempt.checked = not any(s.status in NOT_FINAL for s in subs.values()) and (attempt.reviewed_at is not None or not needs_review(a, attempt.student_id))
     if attempt.checked:
         attempt.percent = round(attempt.score / attempt.max_score * 100, 1) if attempt.max_score else 0.0
-        attempt.grade = attempt.grade_override or grade_for(attempt.percent, a.grade_scale)
+        attempt.grade = None if a.module_session else (attempt.grade_override or grade_for(attempt.percent, a.grade_scale))
     else:
         attempt.percent = attempt.grade = None
+    if a.module_session:
+        return
     if attempt.checked and before != (attempt.checked, attempt.score, attempt.grade):
         # Попыток может быть несколько — в итог (журнал, уведомление) идёт лучшая (решение №15).
         await session.flush()
@@ -292,6 +305,46 @@ async def recompute(session: AsyncSession, attempt: Attempt, a: Assignment | Non
              "assigned_at": a.created_at.isoformat() if a.created_at else None,
              "grade_type_id": str(a.grade_type_id) if a.grade_type_id else None},
         )
+
+
+async def lesson_solutions(session: AsyncSession, user_id: UUID, materials: dict[UUID, UUID],
+                           module_id: UUID | None = None) -> dict[UUID, UUID]:
+    """Последнее успешное решение урока для каждой пары материал–задача из снимка."""
+    if not materials:
+        return {}
+    items = func.jsonb_array_elements(Assignment.module_session["materials"]).table_valued(
+        column("value", JSONB)
+    ).lateral()
+    material_id = items.c.value["id"].astext
+    match = material_id.in_([str(m) for m in materials])
+    if module_id:
+        # В первых снимках уроков был только идентификатор задачи внутри модуля.
+        match |= material_id.is_(None) & (Assignment.module_id == module_id)
+    query = (
+        select(material_id, Submission.task_id, Submission.id)
+        .select_from(Submission)
+        .join(Attempt, Attempt.id == Submission.context_id)
+        .join(Assignment, Assignment.id == Attempt.assignment_id)
+        .join(items, true())
+        .where(
+            Submission.student_id == user_id, Attempt.student_id == user_id,
+            Assignment.module_session.is_not(None),
+            (~Assignment.result_after_review | Attempt.reviewed_at.is_not(None)),
+            Submission.context_type.in_(("assignment", "check")),
+            Submission.task_id.in_(set(materials.values())),
+            (Submission.status == CORRECT) | ((Submission.status == REVIEWED) & (Submission.score >= 1)),
+            match,
+            items.c.value["task_id"].astext == Submission.task_id.cast(String),
+        )
+        .order_by(Submission.created_at)
+    )
+    solved = {}
+    legacy = {tid: mid for mid, tid in materials.items()}
+    for mid, tid, sid in await session.execute(query):
+        material = UUID(mid) if mid else legacy[tid]
+        if materials.get(material) == tid:
+            solved[material] = sid
+    return solved
 
 
 async def best_check(session: AsyncSession, attempt_id: UUID, task_id: UUID) -> Submission | None:

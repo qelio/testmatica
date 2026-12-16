@@ -532,6 +532,7 @@ class ExportResultsSpec:
     max_score: float
     has_variants: bool
     rows: list[ExportResultRow]
+    show_grades: bool = True
 
 
 def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
@@ -585,7 +586,10 @@ def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
             [Paragraph(f"{spec.tasks_count} зад. / {_fmt_points(spec.max_score)} б.", st_card_val), Paragraph("параметры работы", st_card_lbl)],
         ]
     ]
-    cards_tbl = Table(cards, colWidths=[content_w * 0.20, content_w * 0.20, content_w * 0.36, content_w * 0.24])
+    if not spec.show_grades:
+        cards[0].pop(2)
+    widths = [0.20, 0.20, 0.36, 0.24] if spec.show_grades else [0.32, 0.34, 0.34]
+    cards_tbl = Table(cards, colWidths=[content_w * width for width in widths])
     cards_tbl.setStyle(
         TableStyle(
             [
@@ -615,7 +619,7 @@ def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
     col_widths.append(22 * mm)
 
     dot_start_col = len(headers)
-    fixed_tail = 17 * mm + 13 * mm + 13 * mm  # Баллы + % + Оценка
+    fixed_tail = (43 if spec.show_grades else 30) * mm  # Баллы + % + Оценка
     avail_for_dots = content_w - sum(col_widths) - fixed_tail
     if show_matrix:
         dot_w = min(9.5 * mm, max(5.8 * mm, avail_for_dots / n_dots))
@@ -632,6 +636,9 @@ def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
     headers.extend([Paragraph("Баллы", st_th), Paragraph("%", st_th), Paragraph("Оценка", st_th)])
     col_widths.extend([17 * mm, 13 * mm, 13 * mm])
 
+    if not spec.show_grades:
+        headers.pop()
+        col_widths.pop()
     table_data: list[list[Any]] = [headers]
     style_cmds: list[Any] = [
         ("BACKGROUND", (0, 0), (-1, 0), BG_SOFT),
@@ -676,7 +683,7 @@ def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
             grade_p = Paragraph("—", st_td)
 
         cells.extend([Paragraph(score_s, st_td), Paragraph(pct_s, st_td), grade_p])
-        table_data.append(cells)
+        table_data.append(cells if spec.show_grades else cells[:-1])
 
     # Итоговая строка по проценту верных решений для каждого задания
     if show_matrix and submitted > 0:
@@ -695,7 +702,7 @@ def build_assignment_results_pdf(spec: ExportResultsSpec) -> bytes:
             if pct < 50:
                 style_cmds.append(("BACKGROUND", (col_i, stat_r_idx), (col_i, stat_r_idx), ERR_BG))
         stat_row.extend([Paragraph("", st_td), Paragraph(f"<b>{avg_pct}</b>", st_td), Paragraph("", st_td)])
-        table_data.append(stat_row)
+        table_data.append(stat_row if spec.show_grades else stat_row[:-1])
         style_cmds.append(("BACKGROUND", (0, stat_r_idx), (dot_start_col - 1, stat_r_idx), BG_SOFT))
         style_cmds.append(("LINEABOVE", (0, stat_r_idx), (-1, stat_r_idx), 1.0, INK))
 

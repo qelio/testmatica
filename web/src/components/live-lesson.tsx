@@ -10,13 +10,13 @@ import {
   MonitorPause,
   Play,
   Pause,
-  Pencil,
   History,
-  X,
 } from "lucide-react";
-import { assessment, classroom, type Assignment, type Revision, type TaskFull } from "@/lib/api";
+import { rebaseCode } from "@/lib/code-sync";
+import { ApiError, assessment, classroom, type Assignment, type Revision, type TaskFull } from "@/lib/api";
 import { errorText, useLoad } from "@/lib/hooks";
 import { Markdown } from "./markdown";
+import { TestsTable } from "./code-results";
 import { CodeEditor } from "./code-editor";
 import { Alert, Modal, Spinner } from "./ui";
 
@@ -81,14 +81,7 @@ export function KeyView({ task }: { task: TaskFull }) {
         </div>
       )}
       {task.tests?.length ? (
-        <details>
-          <summary className="cursor-pointer">Проверочные примеры · {task.tests.length}</summary>
-          {task.tests.map((t, i) => (
-            <pre className="overflow-auto py-1 text-xs" key={i}>
-              {t.input} → {t.expected}
-            </pre>
-          ))}
-        </details>
+        <TestsTable tests={task.tests}/>
       ) : null}
       {task.explanation ? (
         <details className="group">
@@ -300,51 +293,87 @@ export function LiveCode({
   id,
   task,
   initial,
+  onSource,
   active,
 }: {
   id: string;
   task: string;
   initial: string;
+  onSource: (value: string) => void;
   active: boolean;
 }) {
   const [rows, setRows] = useState<Revision[]>([]);
   const [pos, setPos] = useState<number | null>(null);
-  const [edit, setEdit] = useState<{ code: string; base: number } | null>(null);
+  const [source, setSource] = useState(initial);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const input = useRef<(value: string) => void>(() => {});
+  const base = useRef({ version: 0, code: initial });
+  const local = useRef(initial);
+  useEffect(() => onSource(source), [source, onSource]);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(2);
   const [skip, setSkip] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const cursor = useRef(0);
-  const refresh = useRef(() => {});
   useEffect(() => {
-    let after = cursor.current,
-      stopped = false,
-      pending = false;
-    async function pull() {
+    let stopped = false;
+    let pending = false;
+    let retry: ReturnType<typeof setTimeout>;
+    let initialized = false;
+    async function sync() {
       if (pending) return;
       pending = true;
       try {
-        while (!stopped) {
-          const items = await assessment.codeHistory(id, task, after);
-          if (stopped || !items.length) break;
-          after = items[items.length - 1].version;
-          cursor.current = after;
-          setRows((prev) => [...prev, ...items]);
+        // Один последовательный цикл на документ. Полученные правки не заменяют ввод
+        // педагога, даже если он продолжал печатать во время запроса.
+        do {
+          const items = await assessment.codeHistory(id, task, base.current.version);
+          if (stopped && local.current === base.current.code) return;
+          const last = items.at(-1);
+          if (last) {
+            local.current = rebaseCode(base.current.code, local.current, last.code);
+            base.current = last;
+            setRows(prev => [...prev, ...items]);
+            setSource(local.current);
+          }
           if (items.length < 100) break;
+        } while (true);
+        initialized = true;
+        setReady(true);
+        if (active && local.current !== base.current.code) {
+          const code = local.current;
+          const version = await assessment.editCode(id, task, code, base.current.version);
+          base.current = {version, code};
+          setRows(prev => [...prev, {version, code, teacher:true, at:new Date().toISOString()}]);
         }
+        setSaving(local.current !== base.current.code);
+        setError("");
       } catch (e) {
-        if (!stopped) setError(errorText(e));
+        if (!(e instanceof ApiError && e.code === "new_version")) {
+          setError(errorText(e));
+          return;
+        }
+        // Ученик сохранил ответ между чтением и записью. Повторяем с новой базой.
       } finally {
         pending = false;
       }
+      if (active && local.current !== base.current.code) retry = setTimeout(sync, 80);
     }
-    refresh.current = pull;
-    void pull();
-    const timer = active ? setInterval(pull, 1200) : undefined;
+    input.current = value => {
+      if (!initialized || !active) return;
+      local.current = value;
+      setSource(value);
+      setSaving(true);
+      clearTimeout(retry);
+      retry = setTimeout(sync, 160);
+    };
+    void sync();
+    const timer = active ? setInterval(sync, 550) : undefined;
     return () => {
       stopped = true;
+      clearTimeout(retry);
       clearInterval(timer);
+      if (local.current !== base.current.code) void sync();
     };
   }, [id, task, active]);
   const latest = rows.at(-1);
@@ -368,7 +397,7 @@ export function LiveCode({
       <div className="flex flex-wrap items-center gap-2">
         <button
           className={smallAction}
-          disabled={!rows.length || !!edit}
+          disabled={!rows.length}
           onClick={() => {
             setPlaying(false);
             setPos(pos === null ? 0 : null);
@@ -377,83 +406,21 @@ export function LiveCode({
           <History size={15} />
           {pos === null ? "История · " + rows.length : "К текущему коду"}
         </button>
-        {active && !edit && (
-          <button
-            className={smallAction}
-            onClick={() => {
-              setPlaying(false);
-              setPos(null);
-              setEdit({ code: latest?.code ?? initial, base: latest?.version ?? 0 });
-            }}
-          >
-            <Pencil size={14} />
-            Изменить код
-          </button>
-        )}
-        {latest && (
-          <span>
-            {latest.teacher ? "Педагог" : "Ученик"} · {new Date(latest.at).toLocaleTimeString("ru")}
-          </span>
-        )}
+        {active && <span className="text-fg-soft" aria-live="polite">
+          {!ready ? "Подключение…" : saving ? "Сохранение…" : "Совместный редактор"}
+        </span>}
+        {latest && <span className="ml-auto text-fg-soft">
+          {latest.teacher ? "Педагог" : "Ученик"} · {new Date(latest.at).toLocaleTimeString("ru")}
+        </span>}
       </div>
       <CodeEditor
-        key={edit ? "editing" : "viewing"}
-        value={edit?.code ?? latest?.code ?? initial}
-        readOnly={!edit}
-        onChange={(code) => {
-          if (edit) setEdit({ ...edit, code });
-        }}
+        value={source}
+        readOnly={!active || !ready}
+        onChange={value => input.current(value)}
         minHeight="150px"
         presentation="dark-panel"
       />
       {error && <Alert>{error}</Alert>}
-      {edit && (
-        <div className="flex flex-wrap items-center gap-2">
-          {edit.base !== (latest?.version ?? 0) && (
-            <div className="w-full">
-              Новая версия ученика<pre className="max-h-36 overflow-auto bg-muted p-2">{latest?.code}</pre>
-              <button
-                className={smallAction}
-                onClick={() => {
-                  setEdit({ ...edit, base: latest?.version ?? 0 });
-                  setError("");
-                }}
-              >
-                Сверил изменения
-              </button>
-            </div>
-          )}
-          <button
-            disabled={!active || busy || !edit.code.trim() || edit.base !== (latest?.version ?? 0)}
-            className={smallAction}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await assessment.editCode(id, task, edit.code, edit.base);
-                setEdit(null);
-                setError("");
-                refresh.current();
-              } catch (e) {
-                setError(errorText(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Передать правку ученику
-          </button>
-          <button
-            className={smallAction}
-            onClick={() => {
-              setEdit(null);
-              setError("");
-            }}
-          >
-            <X size={14} />
-            Отмена
-          </button>
-        </div>
-      )}
       {pos !== null && current && (
         <Modal wide compact open title="История кода" onClose={()=>{setPlaying(false);setPos(null);}}>
         <div className="space-y-2 text-xs">

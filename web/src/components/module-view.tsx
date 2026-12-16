@@ -268,7 +268,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
               <TaskSolver
                 key={stepTask.id}
                 taskId={stepTask.task_id}
-                contextId={stepTask.id}
+                contextId={stepTask.id} moduleId={m.id}
                 compact
                 split
                 onSolved={markCompleted}

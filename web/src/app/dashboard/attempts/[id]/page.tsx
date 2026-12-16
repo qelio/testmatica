@@ -1,5 +1,6 @@
 "use client";
 
+import { useLessonNav } from "@/lib/lesson-nav";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
@@ -16,6 +17,7 @@ export default function AttemptPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const attempt = useLoad(() => assessment.attempt(id), [id]);
+  useLessonNav(!!attempt.data?.module_session);
   // Педагог завершил работу или время вышло — сразу показываем итог.
   useRealtime((e) => {
     if (e.type === "assignment" && e.attempt_id === id && e.kind === "submitted") attempt.reload();

@@ -176,7 +176,7 @@ export function MaterialView({ material, n, onFavorite, onStudied, onSolved, num
 
         {material.kind === "text" && <Markdown text={material.body} compact />}
         {material.kind === "task" && material.task_id && (
-          <TaskSolver taskId={material.task_id} contextId={material.id} onSolved={onSolved} compact />
+          <TaskSolver taskId={material.task_id} contextId={material.id} moduleId={material.module_id} onSolved={onSolved} compact />
         )}
         {material.kind === "video" && <VideoPlayer material={material} signedIn={signedIn} />}
         {material.kind === "pdf" && material.file?.url && (
@@ -281,7 +281,7 @@ export function MaterialView({ material, n, onFavorite, onStudied, onSolved, num
       {(material.kind === "text" || material.kind === "card") && (
         <div id={bodyId} hidden={!showBody}>{showBody && <Markdown text={material.body} />}</div>
       )}
-      {material.kind === "task" && material.task_id && <TaskSolver taskId={material.task_id} contextId={material.id} onSolved={onSolved} compact={numbered} />}
+      {material.kind === "task" && material.task_id && <TaskSolver taskId={material.task_id} contextId={material.id} moduleId={material.module_id} onSolved={onSolved} compact={numbered} />}
       {material.kind === "video" && <VideoPlayer material={material} signedIn={signedIn} />}
       {material.kind === "pdf" && material.file?.url && (
         <iframe src={material.file.url} title={material.title} className="h-[75vh] w-full rounded-xl border border-line" />

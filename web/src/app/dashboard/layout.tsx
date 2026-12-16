@@ -14,6 +14,7 @@ import { Logo } from "@/components/ui";
 import { APP_VERSION } from "@/lib/version";
 import { chat, CHAT_READ, type Conversation, support } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { LessonPath } from "@/lib/lesson-nav";
 import { navFor } from "@/lib/navigation";
 import { useRealtime } from "@/lib/realtime";
 
@@ -21,6 +22,8 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [lessonPath, setLessonPath] = useState("");
+  const sectionPath = lessonPath === pathname ? "/dashboard/module-lessons" : pathname;
   const [menuOpen, setMenuOpen] = useState(false);
   // Свёрнутое меню (только иконки) — на широком экране; запоминается в браузере.
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -101,7 +104,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                     {section.items.map((item) => {
                       const Icon = item.icon;
                       const count = item.badge ? badges[item.badge] : 0;
-                      const active = isActive(pathname, item.href);
+                      const active = isActive(sectionPath, item.href);
                       const tip = collapsed ? `${item.title}${count ? ` (${count})` : ""}` : undefined;
                       return (
                         <Link
@@ -135,7 +138,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
               }
 
               const SectionIcon = section.icon ?? section.items[0].icon;
-              const hasActive = section.items.some((item) => item.ready && isActive(pathname, item.href));
+              const hasActive = section.items.some((item) => item.ready && isActive(sectionPath, item.href));
               const sectionBadge = section.items.reduce((acc, it) => acc + (it.badge ? badges[it.badge] : 0), 0);
               const isOpen = openSections[section.title] ?? hasActive;
 
@@ -192,7 +195,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                       {section.items.map((item) => {
                         const ItemIcon = item.icon;
                         const count = item.badge ? badges[item.badge] : 0;
-                        const active = isActive(pathname, item.href);
+                        const active = isActive(sectionPath, item.href);
                         return item.ready ? (
                           <Link
                             key={item.href}
@@ -241,7 +244,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></main>
         <ConsentGate />
       </div>
     </div>

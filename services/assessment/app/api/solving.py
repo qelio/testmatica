@@ -47,6 +47,7 @@ async def solve_view(
     task_id: UUID,
     context_type: str = Query("practice", pattern="^(practice|assignment)$"),
     context_id: UUID = Query(),
+    module_id: UUID | None = None,
     principal: Principal | None = Depends(auth.optional),
     session: AsyncSession = Depends(db.session),
 ) -> SolveView:
@@ -55,14 +56,18 @@ async def solve_view(
     task = await access.viewable(session, task_id, principal)
     subs = []
     if principal is not None:
+        context = (Submission.context_type == context_type) & (Submission.context_id == context_id)
+        if context_type == "practice":
+            solved_in_lesson = await attempts.lesson_solutions(session, principal.user_id, {context_id: task.id}, module_id)
+            if context_id in solved_in_lesson:
+                context |= Submission.id == solved_in_lesson[context_id]
         subs = (
             await session.execute(
                 select(Submission)
                 .where(
                     Submission.task_id == task.id,
                     Submission.student_id == principal.user_id,
-                    Submission.context_type == context_type,
-                    Submission.context_id == context_id,
+                    context,
                 )
                 .order_by(Submission.created_at.desc())
             )

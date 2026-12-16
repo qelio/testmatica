@@ -2,7 +2,10 @@
 
 import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
-import CodeMirror from "@uiw/react-codemirror";
+import { useLayoutEffect, useRef } from "react";
+import { Transaction } from "@codemirror/state";
+import { codeChanges } from "@/lib/code-sync";
+import CodeMirror, { ExternalChange, type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { CodeXml } from "lucide-react";
 
 import { useDarkMode } from "@/lib/theme";
@@ -26,6 +29,17 @@ export function CodeEditor({
   headerAction?: React.ReactNode;
 }) {
   const dark = useDarkMode();
+  const editor = useRef<ReactCodeMirrorRef>(null);
+  // Применяем удалённые правки по диапазонам, сохраняя выделение и локальную отмену.
+  useLayoutEffect(() => {
+    const view = editor.current?.view;
+    if (!view || readOnly) return;
+    const before = view.state.doc.toString();
+    if (before !== value) view.dispatch({
+      changes: codeChanges(before, value),
+      annotations: [ExternalChange.of(true), Transaction.addToHistory.of(false), Transaction.remote.of(true)],
+    });
+  }, [value, readOnly]);
   const panel = presentation === "dark-panel";
   return (
     <div
@@ -33,7 +47,7 @@ export function CodeEditor({
       aria-label={label}
     >
       {panel && (
-        <div className="flex items-center justify-between gap-2 border-b border-code-line px-3.5 py-2 font-mono text-xs font-medium text-code-label">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-line px-3.5 py-2 font-mono text-xs font-medium text-code-label">
           <span className="inline-flex items-center gap-2">
             <CodeXml size={16} aria-hidden="true" />
             Python
@@ -42,6 +56,7 @@ export function CodeEditor({
         </div>
       )}
       <CodeMirror
+        ref={editor}
         value={value}
         onChange={onChange}
         readOnly={readOnly}

@@ -619,6 +619,7 @@ class AssignIn(BaseModel):
 
 
 class AttemptBrief(BaseModel):
+    viewing_index: int | None = None
     hand_up: bool = False
     id: UUID
     number: int
@@ -710,6 +711,7 @@ class AssignmentOut(BaseModel):
 
 
 class AttemptTask(BaseModel):
+    practice_correct: bool | None = None
     teacher_version: int = 0
     """Задание в попытке глазами ученика; после сдачи — с результатом."""
 
@@ -725,6 +727,10 @@ class AttemptTask(BaseModel):
     earned: float | None = None
 
 
+class CodeEditIn(BaseModel):
+    code: str = Field(max_length=50_000)
+
+
 class CodeCheckIn(BaseModel):
     teacher_version: int = 0
     code: str = Field(min_length=1, max_length=50_000)
@@ -735,7 +741,7 @@ class CodeCheckOut(BaseModel):
     forbidden_word: str | None = None
     """Проверка кода по кнопке «Проверить»: ученику — только сколько тестов не прошло (решение №49)."""
 
-    status: str = Field(description="checking, correct, incorrect или error")
+    status: str = Field(description="checking, correct, incorrect, hidden или error")
     failed: int | None = Field(None, description="Сколько тестов не прошло")
     total: int | None = None
     count: int = Field(description="Сколько раз проверял")

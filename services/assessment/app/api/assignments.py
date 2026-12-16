@@ -54,7 +54,7 @@ from ..schemas import (
     AttemptReviewIn,
     AttemptStatusOut,
     AttemptTask,
-    CodeCheckIn,
+    CodeEditIn, CodeCheckIn,
     CodeCheckOut,
     DraftIn,
     FileRef,
@@ -142,6 +142,7 @@ async def start_module(module_id: UUID, body: AssignIn, principal: Principal = D
     module = await content.get(f"/internal/modules/{module_id}/session", params={"user_id": str(principal.user_id)})
     if not module or body.variant_test_ids:
         raise ApiError(422, "invalid_module", "Модуль недоступен или выбраны варианты")
+    body.grade_to_journal = False
     return await _issue(None, body, principal, session, module)
 
 
@@ -245,23 +246,25 @@ async def _correct(session: AsyncSession, attempt_ids: list[UUID]) -> dict[UUID,
     return dict(rows.all())
 
 
-async def _task_statuses(session: AsyncSession, rows: list[Attempt]) -> dict[UUID, list[str]]:
+async def _task_statuses(session: AsyncSession, rows: list[Attempt], assignment: Assignment) -> dict[UUID, list[str]]:
     """Статус каждого задания попытки по порядку task_order — для карточек контроля педагога."""
     if not rows:
         return {}
     in_prog_ids = [t.id for t in rows if t.status == IN_PROGRESS]
     sub_ids = [t.id for t in rows if t.status == SUBMITTED]
 
-    drafts: dict[tuple[UUID, UUID], tuple[dict, list]] = {}
+    drafts = {}
     checks: dict[tuple[UUID, UUID], list[str]] = {}
     if in_prog_ids:
-        for aid, tid, ans, files in (
+        for aid, tid, ans, files, verdict, kind, starter in (
             await session.execute(
-                select(AttemptAnswer.attempt_id, AttemptAnswer.task_id, AttemptAnswer.answer, AttemptAnswer.files)
+                select(AttemptAnswer.attempt_id, AttemptAnswer.task_id, AttemptAnswer.answer, AttemptAnswer.files,
+                       AttemptAnswer.practice_correct, Task.type, Task.starter_code)
+                .join(Task, Task.id == AttemptAnswer.task_id)
                 .where(AttemptAnswer.attempt_id.in_(in_prog_ids))
             )
         ).all():
-            drafts[(aid, tid)] = (ans or {}, files or [])
+            drafts[(aid, tid)] = (ans or {}, files or [], verdict, kind, starter)
         for aid, tid, status in (
             await session.execute(
                 select(Submission.context_id, Submission.task_id, Submission.status)
@@ -297,7 +300,14 @@ async def _task_statuses(session: AsyncSession, rows: list[Attempt]) -> dict[UUI
                     else:
                         statuses.append("incorrect")
                 else:
-                    ans, files = drafts.get((t.id, tid), ({}, []))
+                    ans, files, verdict, kind, starter = drafts.get((t.id, tid), ({}, [], None, None, None))
+                    # На практикуме учитываем нажатие «Проверить», а не открытие редактора.
+                    if assignment.module_session and not assignment.result_after_review and kind != LONG:
+                        statuses.append("empty" if verdict is None else "correct" if verdict else "incorrect")
+                        continue
+                    if kind == CODE and (attempts.code_check(assignment, t.student_id, raw_tid) == CODE_LIVE
+                                         or ans.get("code") == starter):
+                        ans = {}
                     has_ans = bool(files) or any(
                         bool(v.strip()) if isinstance(v, str) else bool(v) for v in ans.values()
                     )
@@ -328,6 +338,10 @@ def _brief(
     task_statuses: dict[UUID, list[str]] | None = None,
 ) -> AttemptBrief:
     return AttemptBrief(
+        viewing_index=(t.task_order.index(str(t.viewing_task_id))
+                       if task_statuses is not None and t.status == IN_PROGRESS and t.viewing_at
+                       and datetime.now(UTC) - t.viewing_at < timedelta(seconds=15)
+                       and str(t.viewing_task_id) in t.task_order else None),
         hand_up=t.hand_up and t.status == IN_PROGRESS,
         id=t.id, number=t.number, status=t.status, started_at=t.started_at, submitted_at=t.submitted_at,
         auto_submitted=t.auto_submitted, finished_by_teacher=t.finished_by_teacher, screen_sharing=t.screen_sharing,
@@ -335,7 +349,7 @@ def _brief(
         correct=correct.get(t.id, 0) if correct is not None and t.status == SUBMITTED else None,
         ends_at=t.ends_at if t.status == IN_PROGRESS else None,
         current_ends_at=attempts.current_ends_at(t, a) if a is not None and t.status == IN_PROGRESS else None, score=t.score, max_score=t.max_score,
-        percent=t.percent, grade=t.grade, checked=t.checked,
+        percent=t.percent, grade=None if a and a.module_session else t.grade, checked=t.checked,
         task_statuses=task_statuses.get(t.id) if task_statuses is not None else None,
     )
 
@@ -357,10 +371,14 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
         query = query.where(Attempt.student_id == p.user_id)
     all_attempts = (await session.execute(query)).scalars().all()
     await _sync_open(session, a, list(all_attempts))
-    answered = await _answered(session, [t.id for t in all_attempts])
+    answered = await _answered(session, [t.id for t in all_attempts if t.status != IN_PROGRESS])
     # Педагогу — сколько верно у каждой сданной попытки и статусы заданий; ученику — только когда работа проверена.
     correct = await _correct(session, [t.id for t in all_attempts if t.status == SUBMITTED and (teacher_view or t.checked)])
-    task_statuses = await _task_statuses(session, list(all_attempts)) if teacher_view else None
+    statuses = await _task_statuses(session, list(all_attempts), a)
+    for t in all_attempts:
+        if t.status == IN_PROGRESS:
+            answered[t.id] = sum(status != "empty" for status in statuses[t.id])
+    task_statuses = statuses if teacher_view else None
     alerts: dict[UUID, int] = {}
     if a.proctoring and teacher_view:
         alerts = dict((await session.execute(
@@ -641,7 +659,7 @@ async def update_assignment(
     if "max_attempts" in sent:
         a.max_attempts = body.max_attempts
     recount = False
-    if body.grade_scale is not None and body.grade_scale.stored() != a.grade_scale:
+    if not a.module_session and body.grade_scale is not None and body.grade_scale.stored() != a.grade_scale:
         a.grade_scale, recount = body.grade_scale.stored(), True
     if body.result_after_review is not None and body.result_after_review != a.result_after_review:
         a.result_after_review, recount = body.result_after_review, True
@@ -793,7 +811,7 @@ async def close(assignment_id: UUID, principal: Principal = Depends(teacher), se
         raise ApiError(404, "assignment_not_found", "Задание не найдено")
     a.paused_at = None
     a.closed_at = a.closed_at or datetime.now(UTC)
-    for t in (await session.execute(select(Attempt).where(Attempt.assignment_id == a.id, Attempt.status == IN_PROGRESS))).scalars():
+    for t in (await session.execute(select(Attempt).where(Attempt.assignment_id == a.id, Attempt.status == IN_PROGRESS).with_for_update())).scalars():
         await attempts.finalize(session, t, a, auto=True)
     await session.commit()
     return await assignment_out(session, a, principal, teacher_view=True)
@@ -923,17 +941,18 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         if order := t.option_orders.get(task_id):
             pos = {oid: i for i, oid in enumerate(order)}
             view.options.sort(key=lambda o: pos.get(str(o.id), 0))
-        if submitted and not hidden:
-            view.explanation = task.explanation  # разбор — после сдачи
+        if (submitted and not hidden) or (lesson and lesson["practice"]):
+            view.explanation = task.explanation
         sub, draft = subs.get(task.id), drafts.get(task.id)
         answer = sub.answer if sub else (draft.answer if draft else None)
         files = sub.files if sub else (draft.files if draft else [])
         out.append(AttemptTask(
+            practice_correct=any(r.status == CORRECT for r in checks[task.id]) if teacher_view and task.id in checks else None,
             teacher_version=teacher_versions.get(task.id, 0), task=view, points=points.get(task_id, 1), answer=answer,
             files=[FileRef(**f, url=urls.get(f["id"])) for f in files],
             locked=submitted or (per_task and n < t.current_index), solution_file=task_id in with_file,
             code_check=(mode := attempts.code_check(a, t.student_id, task_id)) if task.type == CODE else None,
-            check=_check_out(checks.get(task.id, []), len(task.tests)) if task.type == CODE and mode == CODE_LIVE else None,
+            check=_check_out(checks.get(task.id, []), len(task.tests), hidden) if task.type == CODE and mode == CODE_LIVE else None,
             result=views.submission_out(sub, with_log=teacher_view, urls=urls) if sub and not hidden else None,
             earned=attempts._earned(sub, points.get(task_id, 1)) if submitted and (t.checked or teacher_view) else None,
         ))
@@ -943,8 +962,8 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         settings=settings, started_at=t.started_at, ends_at=t.ends_at, current_index=t.current_index,
         current_ends_at=attempts.current_ends_at(t, a) if not submitted else None, submitted_at=t.submitted_at,
         auto_submitted=t.auto_submitted, score=t.score if t.checked or teacher_view else None, max_score=t.max_score,
-        percent=t.percent, grade=t.grade, checked=t.checked, needs_review=attempts.needs_review(a, t.student_id), reviewed_at=t.reviewed_at,
-        grade_override=t.grade_override, grade_scale=a.grade_scale, server_time=datetime.now(UTC), proctoring=a.proctoring,
+        percent=t.percent, grade=None if a and a.module_session else t.grade, checked=t.checked, needs_review=attempts.needs_review(a, t.student_id), reviewed_at=t.reviewed_at,
+        grade_override=None if a.module_session else t.grade_override, grade_scale=a.grade_scale, server_time=datetime.now(UTC), proctoring=a.proctoring,
         finished_by_teacher=t.finished_by_teacher, screen_ok=_screen_ok(t, a), tasks=out, results_hidden=hidden and submitted,
     )
 
@@ -1024,7 +1043,10 @@ async def save_answer(
         files += [{k: f[k] for k in ("id", "filename", "mime", "size")} for f in claimed]
     if task.type == CODE:
         await _student_code(session, t, task_id, body.teacher_version, body.answer.code or "")
-    draft.answer = body.answer.model_dump(exclude_none=True, mode="json")
+    incoming = body.answer.model_dump(exclude_none=True, mode="json")
+    if incoming != draft.answer:
+        draft.practice_correct = None
+    draft.answer = incoming
     draft.files = files
     draft.updated_at = datetime.now(UTC)
     session.add(draft)
@@ -1033,10 +1055,12 @@ async def save_answer(
 
 
 async def _student_code(session: AsyncSession, t: Attempt, task_id: UUID, teacher_version: int, code: str) -> None:
-    previous = await session.scalar(select(func.max(CodeRevision.version)).where(
-        CodeRevision.attempt_id == t.id, CodeRevision.task_id == task_id, CodeRevision.teacher.is_(True)))
-    if previous and previous != teacher_version:
-        raise ApiError(409, "teacher_edit", "Педагог изменил код. Сверьте версии перед сохранением.")
+    previous = await session.scalar(select(CodeRevision).where(
+        CodeRevision.attempt_id == t.id, CodeRevision.task_id == task_id, CodeRevision.teacher.is_(True)
+    ).order_by(CodeRevision.version.desc()).limit(1))
+    if previous and previous.version != teacher_version:
+        raise ApiError(409, "teacher_edit", "Код обновился. Повторите проверку.",
+                       {"code": previous.source, "version": previous.version})
     await _record_code(session, t, task_id, t.student_id, False, code)
 
 
@@ -1060,6 +1084,12 @@ async def check_lesson_answer(attempt_id: UUID, task_id: UUID, principal: Princi
     sub = attempts.build_submission(task, draft.answer, [], t.student_id, t.id, datetime.now(UTC))
     if not sub:
         raise ApiError(422, "empty", "Сначала дайте ответ")
+    # Успешная проверка в уроке сразу доступна в соответствующей карточке курса.
+    if draft.practice_correct is None:
+        sub.context_type = "check"
+        session.add(sub)
+    draft.practice_correct = sub.status == CORRECT
+    await session.commit()
     return sub.status == CORRECT
 
 
@@ -1124,11 +1154,13 @@ async def _checks(session: AsyncSession, attempt_id: UUID) -> dict[UUID, list[Su
     return out
 
 
-def _check_out(checks: list[Submission], total: int) -> CodeCheckOut | None:
+def _check_out(checks: list[Submission], total: int, hidden: bool = False) -> CodeCheckOut | None:
     """total — тестов у задачи: песочница останавливается на первом упавшем, поэтому «не прошли» — все, кроме пройденных."""
     if not checks:
         return None
     last = checks[-1]
+    if hidden:
+        return CodeCheckOut(status=CHECKING if last.status == CHECKING else "hidden", failed=None, count=len(checks))
     done = last.status in (CORRECT, INCORRECT)
     passed = sum(1 for c in last.run_log or [] if c.get("status") == "passed")
     return CodeCheckOut(
@@ -1184,6 +1216,8 @@ async def submit(attempt_id: UUID, principal: Principal = Depends(auth.principal
     """Сдать работу. Отправка — один раз; повторно — только после переназначения."""
     t, a, is_teacher = await _attempt(session, attempt_id, principal, lock=True)
     _running(a)
+    if a.module_session:
+        raise ApiError(403, "lesson_teacher_only", "Урок завершает педагог")
     if is_teacher:
         raise ApiError(403, "forbidden", "Сдаёт ученик")
     if t.status != IN_PROGRESS:
@@ -1220,6 +1254,8 @@ async def review_attempt(
         raise ApiError(404, "attempt_not_found", "Попытка не найдена")
     if t.status != SUBMITTED:
         raise ApiError(409, "not_submitted", "Ученик ещё не сдал работу")
+    if a.module_session and body.grade is not None:
+        raise ApiError(422, "lesson_no_grade", "За урок по модулю оценка не выставляется")
     unknown = [str(i) for i in {*body.tasks, *body.points} if str(i) not in t.task_order]
     if unknown:
         raise ApiError(422, "task_not_found", "Такого задания нет в работе", {"task_ids": unknown})
@@ -1323,8 +1359,40 @@ async def history(attempt_id: UUID, task_id: UUID, after: int = 0, principal: Pr
     return [dict(version=r.version, code=r.source, teacher=r.teacher, at=r.created_at) for r in rows]
 
 
+@router.get("/attempts/{attempt_id}/code/{task_id}/my-checks")
+async def own_code_runs(attempt_id: UUID, task_id: UUID, offset: int = Query(0, ge=0),
+                        principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)):
+    """Собственные отправки ученика. Полный протокол и ключи остаются у педагога."""
+    t, a, is_teacher = await _attempt(session, attempt_id, principal)
+    if is_teacher or str(task_id) not in t.task_order or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
+        raise ApiError(404, "missing", "Задание недоступно")
+    if a.result_after_review and t.reviewed_at is None:
+        raise ApiError(403, "hidden", "Результаты откроются после проверки")
+    runs = (await session.scalars(select(Submission).join(Task, Task.id == Submission.task_id).where(
+        Task.type == CODE, Submission.context_type == "check", Submission.context_id == t.id,
+        Submission.student_id == principal.user_id, Submission.task_id == task_id,
+    ).order_by(Submission.created_at.desc(), Submission.id.desc()).offset(offset).limit(20))).all()
+    return [views.submission_out(run, with_log=False) for run in runs]
+
+
+@router.get("/attempts/{attempt_id}/code/{task_id}/checks", response_model=SubmissionOut)
+async def code_run(attempt_id: UUID, task_id: UUID, number: int = Query(ge=1),
+                   principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    """Один прогон по порядку отправки, с протоколом только для педагога этой работы."""
+    t, a, allowed = await _attempt(session, attempt_id, principal)
+    if not allowed or a.kind == SELF or str(task_id) not in t.task_order:
+        raise ApiError(404, "missing", "Задание недоступно")
+    run = await session.scalar(select(Submission).join(Task, Task.id == Submission.task_id).where(
+        Task.type == CODE, Submission.context_type == "check", Submission.context_id == t.id,
+        Submission.student_id == t.student_id, Submission.task_id == task_id,
+    ).order_by(Submission.created_at, Submission.id).offset(number - 1).limit(1))
+    if not run:
+        raise ApiError(404, "missing", "Проверка не найдена")
+    return views.submission_out(run, with_log=True)
+
+
 @router.put("/attempts/{attempt_id}/code/{task_id}")
-async def edit_code(attempt_id: UUID, task_id: UUID, base: int, body: CodeCheckIn, principal: Principal = Depends(teacher),
+async def edit_code(attempt_id: UUID, task_id: UUID, base: int, body: CodeEditIn, principal: Principal = Depends(teacher),
                     session: AsyncSession = Depends(db.session)):
     t, a, allowed = await _attempt(session, attempt_id, principal, lock=True, write=True)
     if not allowed or a.kind == SELF or str(task_id) not in t.task_order or (await session.get(Task, task_id)).type != CODE:
@@ -1341,6 +1409,23 @@ async def edit_code(attempt_id: UUID, task_id: UUID, base: int, body: CodeCheckI
     session.add(draft)
     await session.commit()
     return version
+
+
+@router.put("/attempts/{attempt_id}/viewing")
+async def viewing(attempt_id: UUID, task_id: UUID | None = None, principal: Principal = Depends(auth.principal),
+                  session: AsyncSession = Depends(db.session)):
+    t, a, staff = await _attempt(session, attempt_id, principal, lock=True)
+    if staff or t.status != IN_PROGRESS or a.kind == SELF:
+        raise ApiError(403, "disabled", "Работа недоступна")
+    if task_id and (str(task_id) not in t.task_order or (
+        attempts.per_task_limit(a, t.student_id) and t.task_order[t.current_index] != str(task_id)
+    )):
+        raise ApiError(404, "missing", "Задание недоступно")
+    # Не трогаем current_index: им управляет только таймер по заданиям.
+    t.viewing_task_id = task_id
+    t.viewing_at = datetime.now(UTC)
+    await session.commit()
+    return True
 
 
 @router.get("/attempts/{attempt_id}/live")

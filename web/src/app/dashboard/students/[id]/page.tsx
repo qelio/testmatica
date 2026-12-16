@@ -1,4 +1,5 @@
 "use client";
+import { CodeCheckConsole } from "@/components/task-solver";
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -13,7 +14,7 @@ import { Alert, Badge, EmptyState, Spinner } from "@/components/ui";
 import { assessment, classroom, type Submission } from "@/lib/api";
 import { bestAttempt, studentStatus } from "@/lib/assignments";
 import { fmtDateTime } from "@/lib/dates";
-import { FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
+import { TASK_TYPE_LABELS } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 
 /** Ученик глазами педагога: подготовка к ЕГЭ/ОГЭ, история решений и что он проходил по курсам сам. */
@@ -156,29 +157,11 @@ function Attempt({ sub, number, onChanged }: { sub: Submission; number: number; 
         <details open={number === 1 || sub.status === "correct"}>
           <summary className="cursor-pointer text-sm text-brand-text">Код</summary>
           <div className="mt-1.5">
-            <CodeEditor value={sub.answer.code} readOnly minHeight="60px" />
+            <CodeEditor presentation="dark-panel" value={sub.answer.code} readOnly minHeight="60px" />
           </div>
         </details>
       )}
-      {sub.run_log && sub.run_log.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-brand-text">Протокол тестов</summary>
-          <table className="mt-1.5 w-full text-sm">
-            <tbody>
-              {sub.run_log.map((c) => (
-                <tr key={c.number} className="border-t border-line align-top">
-                  <td className="py-1 pr-3">№{c.number}</td>
-                  <td className={`py-1 pr-3 ${c.status === "passed" ? "text-ok" : "text-danger"}`}>
-                    {c.status === "passed" ? "пройден" : (FAILURE_LABELS[c.status as keyof typeof FAILURE_LABELS] ?? c.status)}
-                  </td>
-                  <td className="py-1 pr-3 text-fg-soft">{c.time_ms} мс</td>
-                  <td className="py-1 font-mono text-xs whitespace-pre-wrap">{c.error || c.output}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      )}
+      {sub.code_cases?.length ? <CodeCheckConsole submission={sub}/> : null}
       {sub.teacher_comment && <p className="text-sm">Ваш комментарий: {sub.teacher_comment}</p>}
       {(sub.status === "pending_review" || sub.status === "reviewed") && <ReviewForm sub={sub} onChanged={onChanged} />}
     </li>

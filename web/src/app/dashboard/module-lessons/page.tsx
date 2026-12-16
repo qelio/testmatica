@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, Layers, LibraryBig, Presentation } from "lucide-r
 import Link from "next/link";
 
 import { Alert, Spinner } from "@/components/ui";
+import { fmtDate, fmtTime } from "@/lib/dates";
 import { assessment } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLoad } from "@/lib/hooks";
@@ -66,19 +67,22 @@ export default function ModuleLessons() {
             <Link
               key={a.id}
               href={"/dashboard/assignments/" + a.id}
-              className="flex items-center gap-3 p-4 hover:bg-muted"
+              className="flex items-center gap-3 px-4 py-3 hover:bg-muted"
             >
               <Presentation
                 size={42}
                 className="hidden shrink-0 rounded-xl bg-brand/10 p-2.5 text-brand-text sm:block"
               />
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">{a.title}</h2>
-                <p className="text-sm text-fg-soft">
+                <h2 className="text-sm font-semibold">{a.title}</h2>
+                <time dateTime={a.opens_at ?? a.created_at} className="text-xs tabular-nums text-fg-soft">
+                  {fmtDate(a.opens_at ?? a.created_at, { day: "2-digit", month: "short", year: "numeric" })} · {fmtTime(a.opens_at ?? a.created_at)}
+                </time>
+                <span className="text-xs text-fg-soft">{" · "}
                   {[a.target_title, role === "student" && a.teacher_name, "Заданий " + a.tasks_count]
                     .filter(Boolean)
                     .join(" · ")}
-                </p>
+                </span>
               </div>
               <span className="text-xs font-medium text-fg-soft">
                 {a.closed ? "Завершён" : a.paused_at ? "Пауза" : "Идёт сейчас"}

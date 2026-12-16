@@ -75,34 +75,34 @@ function codeHistoryBadge(s: Submission): { text: string; cls: string } {
 }
 
 /** Красивый терминальный протокол проверки программы (в духе silvertests: тесты + текст ошибки Python). */
-function CodeCheckConsole({ submission }: { submission: Submission }) {
+export function CodeCheckConsole({ submission }: { submission: Submission }) {
   const cases = submission.code_cases ?? [];
   const passedCount = cases.filter((c) => c.status === "passed").length;
   const pct = cases.length > 0 ? Math.round((passedCount * 100) / cases.length) : submission.status === "correct" ? 100 : 0;
 
-  let badgeText = "ПРОВЕРЯЕТСЯ…";
+  let badgeText = submission.status === "checking" ? "ПРОВЕРЯЕТСЯ…" : resultText(submission).text;
   let badgeClass = "bg-brand text-on-brand";
   if (submission.status === "correct") {
     badgeText = cases.length > 0 ? `✓ ВЫПОЛНЕНО 100% ТЕСТОВ (${passedCount} из ${cases.length})` : "✓ ВЫПОЛНЕНО 100% ТЕСТОВ";
-    badgeClass = "bg-emerald-600 text-white";
+    badgeClass = "bg-code-accepted text-on-brand";
   } else if (submission.status === "incorrect") {
     if (submission.forbidden_word) {
       badgeText = `✕ ЗАПРЕЩЁННОЕ СЛОВО: ${submission.forbidden_word}`;
-      badgeClass = "bg-rose-600 text-white";
+      badgeClass = "bg-code-failed text-on-brand";
     } else if (cases.length > 0) {
       badgeText = `✕ ВЫПОЛНЕНО ${pct}% ТЕСТОВ (${passedCount} из ${cases.length})`;
-      badgeClass = passedCount > 0 ? "bg-amber-600 text-white" : "bg-rose-600 text-white";
+      badgeClass = passedCount > 0 ? "bg-code-partial text-on-brand" : "bg-code-failed text-on-brand";
     } else if (submission.failed_case) {
       const reason = submission.failure ? FAILURE_LABELS[submission.failure].toUpperCase() : "ОШИБКА";
       badgeText = `✕ ТЕСТ №${submission.failed_case}: ${reason}`;
-      badgeClass = "bg-rose-600 text-white";
+      badgeClass = "bg-code-failed text-on-brand";
     } else {
       badgeText = "✕ РЕШЕНИЕ НЕ ПРИНЯТО";
-      badgeClass = "bg-rose-600 text-white";
+      badgeClass = "bg-code-failed text-on-brand";
     }
   } else if (submission.status === "error") {
     badgeText = "✕ ОШИБКА ПРОВЕРКИ — ПОПРОБУЙТЕ СНОВА";
-    badgeClass = "bg-amber-600 text-white";
+    badgeClass = "bg-code-partial text-on-brand";
   }
 
   return (
@@ -119,21 +119,21 @@ function CodeCheckConsole({ submission }: { submission: Submission }) {
       </div>
 
       {cases.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-700/70 bg-[#1e242b] font-mono text-xs text-slate-100">
-          <div className="divide-y divide-white/10">
+        <div className="overflow-hidden rounded-xl border border-code-line bg-code-console font-mono text-xs text-code-label">
+          <div className="max-h-[28rem] divide-y divide-white/10 overflow-auto">
             {cases.map((c) => {
               const ok = c.status === "passed";
               return (
                 <div key={c.number} className="px-3.5 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-slate-300">
+                  <div className="flex items-center justify-between gap-2 text-code-label">
                     <span>Тест {c.number}</span>
-                    {c.time_ms != null && <span className="text-[11px] text-slate-400">{c.time_ms} мс</span>}
+                    {c.time_ms != null && <span className="text-[11px] text-code-muted">{c.time_ms} мс</span>}
                   </div>
-                  <div className={`mt-0.5 font-semibold ${ok ? "text-emerald-400" : "text-rose-400"}`}>
+                  <div className={`mt-0.5 font-semibold ${ok ? "text-code-success" : "text-code-error"}`}>
                     {CASE_STATUS_LABELS[c.status] ?? c.status}
                   </div>
                   {c.error && (
-                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-rose-500/30 bg-rose-950/50 p-2.5 text-[11px] leading-relaxed text-rose-200">
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-code-error/30 bg-code-trace p-2.5 text-[11px] leading-relaxed text-code-trace-text">
                       {c.error}
                     </pre>
                   )}
@@ -172,6 +172,7 @@ export function FailedTestDetails({ test }: { test: FailedTest }) {
 /** Решение задачи прямо на странице (задача в модуле курса).
  * split — шаг курса, где расположение условия и ответа зависит от типа задачи. */
 export function TaskSolver({
+  moduleId,
   taskId,
   contextId,
   contextType = "practice",
@@ -185,6 +186,7 @@ export function TaskSolver({
   taskId: string;
   contextId: string;
   contextType?: "practice" | "assignment";
+  moduleId?: string;
   compact?: boolean;
   split?: boolean;
   header?: React.ReactNode;
@@ -193,8 +195,8 @@ export function TaskSolver({
   onSolved?: (contextId: string) => void;
 }) {
   const { status } = useAuth();
-  const view = useLoad(() => assessment.solve(taskId, contextId, contextType), [taskId, contextId, status]);
-  const solved = view.data?.submissions.some((submission) => submission.status === "correct");
+  const view = useLoad(() => assessment.solve(taskId, contextId, contextType, moduleId), [taskId, contextId, status, moduleId]);
+  const solved = view.data?.solved;
   useEffect(() => {
     if (solved) onSolved?.(contextId);
   }, [solved, contextId, onSolved]);
@@ -245,8 +247,6 @@ function Solver({
   const [code, setCode] = useState(
     last?.answer.code ?? (task.type === "robot" ? task.starter_code || DEFAULT_KUMIR_STARTER : task.starter_code),
   );
-  const [inspectSub, setInspectSub] = useState<Submission | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
   const uploads = useUploads("answer", 5);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -382,52 +382,14 @@ function Solver({
         )}
         {task.type === "code" && (
           <div className="space-y-2.5">
-            {split && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-muted/60 px-3 py-2 text-xs text-fg">
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 font-medium shadow-2xs">
-                  <Clock size={13} className="text-brand-text" />
-                  <span>{task.time_limit_s} с</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 font-medium shadow-2xs">
-                  <Cpu size={13} className="text-brand-text" />
-                  <span>{task.memory_limit_mb} МБ</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-fg-soft shadow-2xs">
-                  <Terminal size={13} className="text-brand-text" />
-                  <span>
-                    чтение — <code className="font-mono font-semibold text-fg">input()</code>, вывод —{" "}
-                    <code className="font-mono font-semibold text-fg">print()</code>
-                  </span>
-                </span>
-              </div>
-            )}
+            <CodeLimits task={task}/>
             <CodeEditor
               value={code}
               onChange={setCode}
               minHeight={split ? "320px" : "220px"}
-              presentation={compact ? "dark-panel" : undefined}
-              headerAction={
-                split ? (
-                  <button
-                    type="submit"
-                    disabled={disabled}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {busy || checking ? (
-                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-r-transparent" />
-                    ) : (
-                      <Play size={12} fill="currentColor" />
-                    )}
-                    {busy || checking ? "Проверяется…" : "Отправить на проверку"}
-                  </button>
-                ) : undefined
-              }
+              presentation="dark-panel"
+              headerAction={<CodeSubmit disabled={disabled} busy={busy || checking}/>}
             />
-            {!split && (
-              <p className="text-xs text-fg-soft">
-                {!compact && "Python · "}лимит {task.time_limit_s} с, {task.memory_limit_mb} МБ · чтение — input(), вывод — print()
-              </p>
-            )}
           </div>
         )}
         {task.type === "robot" && (
@@ -439,7 +401,7 @@ function Solver({
             submitting={busy}
           />
         )}
-        {task.type !== "short" && task.type !== "robot" && !(split && task.type === "code") && (
+        {task.type !== "short" && task.type !== "robot" && task.type !== "code" && (
           <div className={singleCard ? "flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3" : undefined}>
             {singleCard && task.type === "choice" && task.multiple && (
               <span className="mr-auto text-sm text-fg-soft">Выбрано: {selected.length}</span>
@@ -462,97 +424,7 @@ function Solver({
   const codeResultBlock =
     isCodeLike && last ? <CodeCheckConsole submission={last} /> : null;
 
-  const codeHistoryCard =
-    isCodeLike && view.submissions.length > 0 ? (
-      <div className="tm-card space-y-2 rounded-2xl border border-line bg-surface p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-fg-soft">
-            <History size={13} />
-            Отправленные решения ({view.submissions.length})
-          </span>
-          <span className="text-[11px] text-fg-soft">Нажмите, чтобы посмотреть код</span>
-        </div>
-        <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-          {view.submissions.slice(0, 20).map((s, idx) => {
-            const b = codeHistoryBadge(s);
-            const num = view.submissions.length - idx;
-            return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCopiedCode(false);
-                    setInspectSub(s);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-bg px-3 py-2 text-left text-xs transition-colors hover:border-brand/50 hover:bg-muted/60"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="font-mono font-semibold text-fg-soft">#{num}</span>
-                    <span className={`rounded-md px-2 py-0.5 font-medium ${b.cls}`}>{b.text}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 text-[11px] text-fg-soft">
-                    <span>{fmtDateTime(s.created_at)}</span>
-                    <Code2 size={13} className="text-brand-text" />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    ) : null;
-
-  const inspectModal = inspectSub && (
-    <Modal
-      open
-      wide
-      onClose={() => setInspectSub(null)}
-      title={`Отправка от ${fmtDateTime(inspectSub.created_at)}`}
-    >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={`rounded-md px-2.5 py-1 text-xs font-semibold ${codeHistoryBadge(inspectSub).cls}`}>
-            {codeHistoryBadge(inspectSub).text}
-          </span>
-          {inspectSub.answer.code && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(inspectSub.answer.code ?? "");
-                  setCopiedCode(true);
-                  window.setTimeout(() => setCopiedCode(false), 1500);
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-muted"
-              >
-                {copiedCode ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
-                {copiedCode ? "Скопировано" : "Скопировать код"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCode(inspectSub.answer.code ?? "");
-                  setInspectSub(null);
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-on-brand transition-colors hover:bg-brand-strong"
-              >
-                <RotateCcw size={13} />
-                Вставить в редактор
-              </button>
-            </div>
-          )}
-        </div>
-
-        {inspectSub.answer.code ? (
-          <CodeEditor value={inspectSub.answer.code} readOnly minHeight="220px" presentation="dark-panel" />
-        ) : (
-          <p className="text-sm text-fg-soft">Код отсутствует.</p>
-        )}
-
-        <CodeCheckConsole submission={inspectSub} />
-      </div>
-    </Modal>
-  );
+  const codeHistoryCard = isCodeLike && <CodeHistory submissions={view.submissions} setCode={setCode} />;
 
   const nonCodeSubmissionsBlock =
     !isCodeLike && view.submissions.length > 0 ? (
@@ -621,7 +493,7 @@ function Solver({
   if (split && task.type === "robot") {
     return (
       <>
-        {inspectModal}
+
         <div className="space-y-4">
           <div className="tm-card space-y-2.5 rounded-2xl border border-line bg-surface p-4">
             {header}
@@ -642,7 +514,7 @@ function Solver({
   if (split) {
     return (
       <>
-        {inspectModal}
+
         <div className="grid gap-4 lg:grid-cols-[minmax(0,44%)_minmax(0,56%)] lg:items-start">
           <div className="space-y-3">
             <div className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-4">
@@ -664,7 +536,7 @@ function Solver({
 
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
-      {inspectModal}
+
       {!compact && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge tone="brand">{TASK_TYPE_LABELS[task.type]}</Badge>
@@ -680,4 +552,140 @@ function Solver({
       {nonCodeSubmissionsBlock}
     </div>
   );
+}
+
+
+export function CodeLimits({task}: {task: Pick<SolveView["task"], "time_limit_s" | "memory_limit_mb">}) {
+  return (<div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-muted/60 px-3 py-2 text-xs text-fg">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 font-medium shadow-2xs">
+                  <Clock size={13} className="text-brand-text" />
+                  <span>{task.time_limit_s} с</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 font-medium shadow-2xs">
+                  <Cpu size={13} className="text-brand-text" />
+                  <span>{task.memory_limit_mb} МБ</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-fg-soft shadow-2xs">
+                  <Terminal size={13} className="text-brand-text" />
+                  <span>
+                    чтение — <code className="font-mono font-semibold text-fg">input()</code>, вывод —{" "}
+                    <code className="font-mono font-semibold text-fg">print()</code>
+                  </span>
+                </span>
+              </div>);
+}
+
+export function CodeSubmit({busy, disabled, onClick}: {busy:boolean; disabled:boolean; onClick?:()=>void}) {
+  return (<button
+                    type={onClick ? "button" : "submit"} onClick={onClick}
+                    disabled={disabled}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-code-accepted px-3 font-sans text-xs font-semibold text-on-brand transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {busy ? (
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-r-transparent" />
+                    ) : (
+                      <Play size={12} fill="currentColor" />
+                    )}
+                    {busy ? "Проверяется…" : "Отправить на проверку"}
+                  </button>);
+}
+
+export function CodeHistory({submissions, setCode, total=submissions.length}: {
+  submissions: Submission[]; setCode?: (code:string)=>void; total?:number;
+}) {
+  const [inspectSub, setInspectSub] = useState<Submission | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const codeHistoryCard =
+    submissions.length > 0 ? (
+      <div className="tm-card space-y-2 rounded-2xl border border-line bg-surface p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-fg-soft">
+            <History size={13} />
+            Отправленные решения ({total})
+          </span>
+          <span className="text-[11px] text-fg-soft">Нажмите, чтобы посмотреть код</span>
+        </div>
+        <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+          {submissions.map((s, idx) => {
+            const b = codeHistoryBadge(s);
+            const num = total - idx;
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCopiedCode(false);
+                    setInspectSub(s);
+                  }}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-bg px-3 py-2 text-left text-xs transition-colors hover:border-brand/50 hover:bg-muted/60"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="font-mono font-semibold text-fg-soft">#{num}</span>
+                    <span className={`rounded-md px-2 py-0.5 font-medium ${b.cls}`}>{b.text}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-[11px] text-fg-soft">
+                    <span>{fmtDateTime(s.created_at)}</span>
+                    <Code2 size={13} className="text-brand-text" />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ) : null;
+
+  const inspectModal = inspectSub && (
+    <Modal
+      open
+      wide
+      onClose={() => setInspectSub(null)}
+      title={`Отправка от ${fmtDateTime(inspectSub.created_at)}`}
+    >
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={`rounded-md px-2.5 py-1 text-xs font-semibold ${codeHistoryBadge(inspectSub).cls}`}>
+            {codeHistoryBadge(inspectSub).text}
+          </span>
+          {inspectSub.answer.code && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(inspectSub.answer.code ?? "");
+                  setCopiedCode(true);
+                  window.setTimeout(() => setCopiedCode(false), 1500);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-muted"
+              >
+                {copiedCode ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+                {copiedCode ? "Скопировано" : "Скопировать код"}
+              </button>
+              {setCode && <button
+                type="button"
+                onClick={() => {
+                  setCode(inspectSub.answer.code ?? "");
+                  setInspectSub(null);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-on-brand transition-colors hover:bg-brand-strong"
+              >
+                <RotateCcw size={13} />
+                Вставить в редактор
+              </button>}
+            </div>
+          )}
+        </div>
+
+        {inspectSub.answer.code ? (
+          <CodeEditor value={inspectSub.answer.code} readOnly minHeight="220px" presentation="dark-panel" />
+        ) : (
+          <p className="text-sm text-fg-soft">Код отсутствует.</p>
+        )}
+
+        <CodeCheckConsole submission={inspectSub} />
+      </div>
+    </Modal>
+  );
+
+  return <>{codeHistoryCard}{inspectModal}</>;
 }
