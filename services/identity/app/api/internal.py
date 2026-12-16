@@ -16,7 +16,7 @@ from testmatica_common.names import PersonName
 
 from .. import api_keys, avatars, sessions
 from ..config import settings
-from ..deps import db, issuer, outbox
+from ..deps import media, db, issuer, outbox
 from ..models import STATUS_ACTIVE, STATUS_DELETED, ApiKey, TempPassword, User
 from ..security import hash_password, hash_temp_password
 from ..users import create_user, find_by_identifier, normalize, person_data
@@ -73,6 +73,7 @@ class ManagedStudentUpdate(BaseModel):
     teacher_id: UUID
     name: PersonName | None = None
     reset_password: bool = False
+    password: str | None = Field(None, min_length=6, max_length=128)
 
 
 class Credentials(BaseModel):
@@ -145,7 +146,7 @@ async def update_managed_student(
     if body.name:
         user.set_name(body.name)
     if body.reset_password:
-        password = _generate_password()
+        password = body.password or _generate_password()
         user.password_hash = hash_password(password)
         await sessions.revoke_all(session, user.id, sessions.REASON_PASSWORD_RESET)
     await outbox.event(
@@ -180,7 +181,7 @@ class PresenceIn(BaseModel):
 
 @router.post("/users/presence", response_model=dict[str, str | None])
 async def presence(body: PresenceIn, session: AsyncSession = Depends(db.session)) -> dict[str, str | None]:
-    """Когда пользователь был в сети (вход или продление сессии — примерно раз в 15 минут, пока он активен).
+    """Когда пользователь был в сети (вход или активность на видимой вкладке).
     Для онлайн-статуса в профиле репетитора."""
     if not body.user_ids:
         return {}
@@ -363,3 +364,15 @@ async def revoke_temp_passwords(
     )
     await session.commit()
     return RevokeTempPasswordsOut(revoked=count)
+
+
+@router.post("/users/portraits")
+async def portraits(body: PresenceIn, session: AsyncSession = Depends(db.session)):
+    rows = (await session.execute(select(User.id, User.avatar_file_id, User.last_seen_at).where(
+        User.id.in_(body.user_ids), User.status == STATUS_ACTIVE))).all()
+    ids = [str(row.avatar_file_id) for row in rows if row.avatar_file_id]
+    urls = {}
+    for start in range(0, len(ids), 50):
+        urls.update(await media.post("/internal/files/urls", json={"file_ids": ids[start:start+50]}))
+    return {str(uid): dict(url=(urls.get(str(fid)) or {}).get("url"), at=at,
+                           online=bool(at and at > datetime.now(UTC)-timedelta(minutes=1))) for uid, fid, at in rows}

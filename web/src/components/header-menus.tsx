@@ -1,5 +1,6 @@
 "use client";
 
+import { avatarTone } from "@/lib/avatar";
 import { Bell, BookOpen, ChevronDown, GraduationCap, MessageSquare, ShieldCheck, UserCog } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -295,7 +296,7 @@ export function UserMenu() {
         aria-label={`Профиль: ${name}, ${activeLabel}`}
         aria-expanded={open}
       >
-        <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-brand/15 text-sm font-semibold text-brand-text">
+        <span className={`grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold ${avatarTone(user.full_name)}`}>
           {user.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />

@@ -60,7 +60,7 @@ async def create_course(
     cid = uuid7()
     course = Node(
         id=cid, kind="course", course_id=cid, owner_id=principal.user_id, title=body.title,
-        description=body.description, subject_id=body.subject_id, status=PRIVATE, theme=body.theme, layout=body.layout,
+        description=body.description, subject_id=body.subject_id, status=PRIVATE, theme=body.theme, layout=body.layout, cover_id=body.cover_id,
     )
     session.add(course)
     await session.commit()
@@ -108,6 +108,16 @@ async def update_node(
         node.subject_id = data["subject_id"]
     if data.get("theme") and node.kind == "course":
         node.theme = data["theme"]
+    if "cover_id" in data and node.kind == "course":
+        node.cover_id = body.cover_id
+    if data.get("layout") == "steps" and node.layout != "steps" and node.kind == "course":
+        await session.refresh(node, attribute_names=["layout"], with_for_update=True)
+        for kinds in (("text", "card"), ("task",)):
+            conflict = await session.scalar(select(Material.module_id).where(
+                Material.course_id == node.id, Material.kind.in_(kinds)
+            ).group_by(Material.module_id, Material.step_id).having(func.count() > 1).limit(1))
+            if conflict:
+                raise ApiError(409, "step_overflow", "Разнесите теорию и задачи по шагам. На шаге допустимы одна теория и одна задача.")
     if data.get("layout") and node.kind == "course":
         node.layout = data["layout"]
     _touch(course)
@@ -206,14 +216,17 @@ async def _check_step_limits(
     exclude_id: UUID | None = None,
 ) -> None:
     """В пошаговом курсе (layout = steps) в каждом подразделе — не более одной теор. карточки и не более одной задачи (решение №93)."""
-    if course.layout != "steps" or kind not in ("card", "task"):
+    if kind not in ("card", "text", "task"):
+        return
+    await session.refresh(course, ["layout"], with_for_update=True)
+    if course.layout != "steps":
         return
     step_cond = Material.step_id.is_(None) if step_id is None else Material.step_id == step_id
-    q = select(Material.id).where(Material.module_id == module_id, step_cond, Material.kind == kind)
+    q = select(Material.id).where(Material.module_id == module_id, step_cond, Material.kind.in_(("task",) if kind == "task" else ("card", "text")))
     if exclude_id is not None:
         q = q.where(Material.id != exclude_id)
     if await session.scalar(q.limit(1)):
-        if kind == "card":
+        if kind in ("card", "text"):
             raise ApiError(409, "card_already_exists", "В этом подразделе уже есть теоретическая карточка — максимум одна")
         raise ApiError(409, "task_already_exists", "В этом подразделе уже есть задача — максимум одна")
 

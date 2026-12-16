@@ -1,5 +1,6 @@
 "use client";
 
+import { avatarTone } from "@/lib/avatar";
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -136,7 +137,7 @@ export function TeacherHome({
           <Link
             href="/dashboard/account"
             title="Личный кабинет"
-            className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full bg-brand/15 text-base font-semibold text-brand-text ring-2 ring-brand/15 transition-transform hover:scale-105 sm:h-14 sm:w-14 sm:text-lg"
+            className={`grid h-12 w-12 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full text-base font-semibold ${avatarTone(user.full_name)} ring-2 ring-line transition-transform hover:scale-105 sm:h-14 sm:w-14 sm:text-lg`}
           >
             {user.avatar_url ? (
               // eslint-disable-next-line @next/next/no-img-element

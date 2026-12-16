@@ -124,6 +124,8 @@ def sync_timer(attempt: Attempt, a: Assignment, now: datetime, deadline: datetim
         return False
     if a.closed_at is not None:
         return True
+    if a.paused_at:
+        return False
     if attempt.ends_at and now >= attempt.ends_at + GRACE:
         return True
     if deadline and now >= deadline + GRACE:
@@ -198,6 +200,7 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
     by_teacher — педагог завершил досрочно (кто именно — в событии для аудита)."""
     if attempt.status != IN_PROGRESS:
         return
+    attempt.hand_up = False
     now = datetime.now(UTC)
     tasks = {t.id: t for t in (await session.execute(select(Task).where(Task.id.in_([UUID(i) for i in attempt.task_order])))).scalars()}
     drafts = {d.task_id: d for d in (await session.execute(select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id))).scalars()}
@@ -320,6 +323,7 @@ async def expire_job() -> None:
                   & (AssignmentStudent.student_id == Attempt.student_id))
             .where(
                 Attempt.status == IN_PROGRESS,
+                Assignment.paused_at.is_(None),
                 or_(
                     Attempt.ends_at < now - GRACE,
                     func.coalesce(AssignmentStudent.deadline, Assignment.deadline) < now - GRACE,

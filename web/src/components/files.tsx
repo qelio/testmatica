@@ -13,6 +13,8 @@ export type Upload = {
   size: number;
   status: "uploading" | "done" | "error";
   file?: UploadedFile;
+  source?: File;
+  kind?: "photo" | "file";
   error?: string;
 };
 
@@ -21,11 +23,11 @@ export function useUploads(purpose: FilePurpose, max = 10) {
   const [items, setItems] = useState<Upload[]>([]);
 
   const add = useCallback(
-    (files: FileList | File[]) => {
+    (files: FileList | File[], kind?: "photo" | "file") => {
       const list = Array.from(files).slice(0, Math.max(0, max - items.length));
       for (const f of list) {
         const key = `${f.name}-${f.size}-${Math.random()}`;
-        setItems((prev) => [...prev, { key, name: f.name, size: f.size, status: "uploading" }]);
+        setItems((prev) => [...prev, { key, name: f.name, size: f.size, status: "uploading", kind, source: kind ? f : undefined }]);
         uploadFile(f, purpose)
           .then((file) => setItems((prev) => prev.map((u) => (u.key === key ? { ...u, status: "done", file } : u))))
           .catch((e) => setItems((prev) => prev.map((u) => (u.key === key ? { ...u, status: "error", error: errorText(e) } : u))));
@@ -37,6 +39,8 @@ export function useUploads(purpose: FilePurpose, max = 10) {
   return {
     items,
     add,
+    toggle: (key: string) => setItems(prev => prev.map(item => item.key === key
+      ? { ...item, kind: item.kind === "photo" ? "file" : "photo" } : item)),
     remove: (key: string) => setItems((prev) => prev.filter((u) => u.key !== key)),
     clear: () => setItems([]),
     ids: items.filter((u) => u.status === "done").map((u) => u.file!.id),
@@ -106,7 +110,7 @@ export function AttachmentView({ att, getFresh, dark }: { att: Attachment; getFr
     if (url) window.open(url, "_blank", "noopener");
   }
 
-  if (IMAGE.test(att.mime) && att.url) {
+  if (att.kind !== "file" && IMAGE.test(att.mime) && att.url) {
     return (
       <a href={att.url} target="_blank" rel="noopener noreferrer" onClick={open} className="block">
         {/* eslint-disable-next-line @next/next/no-img-element -- временные ссылки S3, оптимизация Next не нужна */}

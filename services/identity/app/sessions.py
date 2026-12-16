@@ -118,14 +118,12 @@ async def rotate(session: AsyncSession, request: Request, response: Response) ->
     current.revoke_reason = REASON_ROTATED
     row, new_raw = _new_refresh(user, current.family_id, request)
     session.add(row)
-    user.last_seen_at = now
-    await mark_active(session, user)
     _set_cookie(response, new_raw)
     return _authenticated(user)
 
 
 async def mark_active(session: AsyncSession, user: User) -> None:
-    """Отметить день активности (DAU/MAU): сессия продлевается примерно раз в 15 минут, пока человек на сайте."""
+    """Отметить день активности (DAU/MAU): при входе и активности на видимой вкладке."""
     await session.execute(
         pg_insert(UserActivity).values(user_id=user.id, day=datetime.now(UTC).date()).on_conflict_do_nothing()
     )

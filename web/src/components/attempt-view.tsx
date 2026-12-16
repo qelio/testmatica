@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
+import { MaterialView } from "@/components/material-view";
 import { Markdown } from "@/components/markdown";
 import { ReviewForm } from "@/components/review-form";
 import { defaultRobotConfig } from "@/components/robot/robot-editor";
@@ -66,7 +67,7 @@ function Countdown({ until, offset, label, onExpire }: { until: string; offset: 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 /** Проверка кода по кнопке (решение №49): сколько угодно раз, ученик видит только, сколько тестов не прошло. */
-function CodeCheckButton({ attemptId, item, code, beforeCheck }: { attemptId: string; item: AttemptTask; code: string; beforeCheck: () => void }) {
+function CodeCheckButton({ attemptId, item, code, teacherVersion, beforeCheck }: { teacherVersion:number; attemptId: string; item: AttemptTask; code: string; beforeCheck: () => Promise<boolean> }) {
   const [check, setCheck] = useState(item.check);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -87,11 +88,11 @@ function CodeCheckButton({ attemptId, item, code, beforeCheck }: { attemptId: st
   }, [checking, attemptId, item.task.id]);
 
   async function run() {
-    beforeCheck();
     setBusy(true);
     setError(undefined);
     try {
-      const res = await assessment.checkCode(attemptId, item.task.id, code);
+      if (!await beforeCheck()) return;
+      const res = await assessment.checkCode(attemptId, item.task.id, code, teacherVersion);
       setCheck(res.tasks.find((x) => x.task.id === item.task.id)?.check ?? null);
     } catch (e) {
       setError(errorText(e));
@@ -136,18 +137,20 @@ function draftKey(attemptId: string, taskId: string): string {
   return `tm:attempt-draft:${attemptId}:${taskId}`;
 }
 
-function readLocalDraft(attemptId: string, taskId: string): Answer | null {
+function readLocalDraft(attemptId: string, taskId: string): {answer: Answer; version: number} | null {
   try {
     const raw = window.sessionStorage.getItem(draftKey(attemptId, taskId));
-    return raw ? (JSON.parse(raw) as Answer) : null;
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    return draft.answer ? draft : {answer: draft, version: 0};
   } catch {
     return null;
   }
 }
 
-function writeLocalDraft(attemptId: string, taskId: string, answer: Answer): void {
+function writeLocalDraft(attemptId: string, taskId: string, answer: Answer, version: number): void {
   try {
-    window.sessionStorage.setItem(draftKey(attemptId, taskId), JSON.stringify(answer));
+    window.sessionStorage.setItem(draftKey(attemptId, taskId), JSON.stringify({answer, version}));
   } catch {
     /* хранилище недоступно */
   }
@@ -169,6 +172,9 @@ function isNetworkOrTransient(e: unknown): boolean {
 type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
 
 function AnswerInput({
+  lesson,
+  practice,
+  remote,
   item,
   attemptId,
   onSave,
@@ -177,18 +183,31 @@ function AnswerInput({
 }: {
   item: AttemptTask;
   attemptId: string;
-  onSave: (answer: Answer, fileIds: string[]) => Promise<AttemptTask | undefined>;
+  lesson?: boolean;
+  practice?: boolean;
+  remote?: {version:number;code:string};
+  onSave: (answer: Answer, fileIds: string[], teacherVersion:number) => Promise<AttemptTask | undefined>;
   onStateChange: (taskId: string, state: SaveState) => void;
   registerFlusher: (taskId: string, flush: (() => Promise<boolean>) | null) => void;
 }) {
   const task = item.task;
   // Если в sessionStorage остался несохранённый после обрыва сети черновик — восстанавливаем его.
-  const [restoredDraft] = useState<Answer | null>(() => readLocalDraft(attemptId, task.id));
+  const [local] = useState(() => readLocalDraft(attemptId, task.id));
+  const restoredDraft = local?.answer;
+  const [verdict, setVerdict] = useState<boolean>();
+  const [evaluating, setEvaluating] = useState(false);
   const [selected, setSelected] = useState<string[]>(restoredDraft?.option_ids ?? item.answer?.option_ids ?? []);
   const [text, setText] = useState(restoredDraft?.text ?? item.answer?.text ?? "");
   const [code, setCode] = useState(
     restoredDraft?.code ?? item.answer?.code ?? (task.type === "robot" ? task.starter_code || DEFAULT_KUMIR_STARTER : task.starter_code),
   );
+  const [teacherVersion, setTeacherVersion] = useState(local?.version ?? item.teacher_version);
+  const versionRef = useRef(teacherVersion);
+  function acceptVersion(version: number) {
+    versionRef.current = version;
+    setTeacherVersion(version);
+  }
+  const changed=remote && remote.version>teacherVersion;
   const [files, setFiles] = useState(item.files);
   const uploads = useUploads("answer", 5);
   const [state, setState] = useState<SaveState>(
@@ -242,6 +261,7 @@ function AnswerInput({
   async function drain(): Promise<boolean> {
     if (inFlightRef.current) return inFlightRef.current;
 
+    let failed = false;
     const run = (async () => {
       while (pendingRef.current && savedRevRef.current < latestRevRef.current) {
         const job = pendingRef.current;
@@ -249,7 +269,7 @@ function AnswerInput({
         retryRef.current = undefined;
         updateState("saving");
         try {
-          const saved = await onSaveRef.current(job.answer, job.fileIds);
+          const saved = await onSaveRef.current(job.answer, job.fileIds, versionRef.current);
           savedRevRef.current = Math.max(savedRevRef.current, job.rev);
           if (saved && withFiles && mountedRef.current) {
             // Сервер вернул прикреплённые файлы — дальше храним их как часть черновика.
@@ -267,7 +287,8 @@ function AnswerInput({
             return true;
           }
         } catch (e) {
-          const transient = isNetworkOrTransient(e);
+          failed = true;
+          const transient = isNetworkOrTransient(e) || (e instanceof ApiError && e.code === "paused");
           const msg = transient
             ? "Нет связи с сервером — ответ не сохранён. Повторяю отправку…"
             : errorText(e);
@@ -291,27 +312,31 @@ function AnswerInput({
     } finally {
       inFlightRef.current = null;
       // Если новая правка пришла ровно в момент завершения — доотправляем.
-      if (mountedRef.current && pendingRef.current && savedRevRef.current < latestRevRef.current && !retryRef.current) {
+      if (!failed && mountedRef.current && pendingRef.current && savedRevRef.current < latestRevRef.current && !retryRef.current) {
         void drain();
       }
     }
   }
 
+  const burst = useRef(0);
   function enqueue(answer: Answer, fileIds = filesRef.current.map((f) => f.id), immediate = false) {
     clearTimeout(debounceRef.current);
     clearTimeout(retryRef.current);
     retryRef.current = undefined;
+    setVerdict(undefined);
     const rev = latestRevRef.current + 1;
     latestRevRef.current = rev;
     pendingRef.current = { answer, fileIds, rev };
-    writeLocalDraft(attemptId, task.id, answer);
+    writeLocalDraft(attemptId, task.id, answer, versionRef.current);
     updateState("saving");
     if (immediate) {
       void drain();
     } else {
+      if (!burst.current) burst.current=Date.now();
       debounceRef.current = setTimeout(() => {
+        burst.current=0;
         void drain();
-      }, 700);
+      }, task.type==="code" ? Math.max(0,Math.min(380,1100-Date.now()+burst.current)) : 700);
     }
   }
 
@@ -360,13 +385,19 @@ function AnswerInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadedKey]);
 
+  useEffect(()=>{
+    if (!remote || !changed || pendingRef.current) return;
+    setCode(remote.code);
+    acceptVersion(remote.version);
+  },[remote,changed]);
+
   return (
     <div className="space-y-2">
       {task.type === "choice" && (
-        <fieldset className="space-y-2">
+        <fieldset className={lesson ? "grid min-w-0 gap-2 md:grid-cols-2" : "space-y-2"}>
           <legend className="mb-1 text-sm text-fg-soft">{task.multiple ? "Выберите все верные варианты" : "Выберите один вариант"}</legend>
           {task.options.map((o) => (
-            <label key={o.id} className={`tm-opt flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
+            <label key={o.id} className={`tm-opt flex cursor-pointer gap-3 rounded-xl border ${lesson ? "items-center px-3 py-2 text-sm" : "items-start px-4 py-3"} ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
               <input
                 type={task.multiple ? "checkbox" : "radio"}
                 name={`task-${task.id}`}
@@ -376,10 +407,10 @@ function AnswerInput({
                   setSelected(next);
                   enqueue({ option_ids: next }, undefined, true);
                 }}
-                className="mt-1 accent-brand"
+                className={lesson ? "accent-brand" : "mt-1 accent-brand"}
               />
               <span className="min-w-0 flex-1">
-                <Markdown text={o.text} />
+                <Markdown text={o.text} compact={lesson} />
               </span>
             </label>
           ))}
@@ -421,13 +452,25 @@ function AnswerInput({
       )}
       {task.type === "code" && (
         <div className="space-y-1">
+          {changed && <div className="rounded-xl bg-muted p-3 text-sm">
+            Педагог прислал правку. Ваш черновик сохранён на этом устройстве.
+            <pre className="max-h-44 overflow-auto py-2">{remote.code}</pre>
+            <button className="mr-4 text-brand-text" onClick={()=>{
+              clearTimeout(debounceRef.current); clearTimeout(retryRef.current);
+              pendingRef.current=null; savedRevRef.current=latestRevRef.current;
+              clearLocalDraft(attemptId,task.id); setCode(remote.code);acceptVersion(remote.version);updateState("saved");
+            }}>Принять правку</button>
+            <button onClick={()=>{acceptVersion(remote.version);enqueue({code});}}>Оставить мой код</button>
+          </div>}
+          {!changed && teacherVersion>0 && <p className="text-xs text-brand-text">Педагог редактировал код</p>}
           <CodeEditor
             value={code}
             onChange={(v) => {
               setCode(v);
               enqueue({ code: v });
             }}
-            minHeight="200px"
+            minHeight={lesson ? "300px" : "200px"}
+            presentation={lesson ? "dark-panel" : undefined}
           />
           <p className="text-xs text-fg-soft">
             Python ·{" "}
@@ -444,10 +487,8 @@ function AnswerInput({
               attemptId={attemptId}
               item={item}
               code={code}
-              beforeCheck={() => {
-                clearTimeout(debounceRef.current);
-                if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
-              }}
+              teacherVersion={teacherVersion}
+              beforeCheck={flushNow}
             />
           )}
         </div>
@@ -461,6 +502,23 @@ function AnswerInput({
             enqueue({ code: v });
           }}
         />
+      )}
+      {practice && task.type !== "code" && task.type !== "long" && (
+        <div className="flex items-center gap-3 text-sm">
+          <Button variant="secondary" loading={evaluating} onClick={async()=>{
+            const rev = latestRevRef.current;
+            setEvaluating(true);
+            try {
+              if (!await flushNow()) return;
+              const correct = await assessment.checkLesson(attemptId, task.id);
+              if (latestRevRef.current === rev) setVerdict(correct);
+            } catch (e) { setError(errorText(e)); }
+            finally { setEvaluating(false); }
+          }}>Проверить ответ</Button>
+          {verdict !== undefined && <span aria-live="polite" className={verdict ? "text-ok" : "text-danger"}>
+            {verdict ? "Верно" : "Попробуйте ещё раз"}
+          </span>}
+        </div>
       )}
       {withFiles && (
         <div className={`flex flex-wrap items-center gap-2 ${item.solution_file ? "rounded-xl border border-dashed border-line px-3 py-2.5" : ""}`}>
@@ -873,6 +931,34 @@ function ResultHeader({ attempt, teacher }: { attempt: Attempt; teacher: boolean
 
 function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number; reload: () => void }) {
   const perTask = attempt.settings.time_mode === "per_task";
+  const moduleData=attempt.module_session;
+  const [step,setStep]=useState(0);
+  const numbered = moduleData?.layout === "steps";
+  const steps = numbered ? Array.from(new Set(moduleData.materials.map(m => m.step))) : [];
+  const stepCount = steps.length || attempt.tasks.length;
+  const stepFor = (id: string, index: number) => numbered
+    ? steps.indexOf(moduleData.materials.find(m => m.task_id === id)?.step ?? 0)
+    : index;
+  const [live,setLive]=useState<import("@/lib/api").LiveState>({enabled:attempt.hands_enabled,paused:!!attempt.paused_at,hand:attempt.hand_up,edits:{},finished:false});
+  const [version,setVersion]=useState(0);
+  const paused=live.paused;
+  useEffect(()=>{
+    if(attempt.self_study)return;
+    let alive=true, pending=false;
+    async function sync(){
+      if(pending)return;
+      pending=true;
+      try{
+        const state=await assessment.live(attempt.id);
+        if(!alive)return;
+        if(state.finished || (paused && !state.paused)){reload();setVersion(v=>v+1);}
+        setLive(state);
+      }catch{ /* Повторяем при восстановлении сети. */ } finally{pending=false;}
+    }
+    void sync();
+    const t=setInterval(sync,1500);
+    return ()=>{alive=false;clearInterval(t);};
+  },[attempt.id,attempt.self_study,paused,reload]);
   const visible = perTask ? attempt.tasks.filter((t) => !t.locked) : attempt.tasks;
   const [answered, setAnswered] = useState(() => new Set(attempt.tasks.filter((t) => t.answer || t.files.length).map((t) => t.task.id)));
   const [withFile, setWithFile] = useState(() => new Set(attempt.tasks.filter((t) => t.files.length).map((t) => t.task.id)));
@@ -925,9 +1011,9 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     return results.every(Boolean);
   }
 
-  async function saveAnswer(taskId: string, answer: Answer, fileIds: string[]) {
+  async function saveAnswer(taskId: string, answer: Answer, fileIds: string[],version:number) {
     try {
-      const res = await assessment.saveAnswer(attempt.id, taskId, answer, fileIds);
+      const res = await assessment.saveAnswer(attempt.id, taskId, answer, fileIds,version);
       if (res.status !== "in_progress") reload();
       setAnswered((s) => new Set(s).add(taskId));
       const saved = res.tasks.find((t) => t.task.id === taskId);
@@ -941,7 +1027,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     } catch (e) {
       // Перезагружаем попытку ТОЛЬКО если сервер явно сообщил, что время вышло / работа закрыта / задание заблокировано.
       // При обрыве сети reload() вызывать нельзя — иначе потеряем открытый экран теста.
-      if (e instanceof ApiError && [400, 403, 404, 409].includes(e.status)) {
+      if (e instanceof ApiError && !["paused","teacher_edit"].includes(e.code) && [400, 403, 404, 409].includes(e.status)) {
         reload();
       }
       throw e;
@@ -970,17 +1056,38 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   const firstNumber = perTask ? attempt.current_index + 1 : 1;
 
   return (
-    <div className="space-y-5">
-      <div className="tm-bar sticky top-18 z-10 -mx-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
+    <div>
+      {paused && <div role="alert" className="fixed inset-0 z-[100] m-0 grid place-items-center bg-bg/80 backdrop-blur-xl">
+        <div className="text-center"><h2 className="text-3xl font-semibold">Внимание на доску</h2><p className="mt-3 text-fg-soft">Время остановлено. Педагог продолжит работу.</p></div>
+      </div>}
+      <div inert={paused} className="space-y-4">
+      {moduleData && (
+        <div className="tm-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-2.5">
+          <div className="min-w-0">
+            <div className="tm-eyebrow truncate text-xs text-fg-soft">{moduleData.course_title} / {moduleData.section_title}</div>
+            <h1 className="tm-compact-h1 truncate font-semibold">{attempt.title}</h1>
+          </div>
+          <nav aria-label="Шаги модуля" className="flex flex-wrap items-center gap-1">
+            {Array.from({length: stepCount},(_,i)=>(
+              <button key={i} aria-current={i===step?"step":undefined} onClick={()=>setStep(i)}
+                className={`grid size-8 place-items-center rounded-lg border text-sm font-medium ${i===step?"border-sky bg-sky/15 ring-1 ring-sky":"border-line bg-muted hover:border-sky"}`}>{i+1}</button>
+            ))}
+          </nav>
+        </div>
+      )}
+      <div key={version} className="tm-bar sticky top-18 z-10 -mx-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <span className="text-sm text-fg-soft">
-          {perTask ? `Задание ${attempt.current_index + 1} из ${total}` : `Отвечено: ${answered.size} из ${total}`}
+          {moduleData ? `Шаг ${step+1} из ${stepCount}` : perTask ? `Задание ${attempt.current_index + 1} из ${total}` : `Отвечено: ${answered.size} из ${total}`}
         </span>
         {savingCount > 0 && errorCount === 0 && (
           <span className="text-xs text-fg-soft">· сохраняю…</span>
         )}
         <span className="ml-auto flex items-center gap-2">
-          {attempt.current_ends_at && <Countdown until={attempt.current_ends_at} offset={offset} label="Осталось на задание" onExpire={reload} />}
-          {attempt.ends_at && <Countdown until={attempt.ends_at} offset={offset} label="Осталось времени" onExpire={reload} />}
+          {!attempt.self_study && live.enabled && <button aria-pressed={live.hand} className="rounded-xl border border-line px-3 py-2 text-sm aria-pressed:bg-sun/25" onClick={async()=>{
+            try {const hand=await assessment.hand(attempt.id,!live.hand);setLive(prev=>({...prev,hand}));}catch(err){setError(errorText(err));}
+          }}>✋ {live.hand?"Опустить руку":"Поднять руку"}</button>}
+          {!paused && attempt.current_ends_at && <Countdown until={attempt.current_ends_at} offset={offset} label="Осталось на задание" onExpire={reload} />}
+          {!paused && attempt.ends_at && <Countdown until={attempt.ends_at} offset={offset} label="Осталось времени" onExpire={reload} />}
         </span>
       </div>
       {(offline || errorCount > 0) && (
@@ -1000,23 +1107,33 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
         </div>
       )}
       {error && <Alert>{error}</Alert>}
+      {moduleData?.materials.filter(m => m.kind !== "task" && (!numbered || m.step === steps[step])).map((m,i) =>
+        <MaterialView key={m.id ?? `${step}-${i}`} material={m} numbered={numbered} embedded lesson />
+      )}
       <ol className="space-y-4">
         {visible.map((item, i) => (
-          <li key={item.task.id} className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-5">
-            <TaskHead item={item} n={firstNumber + i} />
-            <Markdown text={item.task.statement} />
+          <li key={item.task.id} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className="tm-card rounded-2xl border border-line bg-surface p-5">
+            <div className={moduleData && item.task.type==="code"?"grid gap-4 lg:grid-cols-[44%_1fr]":"space-y-3"}>
+            <div className="min-w-0 space-y-2">
+              {moduleData ? <h2 className="text-base font-semibold">{item.task.title}</h2> : <TaskHead item={item} n={firstNumber + i} />}
+              <Markdown text={item.task.statement} compact={!!moduleData} />
+            </div>
             <AnswerInput
+              lesson={!!moduleData}
+              practice={moduleData?.practice}
+              remote={live.edits[item.task.id]}
               item={item}
               attemptId={attempt.id}
-              onSave={(answer, fileIds) => saveAnswer(item.task.id, answer, fileIds)}
+              onSave={(answer, fileIds,rev) => saveAnswer(item.task.id, answer, fileIds,rev)}
               onStateChange={handleStateChange}
               registerFlusher={registerFlusher}
             />
+            </div>
           </li>
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        {perTask && !last ? (
+        {moduleData && step+1<stepCount ? <Button onClick={()=>setStep(step+1)}>Следующий шаг →</Button> : perTask && !last ? (
           <Button
             loading={busy}
             onClick={() => {
@@ -1053,5 +1170,6 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
         )}
       </div>
     </div>
+      </div>
   );
 }

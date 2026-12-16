@@ -23,10 +23,12 @@ export default function AttemptPage() {
   if (attempt.error && !attempt.data) return <Alert>{attempt.error}</Alert>;
   if (!attempt.data) return <Spinner />;
   const teacher = attempt.data.student_id !== user?.id;
+  const lesson = attempt.data.module_session && attempt.data.status === "in_progress" && !teacher;
   // Оформление работы — из теста при назначении (решение №42); педагог видит работу так же, как ученик.
   return (
-    <ThemeScope page theme={attempt.data.settings.theme} className="mx-auto max-w-3xl">
+    <ThemeScope page theme={attempt.data.settings.theme} className={lesson ? "w-full" : "mx-auto max-w-3xl"}>
     <div className="space-y-5">
+      {!lesson && <>
       <Link href={`/dashboard/assignments/${attempt.data.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">
         ← К заданию
       </Link>
@@ -34,6 +36,7 @@ export default function AttemptPage() {
         {attempt.data.title}
         {attempt.data.number > 1 && <span className="text-fg-soft"> · попытка {attempt.data.number}</span>}
       </h1>
+      </>}
       {attempt.data.finished_by_teacher && (
         <Alert kind="info">
           {teacher ? "Вы завершили эту работу досрочно." : "Педагог завершил работу. Ответы, которые вы успели сохранить, отправлены на проверку."}

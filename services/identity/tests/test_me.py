@@ -34,7 +34,9 @@ def auth(tokens: dict) -> dict:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 
 
-async def test_profile_avatar_password(client, files):
+async def test_profile_avatar_password(client, files, monkeypatch):
+    from app.deps import classroom
+    monkeypatch.setattr(classroom, "transport", httpx.MockTransport(lambda request: httpx.Response(200, json=False)))
     await register(client, "anna@example.com")
     me = auth(await login(client, "anna@example.com"))
     info = (await client.get("/me", headers=me)).json()
@@ -140,3 +142,13 @@ async def test_consents_on_first_login(client, files):
     assert {r.type for r in rows} == {"terms", "pdn"} and all(r.source == "first_login" and r.by_representative for r in rows)
     assert rows[0].user_agent == "Test/1.0"
     assert (await events("identity.user.consented"))[-1]["data"]["source"] == "first_login"
+
+
+async def test_student_name_locked(client, monkeypatch):
+    from app.deps import classroom
+    monkeypatch.setattr(classroom, "transport", httpx.MockTransport(lambda request: httpx.Response(200, json=True)))
+    await register(client, "locked@example.com")
+    headers = auth(await login(client, "locked@example.com"))
+    body = {"name": {"last_name": "Петров", "first_name": "Данил"}}
+    response = await client.patch("/me", json=body, headers=headers)
+    assert response.status_code == 403 and response.json()["error"]["code"] == "name_locked"

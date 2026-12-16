@@ -68,6 +68,7 @@ class Node(Base):
     """Курс, раздел или модуль. course_id у всех узлов указывает на корень — удобно выбирать поддерево."""
 
     __tablename__ = "nodes"
+    cover_id: Mapped[UUID | None]
     __table_args__ = (
         CheckConstraint("kind IN ('course', 'section', 'module')", name="kind_valid"),
         CheckConstraint("status IS NULL OR status IN ('private', 'pending', 'published', 'rejected', 'removed')", name="status_valid"),

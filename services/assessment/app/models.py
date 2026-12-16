@@ -358,7 +358,10 @@ class Assignment(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
-    test_id: Mapped[UUID] = mapped_column(ForeignKey("tests.id", ondelete="RESTRICT"))
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hands_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    module_session: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    test_id: Mapped[UUID | None] = mapped_column(ForeignKey("tests.id", ondelete="RESTRICT"))
     teacher_id: Mapped[UUID]
     # Название назначения («ДЗ к уроку 12 марта») — его видят ученики; test_title — каким был тест при назначении.
     title: Mapped[str] = mapped_column(String(200))
@@ -422,6 +425,7 @@ class Attempt(Base):
     """Попытка прохождения: свой порядок заданий и вариантов, таймер, черновики до сдачи, итог после."""
 
     __tablename__ = "attempts"
+    hand_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (
         CheckConstraint("status IN ('in_progress', 'submitted')", name="status_valid"),
         UniqueConstraint("assignment_id", "student_id", "number", name="uq_attempts_number"),
@@ -518,4 +522,16 @@ class DraftBatch(Base):
     media_type: Mapped[str] = mapped_column(String(64), default="application/pdf")
     file_bytes: Mapped[bytes] = mapped_column(LargeBinary)
     roster: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class CodeRevision(Base):
+    """Версия исходного кода в попытке. Общая нумерация ученика и педагога."""
+
+    __tablename__ = "code_revisions"
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("attempts.id", ondelete="CASCADE"), primary_key=True)
+    task_id: Mapped[UUID] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[UUID]
+    teacher: Mapped[bool]
+    source: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

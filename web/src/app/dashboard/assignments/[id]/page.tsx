@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, FileDown, Info, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
+import { Ellipsis, Hand, Settings2, UserMinus, ChevronDown, FileDown, Info, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +9,8 @@ import { AssignmentEdit } from "@/components/assignment-edit";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
 import { ProctorAlertsIcon, ProctorProvider, ProctorScreenSlot } from "@/components/proctor-inline";
+import { Avatar } from "@/components/tutor-card";
+import { LessonControls } from "@/components/live-lesson";
 import { StudentAttemptModal } from "@/components/student-attempt-modal";
 import { ThemeScope } from "@/components/theme-scope";
 import { Alert, Badge, Button, Field, Modal, Spinner } from "@/components/ui";
@@ -28,7 +30,7 @@ const DOT_STYLES: Record<TaskDotStatus, string> = {
   incorrect: "bg-danger border-danger/60",
   partial: "bg-sun border-sun/70",
   pending: "bg-sun/75 border-sun",
-  answered: "bg-brand border-brand/70",
+  answered: "bg-sky/60 border-sky",
   empty: "bg-muted border-line",
 };
 
@@ -53,10 +55,10 @@ export default function AssignmentPage() {
     if ((e.type === "assignment" && e.assignment_id === id) || e.type === "reconnected") a.reload();
   });
   // Запасной вариант, если WebSocket оборвался: тест на уроке и работы «в процессе» — раз в несколько секунд.
-  const active = !!a.data && isTeacher && !a.data.closed && (a.data.kind === "live" || summary(a.data).inProgress > 0);
+  const active = !!a.data && (isTeacher || !!a.data.paused_at) && !a.data.closed && (a.data.kind === "live" || summary(a.data).inProgress > 0);
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(a.reload, 5000);
+    const t = setInterval(a.reload, 2200);
     return () => clearInterval(t);
   }, [active, a.reload]);
 
@@ -66,8 +68,8 @@ export default function AssignmentPage() {
   return (
     <ThemeScope page theme={isTeacher ? null : a.data.settings.theme} className={`mx-auto ${isTeacher ? "max-w-6xl" : "max-w-3xl"}`}>
       <div className="space-y-5">
-        <Link href="/dashboard/assignments" className="text-sm text-fg-soft hover:text-fg">
-          ← {isTeacher ? "Назначение тестов" : "Назначенные тесты"}
+        <Link href={a.data.is_module?"/dashboard/module-lessons":"/dashboard/assignments"} className="text-sm text-fg-soft hover:text-fg">
+          ← {a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
         </Link>
         <Header a={a.data} isTeacher={isTeacher} />
         {isTeacher ? <TeacherPanel a={a.data} reload={a.reload} /> : <StudentPanel a={a.data} />}
@@ -93,7 +95,7 @@ function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-semibold tracking-tight">{a.title}</h1>
-        <Badge tone={a.kind === "live" ? "brand" : "neutral"}>{KIND_LABELS[a.kind]}</Badge>
+        <Badge tone={a.kind === "live" ? "brand" : "neutral"}>{a.is_module ? "Урок по модулю" : KIND_LABELS[a.kind]}</Badge>
         {a.not_open_yet && a.opens_at && <Badge>откроется {fmtDateTime(a.opens_at)}</Badge>}
         {a.kind === "live" && !a.closed && !a.not_open_yet && <Badge tone="brand">идёт сейчас</Badge>}
         {a.closed && <Badge>завершён</Badge>}
@@ -136,7 +138,7 @@ function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
                       </Link>
                     </div>
                   )}
-                  {isTeacher && !a.variants && (
+                  {isTeacher && a.test_id && !a.variants && (
                     <div>
                       <span className="text-fg font-medium">Тест:</span>{" "}
                       <Link href={`/dashboard/tests/${a.test_id}`} className="text-brand-text hover:underline">
@@ -257,7 +259,7 @@ function ExportPdfMenu({ a, onError }: { a: Assignment; onError: (msg: string) =
         <ChevronDown size={14} className="opacity-70" />
       </Button>
       {open && (
-        <div className="absolute left-0 z-30 mt-1.5 w-72 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+        <div className="mt-1 rounded-lg border border-line bg-surface p-1">
           <button
             type="button"
             onClick={() => void runExport(() => assessment.exportAssignmentResultsPdf(a.id), "rezultaty.pdf")}
@@ -344,6 +346,7 @@ function ExportPdfMenu({ a, onError }: { a: Assignment; onError: (msg: string) =
 
 function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
   const [error, setError] = useState<string>();
+  const portraits=useLoad(()=>assessment.portraits(a.id),[a.id,a.students.length]);
   const [closing, setClosing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [addingStudents, setAddingStudents] = useState(false);
@@ -430,8 +433,28 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
         />
       )}
 
-      {/* Верхняя панель действий */}
-      <div className="flex flex-wrap items-center gap-2">
+      <LessonControls a={a} reload={reload} finish={
+        !a.closed && (
+          <Button
+            variant="primary"
+            className="h-8! rounded-lg! px-2.5! text-[13px]! whitespace-nowrap"
+            loading={closing}
+            onClick={async () => {
+              if (!window.confirm("Завершить работу для всех? Сохранённые ответы уйдут на проверку.")) return;
+              setClosing(true);
+              try {
+                await assessment.closeAssignment(a.id);
+                reload();
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setClosing(false);
+              }
+            }}
+          >
+            {a.is_module ? "Завершить урок" : "Завершить тест"}
+          </Button>
+        )} >
         <Button variant="secondary" className="h-9" onClick={() => setAddingStudents(true)}>
           <UserPlus size={15} />
           Добавить учеников
@@ -445,7 +468,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
         </Link>
         <ExportPdfMenu a={a} onError={setError} />
         <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
-          Изменить параметры
+          <Settings2 size={15} /> Изменить параметры
         </Button>
         {s.total - s.submitted > 0 && (
           <Button
@@ -453,56 +476,36 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
             className="h-9"
             onClick={async () => {
               const n = s.total - s.submitted;
-              if (!window.confirm(`Убрать тест у всех, кто его не сдал (${n})? Начатые ими попытки будут удалены.`)) return;
+              if (!window.confirm(`Убрать работу у всех, кто его не сдал (${n})? Начатые ими попытки будут удалены.`)) return;
               try {
                 const res = await assessment.removeStudents(a.id, { not_submitted: true });
-                if (res.deleted) router.replace("/dashboard/assignments");
+                if (res.deleted) router.replace(a.is_module ? "/dashboard/module-lessons" : "/dashboard/assignments");
                 else reload();
               } catch (e) {
                 setError(errorText(e));
               }
             }}
           >
-            Убрать у не сдавших
+            <UserMinus size={15} /> Убрать у не сдавших
           </Button>
         )}
         <Button
           variant="ghost"
-          className="h-9 text-danger"
+          className="h-9 text-danger!"
           onClick={async () => {
-            if (!window.confirm(`Удалить тест «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
+            if (!window.confirm(`Удалить «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
             try {
               await assessment.deleteAssignment(a.id);
-              router.replace("/dashboard/assignments");
+              router.replace(a.is_module ? "/dashboard/module-lessons" : "/dashboard/assignments");
             } catch (e) {
               setError(errorText(e));
             }
           }}
         >
-          Удалить тест
+          <Trash2 size={15} /> {a.is_module ? "Удалить урок" : "Удалить тест"}
         </Button>
-        {a.kind === "live" && !a.closed && (
-          <Button
-            variant="primary"
-            className="ml-auto h-9"
-            loading={closing}
-            onClick={async () => {
-              if (!window.confirm("Завершить тест? Незавершённые работы сдадутся с тем, что ученики успели ответить.")) return;
-              setClosing(true);
-              try {
-                await assessment.closeAssignment(a.id);
-                reload();
-              } catch (e) {
-                setError(errorText(e));
-              } finally {
-                setClosing(false);
-              }
-            }}
-          >
-            Завершить тест
-          </Button>
-        )}
-      </div>
+
+      </LessonControls>
 
       {/* Сводные карточки-метрики */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -623,9 +626,9 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
       {/* Сетка карточек учеников или классическая таблица */}
       <ProctorProvider assignmentId={a.id} enabled={a.proctoring && showScreens && viewMode === "cards"} onError={setError}>
         {viewMode === "cards" ? (
-          <div className={`grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 ${showScreens ? "lg:grid-cols-3 xl:grid-cols-4" : "lg:grid-cols-4 xl:grid-cols-5"}`}>
+          <div className={`grid auto-rows-fr gap-2 ${showScreens ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" : "grid-cols-[repeat(auto-fill,minmax(min(100%,216px),1fr))]"}`}>
             {visibleStudents.map((row) => (
-              <StudentCard
+              <StudentCard portrait={portraits.data?.[row.student_id]?.url??null}
                 key={row.student_id}
                 a={a}
                 row={row}
@@ -693,6 +696,7 @@ function LegendDot({ status, label }: { status: TaskDotStatus; label: string }) 
 
 /** Карточка ученика в сетке контроля: прогресс по заданиям, статус, иконки действий, клик — окно решений. */
 function StudentCard({
+  portrait,
   a,
   row,
   onOpen,
@@ -701,6 +705,7 @@ function StudentCard({
   onChanged,
   onError,
 }: {
+  portrait:string|null;
   a: Assignment;
   row: StudentRowData;
   onOpen: (taskIndex?: number) => void;
@@ -749,98 +754,59 @@ function StudentCard({
   return (
     <div
       role="button"
+      aria-label={`Работа · ${row.full_name}`}
       tabIndex={0}
       onClick={() => onOpen(0)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           onOpen(0);
         }
       }}
-      className={`group flex cursor-pointer flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${cardTone}`}
+      className={`group flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${last?.hand_up && last.status==="in_progress" ? "border-sun bg-sun/10" : cardTone}`}
     >
-      {/* Верхняя строка: имя, вариант и маленькие иконки действий без текста */}
-      <div className="flex items-start gap-1.5">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-snug text-fg group-hover:text-brand-text" title={row.full_name}>
-            {row.full_name}
+      <div className="flex h-6 min-w-0 items-center gap-1.5">
+        <Avatar url={portrait} name={row.full_name} size={17} />
+        <span title={row.full_name} className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 group-hover:text-brand-text">
+          {row.full_name}
+        </span>
+        <details className="relative shrink-0" onClick={e=>e.stopPropagation()}
+          onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}
+          onKeyDown={e=>{if(e.key==="Escape")e.currentTarget.open=false}}>
+          <summary className="grid size-6 list-none place-items-center rounded-md text-fg-soft hover:bg-muted [&::-webkit-details-marker]:hidden"
+            aria-label={`Действия · ${row.full_name}`}><Ellipsis size={16}/></summary>
+          <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-line bg-surface p-1 text-xs shadow-lg [&>button]:flex [&>button]:h-8 [&>button]:w-full [&>button]:items-center [&>button]:gap-2 [&>button]:rounded-md [&>button]:px-2 [&>button:hover]:bg-muted"
+            onClick={e=>{const menu=e.currentTarget.closest("details");if(menu) menu.open=false}}>
+            {last?.status==="in_progress" && <button disabled={finishing} onClick={()=>void finishAttempt()}><Square size={13}/>Завершить работу</button>}
+            {canReassign && <button onClick={onReassign}><RotateCcw size={13}/>Переназначить</button>}
+            <button onClick={onRemove} className="text-danger"><Trash2 size={13}/>Убрать у ученика</button>
           </div>
-          {a.variants && (
-            <div className="mt-1" onClick={(e) => e.stopPropagation()}>
-              {row.attempts.length ? (
-                <span className="inline-block rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-soft tabular-nums">
-                  Вариант {row.variant}
-                </span>
-              ) : (
-                <select
-                  value={row.variant ?? 1}
-                  onChange={async (e) => {
-                    try {
-                      await assessment.setVariant(a.id, row.student_id, Number(e.target.value));
-                      onChanged();
-                    } catch (err) {
-                      onError(errorText(err));
-                    }
-                  }}
-                  className="h-5 rounded-md border border-line bg-surface px-1 text-[10px] font-medium text-fg-soft"
-                  aria-label={`Вариант ученика ${row.full_name}`}
-                >
-                  {a.variants.map((v) => (
-                    <option key={v.number} value={v.number}>
-                      Вариант {v.number}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Маленькие кнопки-иконки без текста */}
-        <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-          {a.proctoring && (
-            <ProctorAlertsIcon attemptId={shown?.id} studentId={row.student_id} count={row.proctor_alerts} />
-          )}
-          {last?.status === "in_progress" && (
-            <button
-              type="button"
-              disabled={finishing}
-              onClick={() => void finishAttempt()}
-              title="Завершить работу ученика"
-              aria-label={`Завершить работу ученика ${row.full_name}`}
-              className="grid h-6 w-6 place-items-center rounded-md text-danger hover:bg-danger/10 disabled:opacity-50"
-            >
-              <Square size={12} />
-            </button>
-          )}
-          {canReassign && (
-            <button
-              type="button"
-              onClick={onReassign}
-              title="Переназначить"
-              aria-label={`Переназначить тест ученику ${row.full_name}`}
-              className="grid h-6 w-6 place-items-center rounded-md text-fg-soft hover:bg-muted hover:text-fg"
-            >
-              <RotateCcw size={12} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onRemove}
-            title="Убрать тест у ученика"
-            aria-label={`Убрать тест у ученика ${row.full_name}`}
-            className="grid h-6 w-6 place-items-center rounded-md text-fg-soft hover:bg-danger/10 hover:text-danger"
-          >
-            <Trash2 size={12} />
-          </button>
-        </div>
+        </details>
       </div>
-
+      {(a.variants || a.proctoring) && <div className="flex h-5 items-center justify-between gap-1 text-[11px] font-medium leading-none text-fg-soft">
+        {a.variants && !row.attempts.length ? (
+          <select value={row.variant ?? 1} onClick={e=>e.stopPropagation()}
+            onChange={async e=>{
+              try{await assessment.setVariant(a.id,row.student_id,Number(e.target.value));onChanged()}
+              catch(err){onError(errorText(err))}
+            }}
+            className="h-5 w-24 rounded-md border border-line bg-surface pl-1.5 text-[11px]!"
+            aria-label={`Вариант ученика ${row.full_name}`}>
+            {a.variants.map(v=><option key={v.number} value={v.number}>Вариант {v.number}</option>)}
+          </select>
+        ) : <span className="flex h-5 items-center">{a.variants ? `Вариант ${row.variant}` : "Прокторинг"}</span>}
+        {a.proctoring && <ProctorAlertsIcon attemptId={shown?.id} studentId={row.student_id} count={row.proctor_alerts} />}
+      </div>}
       {/* Экран прокторинга прямо в карточке (если включён чекбокс «Показывать экраны») */}
       {a.proctoring && <ProctorScreenSlot studentId={row.student_id} name={row.full_name} status={last?.status} />}
 
       {/* Индикаторы заданий */}
-      <div className="flex flex-wrap gap-1">
+      <div className="relative flex flex-wrap gap-1 pr-7">
+        <span className="absolute right-0 top-1/2 grid size-6 -translate-y-1/2 place-items-center">
+        {last?.hand_up && last.status==="in_progress" && <button title="Опустить руку" aria-label={`Опустить руку · ${row.full_name}`}
+          className="absolute right-0 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md bg-sun/30 hover:bg-sun/50"
+          onClick={e=>{e.stopPropagation();assessment.hand(last.id,false).then(onChanged).catch(err=>onError(errorText(err)));}}><Hand size={15}/></button>}
+        </span>
         {statuses.map((dot, idx) => (
           <button
             key={idx}
@@ -856,39 +822,18 @@ function StudentCard({
         ))}
       </div>
 
-      {/* Нижняя строка: статус, баллы/оценка или таймер */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={st.tone}>{st.text}</Badge>
-          {last?.status === "in_progress" && (
-            <span className="text-fg-soft tabular-nums">
-              {last.answered}/{last.total}
-            </span>
-          )}
-          {shown?.status === "submitted" && shown.score != null && (
-            <span className="text-fg-soft tabular-nums">
-              {shown.score}/{shown.max_score} б.
-            </span>
-          )}
-          {row.attempts.length > 1 && (
-            <span className="text-fg-soft">· ×{row.attempts.length}</span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
-            <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} inline />
-          )}
-          {shown?.checked && shown.grade && (
-            <span
-              className={`text-sm font-bold tabular-nums ${
-                (shown.grade ?? 0) >= 4 ? "text-ok" : (shown.grade ?? 0) === 3 ? "text-fg" : "text-danger"
-              }`}
-              title="Оценка"
-            >
-              {shown.grade}
-            </span>
-          )}
+      <div className="mt-auto flex h-5 items-center gap-1.5 text-[11px] leading-none tabular-nums">
+        <span className={`truncate font-medium ${st.tone==="ok"?"text-ok":st.tone==="warn"?"text-danger":st.tone==="brand"?"text-brand-text":"text-fg-soft"}`}>{st.text}</span>
+        {row.attempts.length>1 && <span className="text-fg-soft">×{row.attempts.length}</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-2 text-fg-soft">
+          {last?.status==="in_progress" && <>
+            <span>{last.answered}/{last.total}</span>
+            {!a.paused_at && (last.ends_at || last.current_ends_at) && (
+              <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} inline />
+            )}
+          </>}
+          {shown?.status==="submitted" && shown.score!=null && <span>{shown.score}/{shown.max_score} б.</span>}
+          {shown?.checked && !!shown.grade && <span title="Оценка" className={`grid size-5 place-items-center rounded-md text-xs font-semibold ${shown.grade>=4?"bg-ok/10 text-ok":shown.grade===3?"bg-muted text-fg":"bg-danger/10 text-danger"}`}>{shown.grade}</span>}
         </div>
       </div>
     </div>
@@ -1189,7 +1134,7 @@ function StudentTableRow({
             {last.answered} из {last.total}
           </span>
         )}
-        {last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
+        {!a.paused_at && last?.status === "in_progress" && (last.ends_at || last.current_ends_at) && (
           <RowTimer until={(last.current_ends_at ?? last.ends_at)!} offset={offset} perTask={!!last.current_ends_at} />
         )}
       </td>
@@ -1276,6 +1221,7 @@ function StudentPanel({ a }: { a: Assignment }) {
   return (
     <div className="space-y-4">
       {error && <Alert>{error}</Alert>}
+      {a.paused_at && <p className="rounded-xl bg-muted p-4 font-semibold">Внимание на доску. Работа приостановлена.</p>}
       {a.description && (
         <div className="tm-card rounded-2xl border border-line bg-surface p-5">
           <Markdown text={a.description} />

@@ -28,6 +28,7 @@ class Person(Base):
 
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(200))
+    chat_name: Mapped[str | None] = mapped_column(String(200))
     login: Mapped[str | None] = mapped_column(String(64))
     roles: Mapped[list[str]] = mapped_column(ARRAY(String(20)), default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -94,6 +95,8 @@ class ConversationMember(Base):
     role: Mapped[str] = mapped_column(String(10), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    muted: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -113,6 +116,8 @@ class Message(Base):
     # Служебное сообщение переговоров: предложена цена, «Договорились», заявка закрыта.
     is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reply_to: Mapped[UUID | None] = mapped_column(ForeignKey("messages.id", name="fk_messages_reply"))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -147,3 +152,31 @@ class SupportTicket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PushDevice(Base):
+    __tablename__ = "push_devices"
+
+    endpoint: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(index=True)
+    keys: Mapped[dict] = mapped_column(JSONB)
+
+    @classmethod
+    def fingerprint(cls):
+        # Не передаём секретный адрес подписки в очередь.
+        return func.encode(func.sha256(func.convert_to(cls.endpoint, "UTF8")), "hex")
+
+
+class PushKey(Base):
+    __tablename__ = "push_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    private_key: Mapped[str] = mapped_column(Text)
+
+
+class HiddenMessage(Base):
+    """Сообщения, скрытые только в истории конкретного участника."""
+
+    __tablename__ = "hidden_messages"
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+    message_id: Mapped[UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)

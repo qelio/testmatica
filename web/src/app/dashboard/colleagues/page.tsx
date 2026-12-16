@@ -1,9 +1,10 @@
 "use client";
 
+import { ShieldCheck, UserMinus } from "lucide-react";
 import { useState } from "react";
 
-import { Alert, Button, EmptyState, Spinner } from "@/components/ui";
-import { type Colleagues, colleagues as api } from "@/lib/api";
+import { Alert, Button, EmptyState, Modal, Spinner } from "@/components/ui";
+import { classroom,assessment,SHARE_PERMISSIONS,type Colleagues, colleagues as api } from "@/lib/api";
 import { fmtDate } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 
@@ -98,19 +99,20 @@ export default function ColleaguesPage() {
             ) : (
               <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
                 {view.colleagues.map((c) => (
-                  <li key={c.user_id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <li key={c.user_id} className="flex items-center gap-2 px-4 py-2 text-sm">
                     {person(c)}
-                    <span className="text-xs text-fg-soft">с {fmtDate(c.since)}</span>
+                    <span className="mr-3 hidden text-xs text-fg-soft sm:block">с {fmtDate(c.since)}</span>
+                    <Access id={c.user_id} name={c.full_name}/>
                     <Button
                       variant="ghost"
-                      className="h-9 text-danger"
+                      title="Убрать из коллег" aria-label={`Убрать из коллег · ${c.full_name}`} className="size-8! px-0! hover:text-danger"
                       loading={busy === `r${c.user_id}`}
                       onClick={() => {
                         if (window.confirm(`Убрать ${c.full_name} из коллег? Доступ к вашим классам и тестам у него закроется, сделанное останется.`))
                           void run(`r${c.user_id}`, () => api.remove(c.user_id));
                       }}
                     >
-                      Убрать
+                      <UserMinus size={15}/>
                     </Button>
                   </li>
                 ))}
@@ -138,4 +140,32 @@ export default function ColleaguesPage() {
       )}
     </div>
   );
+}
+
+function Access({id,name}:{id:string;name:string}){
+  const [open,setOpen]=useState(false);
+  const data=useLoad(()=>open?Promise.all([classroom.grants(id),assessment.grants(id)]):Promise.resolve(null),[open,id]);
+  return <>
+    <button className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium hover:bg-muted" onClick={()=>setOpen(true)}>
+      <ShieldCheck size={14}/>Доступ
+    </button>
+    <Modal compact title={name} open={open} onClose={()=>setOpen(false)}>
+      {data.error?<Alert>{data.error}</Alert>:data.data?<div className="space-y-4">
+        <section><h3 className="mb-1 font-semibold">Классы и группы · {data.data[0].length}</h3>
+          {!data.data[0].length && <p className="text-xs text-fg-soft">Нет доступа к классам</p>}
+          {data.data[0].map(g=><div key={g.id} className="mt-2 rounded-lg bg-muted p-3">
+            <b>{g.title}</b>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-5 text-fg-soft">
+              <li>Свои занятия и тесты</li>
+              {g.permissions.map(p=><li key={p}>{SHARE_PERMISSIONS.find(s=>s.id===p)?.label ?? p}</li>)}
+            </ul>
+          </div>)}
+        </section>
+        <section><h3 className="mb-1 font-semibold">Тесты · {data.data[1].length}</h3>
+          <p className="text-xs text-fg-soft">{data.data[1].length ? "Просмотр, назначение и передача" : "Нет доступа к тестам"}</p>
+          {data.data[1].map(t=><p key={t.id} className="mt-2 rounded-lg bg-muted p-2">{t.title}</p>)}
+        </section>
+      </div>:<Spinner/>}
+    </Modal>
+  </>;
 }

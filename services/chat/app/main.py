@@ -3,10 +3,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from testmatica_common.errors import install_error_handlers
 from testmatica_common.logging import configure_logging
-from testmatica_common.messaging import EVENTS_EXCHANGE
+from testmatica_common.messaging import COMMANDS_EXCHANGE, EVENTS_EXCHANGE
 from testmatica_common.service import ServiceRuntime, health_router
 
-from . import deals, live, realtime, relations, support
+from . import deals, live, push, realtime, relations, support
 from .api import conversations, support as support_api
 from .config import settings
 from .deps import db, redis
@@ -14,6 +14,7 @@ from .deps import db, redis
 configure_logging(settings.service_name, settings.log_level)
 
 runtime = ServiceRuntime(settings, db)
+runtime.consumer("chat.push", [(COMMANDS_EXCHANGE, "chat.push")], push.dispatch, prefetch=2)
 runtime.consumer("chat.identity", [(EVENTS_EXCHANGE, "identity.user.*")], relations.on_identity_event)
 runtime.consumer(
     "chat.classroom",
@@ -52,3 +53,4 @@ app.include_router(health_router(db))
 app.include_router(conversations.router)
 app.include_router(support_api.router)
 app.include_router(realtime.router)
+app.include_router(push.router)

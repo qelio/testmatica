@@ -8,7 +8,7 @@ from testmatica_common.errors import ApiError
 from testmatica_common.plans import BASIC
 
 from .. import logic, people
-from ..deps import auth, db, outbox, plans, subjects
+from ..deps import identity, auth, db, outbox, plans, subjects
 from ..models import OWNER, PERM_ADD_STUDENTS, PERM_MANAGE, Group, GroupMember, GroupShare
 from ..schemas import (
     AddMember,
@@ -34,7 +34,7 @@ def _out(group: Group, count: int, owner_name: str | None = None) -> GroupOut:
         owner_name=owner_name,
         id=group.id,
         kind=group.kind,
-        paid=group.paid,
+        paid=group.paid, lock_names=group.lock_names,
         title=group.title,
         subject=group.subject,
         description=group.description,
@@ -56,6 +56,7 @@ def _active_members():
 @router.get("", response_model=list[GroupOut])
 async def list_groups(
     archived: bool = False,
+    preview: bool = False,
     principal: Principal = Depends(teacher),
     session: AsyncSession = Depends(db.session),
 ) -> list[GroupOut]:
@@ -71,10 +72,31 @@ async def list_groups(
     )
     rows = (await session.execute(query)).all()
     owners = await people.names(session, {g.teacher_id for g, _ in rows if g.teacher_id != principal.user_id})
-    return [
+    result = [
         _out(g, n, None if g.teacher_id == principal.user_id else (owners[g.teacher_id].full_name if g.teacher_id in owners else people.UNKNOWN_NAME))
         for g, n in rows
     ]
+
+    if preview and result:
+        ranked = select(GroupMember.group_id, GroupMember.student_id, func.row_number().over(
+            partition_by=GroupMember.group_id, order_by=GroupMember.joined_at).label("n")).where(
+                GroupMember.group_id.in_([g.id for g in result]), GroupMember.left_at.is_(None)).subquery()
+        first = (await session.execute(select(ranked).where(ranked.c.n <= 5).order_by(ranked.c.n))).all()
+        names = await people.names(session, [r.student_id for r in first])
+        groups = {g.id: g for g in result}
+        ids = sorted({str(r.student_id) for r in first})
+        portraits = {}
+        for n in range(0, len(ids), 200):
+            try:
+                portraits.update(await identity.post("/internal/users/portraits", json={"user_ids": ids[n:n + 200]}))
+            except ApiError:
+                break  # Если фотографии недоступны, показываем инициалы.
+        for gid, uid, _ in first:
+            if uid in names:
+                groups[gid].preview.append({
+                    "id": str(uid), "name": names[uid].full_name, "url": portraits.get(str(uid), {}).get("url"),
+                })
+    return result
 
 
 async def check_group_limit(session: AsyncSession, teacher_id: UUID) -> None:
@@ -227,6 +249,10 @@ async def update_group(
     """Название, предмет, описание — владелец и коллега с правом «управлять» (решение №61); платность — только владелец."""
     group, perms = await logic.group_with(session, group_id, principal.user_id, PERM_MANAGE)
     data = body.model_dump(exclude_unset=True)
+    if data.get("lock_names") is not None:
+        if OWNER not in perms:
+            raise ApiError(403, "forbidden", "ФИО может заблокировать только владелец класса")
+        group.lock_names = data["lock_names"]
     if data.get("paid") is not None and OWNER not in perms and data["paid"] != group.paid:
         raise ApiError(403, "forbidden", "Платность класса меняет только владелец")
     if data.get("title"):
@@ -334,3 +360,22 @@ async def _reload(session: AsyncSession, group: Group) -> GroupOut:
         select(func.count()).where(GroupMember.group_id == group.id, GroupMember.left_at.is_(None))
     )
     return _out(group, count or 0)
+
+
+@router.get("/{group_id}/portraits")
+async def group_portraits(group_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    await logic.group_access(session, group_id, principal.user_id)
+    ids = [str(uid) for uid in await session.scalars(select(GroupMember.student_id).where(
+        GroupMember.group_id == group_id, GroupMember.left_at.is_(None)))]
+    result = {}
+    for n in range(0, len(ids), 200):
+        result.update(await identity.post("/internal/users/portraits", json={"user_ids":ids[n:n+200]}))
+    return result
+
+
+@router.get("/colleagues/{user_id}/access")
+async def class_grants(user_id: UUID, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)):
+    rows = await session.execute(select(Group.id, Group.title, GroupShare.permissions).join(
+        GroupShare, GroupShare.group_id == Group.id).where(Group.teacher_id == principal.user_id,
+        GroupShare.colleague_id == user_id).order_by(Group.title))
+    return [dict(id=gid, title=title, permissions=permissions) for gid,title,permissions in rows]

@@ -531,7 +531,7 @@ class AssignmentPart(BaseModel):
     """Состав выданной работы для правки баллов: без вариантов — одна часть, иначе — по части на вариант."""
 
     variant: int | None
-    test_id: UUID
+    test_id: UUID | None
     test_title: str
     items: list[AssignmentPartItem]
     test_points: list[int | None] = Field(description="Баллы в тесте сейчас — по тем же заданиям (null — задачу убрали из теста)")
@@ -571,6 +571,7 @@ class AssignmentUpdate(BaseModel):
 
 
 class AssignIn(BaseModel):
+    hands_enabled: bool = True
     kind: Literal["test", "homework", "live"] = Field(
         "test", description="Просто тест / тест на дом (к уроку) / тест на уроке (к уроку, прогресс в реальном времени)"
     )
@@ -618,6 +619,7 @@ class AssignIn(BaseModel):
 
 
 class AttemptBrief(BaseModel):
+    hand_up: bool = False
     id: UUID
     number: int
     status: str
@@ -644,7 +646,7 @@ class AttemptBrief(BaseModel):
 
 class VariantOut(BaseModel):
     number: int
-    test_id: UUID
+    test_id: UUID | None
     test_title: str
     tasks_count: int
     max_score: int
@@ -666,7 +668,10 @@ class AssignmentStudentOut(BaseModel):
 
 class AssignmentOut(BaseModel):
     id: UUID
-    test_id: UUID
+    test_id: UUID | None
+    is_module: bool = False
+    paused_at: datetime | None = None
+    hands_enabled: bool = True
     title: str = Field(description="Название назначения — его видят ученики")
     test_title: str = Field(description="Название теста на момент назначения — для педагога")
     grade_level: int | None = Field(None, description="Для какого класса тест")
@@ -705,6 +710,7 @@ class AssignmentOut(BaseModel):
 
 
 class AttemptTask(BaseModel):
+    teacher_version: int = 0
     """Задание в попытке глазами ученика; после сдачи — с результатом."""
 
     task: TaskOut
@@ -720,6 +726,7 @@ class AttemptTask(BaseModel):
 
 
 class CodeCheckIn(BaseModel):
+    teacher_version: int = 0
     code: str = Field(min_length=1, max_length=50_000)
 
 
@@ -739,6 +746,10 @@ AttemptTask.model_rebuild()
 
 
 class AttemptOut(BaseModel):
+    module_session: dict | None = None
+    paused_at: datetime | None = None
+    hands_enabled: bool = True
+    hand_up: bool = False
     id: UUID
     assignment_id: UUID
     self_study: bool = Field(False, description="Самостоятельное прохождение общего теста курса — без проверки педагогом")
@@ -815,6 +826,7 @@ class AttemptReviewIn(BaseModel):
 
 
 class DraftIn(BaseModel):
+    teacher_version: int = 0
     answer: AnswerIn
     file_ids: list[UUID] = Field(default_factory=list, max_length=5)
 

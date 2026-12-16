@@ -1,3 +1,4 @@
+import { avatarTone } from "@/lib/avatar";
 import type { Conversation } from "@/lib/api";
 import { fmtDate, fmtTime, sameDay } from "@/lib/dates";
 
@@ -8,7 +9,7 @@ export function shortTime(iso: string): string {
   return sameDay(d, new Date()) ? fmtTime(d) : fmtDate(d, { day: "numeric", month: "short" });
 }
 
-export function Avatar({ name, group }: { name: string; group?: boolean }) {
+export function Avatar({ name, group, online }: { name: string; group?: boolean; online?: boolean }) {
   const initials = name
     .split(" ")
     .map((p) => p[0])
@@ -17,9 +18,10 @@ export function Avatar({ name, group }: { name: string; group?: boolean }) {
     .toUpperCase();
   return (
     <span
-      className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : "bg-brand/15 text-brand-text"}`}
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : avatarTone(name)}`}
     >
       {initials}
+      {online && <span title="В сети" className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-ok" />}
     </span>
   );
 }
@@ -27,6 +29,8 @@ export function Avatar({ name, group }: { name: string; group?: boolean }) {
 /** Последнее сообщение одной строкой. */
 export function conversationPreview(c: Conversation): string {
   if (!c.last_message) return "Нет сообщений";
-  const author = c.kind === "group" ? `${c.last_message.author_name.split(" ")[0]}: ` : "";
-  return `${author}${c.last_message.text || `📎 ${c.last_message.attachments.map((a) => a.filename).join(", ")}`}`;
+  const author = c.kind === "group" ? `${c.last_message.author_name}: ` : "";
+  const code = /^```([a-z0-9+#-]+)\r?\n/i.exec(c.last_message.text ?? "");
+  if (code) return `${author}Блок кода · ${code[1]}`;
+  return `${author}${c.last_message.text || `📎 ${c.last_message.attachments.map((a) => a.kind === "voice" ? "Голосовое сообщение" : a.kind === "photo" ? "Фото" : a.filename).join(", ")}`}`;
 }

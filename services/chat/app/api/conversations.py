@@ -1,15 +1,16 @@
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import Principal
 from testmatica_common.errors import ApiError
 
 from .. import realtime, relations, tickets
-from ..deps import auth, db, media, outbox
+from ..deps import auth, db, identity, media, outbox, redis
 from ..models import (
     KIND_DEAL,
     KIND_SUPPORT,
@@ -18,10 +19,12 @@ from ..models import (
     Conversation,
     ConversationMember,
     Message,
+    HiddenMessage,
     Person,
+    PushDevice,
     RelGroup,
 )
-from ..schemas import Attachment, Contact, ConversationOut, DirectCreate, MessageCreate, MessageOut, ReadMark
+from ..schemas import Attachment, Contact, ConversationOut, DirectCreate, MessageCreate, MessageOut, ReadMark, Quote, MessageEdit
 
 router = APIRouter(tags=["chat"])
 
@@ -37,7 +40,13 @@ async def _names(session: AsyncSession, ids) -> dict[UUID, str]:
     ids = set(ids)
     if not ids:
         return {}
-    return dict((await session.execute(select(Person.user_id, Person.full_name).where(Person.user_id.in_(ids)))).all())
+    return dict((await session.execute(select(Person.user_id, func.coalesce(Person.chat_name, Person.full_name)).where(Person.user_id.in_(ids)))).all())
+
+
+def _visible(user_id: UUID):
+    return ~select(HiddenMessage.message_id).where(
+        HiddenMessage.user_id == user_id, HiddenMessage.message_id == Message.id
+    ).exists()
 
 
 def _message_out(m: Message, names: dict[UUID, str], urls: dict[str, str] | None = None) -> MessageOut:
@@ -54,6 +63,7 @@ def _message_out(m: Message, names: dict[UUID, str], urls: dict[str, str] | None
         is_system=m.is_system,
         deleted=deleted,
         created_at=m.created_at,
+        edited_at=m.edited_at,
     )
 
 
@@ -124,13 +134,13 @@ async def _serialize(session: AsyncSession, rows: list[tuple[Conversation, Conve
     if ids:
         ranked = (
             select(Message, func.row_number().over(partition_by=Message.conversation_id, order_by=Message.created_at.desc()).label("rn"))
-            .where(Message.conversation_id.in_(ids))
+            .where(Message.conversation_id.in_(ids), _visible(user_id))
             .subquery()
         )
         for m in (await session.execute(select(Message).join(ranked, ranked.c.id == Message.id).where(ranked.c.rn == 1))).scalars():
             last[m.conversation_id] = m
     pinned_ids = [c.pinned_message_id for c, _ in rows if c.pinned_message_id]
-    pinned = {m.id: m for m in (await session.execute(select(Message).where(Message.id.in_(pinned_ids)))).scalars()} if pinned_ids else {}
+    pinned = {m.id: m for m in (await session.execute(select(Message).where(Message.id.in_(pinned_ids), _visible(user_id)))).scalars()} if pinned_ids else {}
 
     # Непрочитанные: чужие сообщения после last_read_at (или после вступления в чат).
     unread = {}
@@ -145,6 +155,7 @@ async def _serialize(session: AsyncSession, rows: list[tuple[Conversation, Conve
             .where(
                 Message.conversation_id.in_(ids),
                 Message.author_id != user_id,
+                _visible(user_id),
                 Message.deleted_at.is_(None),
                 Message.created_at > since,
             )
@@ -176,11 +187,12 @@ async def _serialize(session: AsyncSession, rows: list[tuple[Conversation, Conve
                 group_id=conv.group_id,
                 other_user_id=other,
                 my_role=member.role,
+                muted=member.muted,
                 can_write=await _can_write(session, conv, user_id, other),
                 unread=unread.get(conv.id, 0),
                 last_message=_message_out(last[conv.id], names) if conv.id in last else None,
                 pinned=_message_out(pin, names) if pin and pin.deleted_at is None else None,
-                last_message_at=conv.last_message_at,
+                last_message_at=last[conv.id].created_at if conv.id in last else None,
             )
         )
     return result
@@ -246,19 +258,37 @@ async def open_direct(
 async def list_messages(
     conversation_id: UUID,
     before: datetime | None = None,
+    q: str = Query("", max_length=200),
     limit: int = Query(50, ge=1, le=100),
     principal: Principal = Depends(auth.principal),
     session: AsyncSession = Depends(db.session),
 ) -> list[MessageOut]:
     """Сообщения от новых к старым; для подгрузки истории передайте before = время самого старого."""
     await _membership(session, conversation_id, principal.user_id)
-    query = select(Message).where(Message.conversation_id == conversation_id)
+    query = select(Message).where(Message.conversation_id == conversation_id, _visible(principal.user_id))
+    if q.strip():
+        query = query.where(Message.deleted_at.is_(None), Message.text.icontains(q.strip(), autoescape=True))
     if before is not None:
         query = query.where(Message.created_at < before)
     rows = (await session.execute(query.order_by(Message.created_at.desc()).limit(limit))).scalars().all()
-    names = await _names(session, {m.author_id for m in rows})
+    reply_ids = {m.reply_to for m in rows if m.reply_to and not m.deleted_at}
+    originals = {m.id: m for m in await session.scalars(select(Message).where(
+        Message.conversation_id == conversation_id, Message.id.in_(reply_ids), _visible(principal.user_id)
+    ))} if reply_ids else {}
+    names = await _names(session, {m.author_id for m in [*rows, *originals.values()]})
     urls = await _attachment_urls(rows)
-    return [_message_out(m, names, urls) for m in rows]
+    result = []
+    for m in rows:
+        item = _message_out(m, names, urls)
+        if not item.deleted and m.reply_to in originals:
+            item.reply = _quote(originals[m.reply_to], names)
+        result.append(item)
+    return result
+
+
+def _quote(m: Message, names: dict) -> Quote:
+    return Quote(id=m.id, author_name=names.get(m.author_id, "Пользователь"),
+                 text=DELETED_TEXT if m.deleted_at else (m.text or "Вложение")[:180])
 
 
 @router.post("/conversations/{conversation_id}/messages", response_model=MessageOut, status_code=201)
@@ -275,6 +305,9 @@ async def send_message(
     if body.announcement and (conv.kind != KIND_GROUP or member.role != "teacher"):
         raise ApiError(403, "forbidden", "Объявления публикует педагог в групповом чате")
 
+    original = await session.scalar(select(Message).where(Message.id == body.reply_to, _visible(principal.user_id))) if body.reply_to else None
+    if body.reply_to and (not original or original.conversation_id != conv.id or original.deleted_at):
+        raise ApiError(404, "message_not_found", "Исходное сообщение недоступно")
     attachments = []
     if body.attachment_ids:
         # media проверит, что файлы загрузил сам автор и именно как вложения в чат.
@@ -288,10 +321,17 @@ async def send_message(
             },
         )
         attachments = [{k: f[k] for k in ("id", "filename", "mime", "size")} for f in claimed]
+        for item in attachments:
+            kind = body.attachment_kinds.get(UUID(item["id"]))
+            if kind in ("photo", "voice") and not item["mime"].startswith("image/" if kind == "photo" else "audio/"):
+                raise ApiError(422, "attachment_kind", "Формат вложения не соответствует способу отправки")
+            if kind:
+                item["kind"] = kind
     msg = Message(
         conversation_id=conv.id,
         author_id=principal.user_id,
         text=body.text,
+        reply_to=body.reply_to,
         attachments=attachments,
         is_announcement=body.announcement,
         created_at=_now(),
@@ -299,7 +339,6 @@ async def send_message(
     session.add(msg)
     await session.flush()
     conv.last_message_at = msg.created_at
-    member.last_read_at = msg.created_at
     if body.announcement:
         conv.pinned_message_id = msg.id
     if conv.kind == KIND_SUPPORT:
@@ -316,8 +355,10 @@ async def send_message(
             )
         ).scalars()
     )
-    names = await _names(session, [principal.user_id])
+    names = await _names(session, [principal.user_id, original.author_id] if original else [principal.user_id])
     out = _message_out(msg, names, await _attachment_urls([msg]))
+    if original:
+        out.reply = _quote(original, names)
     if conv.kind == KIND_GROUP:
         title = (await session.get(RelGroup, conv.group_id)).title
     elif conv.kind == KIND_SUPPORT and conv.title:
@@ -332,7 +373,18 @@ async def send_message(
         {"message_id": str(msg.id), "conversation_id": str(conv.id), "kind": conv.kind, "announcement": body.announcement},
         actor_id=principal.user_id,
     )
-    if recipients:
+    notify = list(await session.scalars(select(ConversationMember.user_id).where(
+        ConversationMember.conversation_id == conv.id, ConversationMember.user_id.in_(recipients),
+        ConversationMember.muted.is_(False),
+    )))
+    if notify:
+        # Повторная попытка отправки касается только одного устройства.
+        devices = await session.execute(select(PushDevice.user_id, PushDevice.fingerprint()).where(
+            PushDevice.user_id.in_(notify),
+        ))
+        for owner, fingerprint in devices:
+            await outbox.command(session, queue="chat.push", type="chat.push.send",
+                                 data={"message_id": str(msg.id), "owner": str(owner), "device": fingerprint})
         text = body.text or "📎 " + ", ".join(a["filename"] for a in attachments)
         preview = text if len(text) <= PREVIEW else text[: PREVIEW - 1] + "…"
         await outbox.command(
@@ -340,7 +392,7 @@ async def send_message(
             queue="notification.inapp",
             type="notification.inapp.send",
             data={
-                "user_ids": [str(u) for u in recipients],
+                "user_ids": [str(u) for u in notify],
                 "kind": "announcement" if body.announcement else "message",
                 "title": f"Объявление: {title}" if body.announcement else f"Новое сообщение: {title}",
                 "body": preview if conv.kind in (KIND_DIRECT, KIND_DEAL) or body.announcement else f"{out.author_name}: {preview}",
@@ -351,10 +403,13 @@ async def send_message(
             actor_id=principal.user_id,
         )
     await session.commit()
-    await realtime.publish(
-        [*recipients, principal.user_id],
-        {"type": "message", "conversation_id": str(conv.id), "message": out.model_dump(mode="json")},
-    )
+    hidden = set(await session.scalars(select(HiddenMessage.user_id).where(
+        HiddenMessage.message_id == original.id, HiddenMessage.user_id.in_(recipients)
+    ))) if original else set()
+    payload = {"type": "message", "conversation_id": str(conv.id), "message": out.model_dump(mode="json")}
+    await realtime.publish([uid for uid in [*recipients, principal.user_id] if uid not in hidden], payload)
+    if hidden:
+        await realtime.publish(list(hidden), {**payload, "message": {**payload["message"], "reply": None}})
     return out
 
 
@@ -365,11 +420,7 @@ async def mark_read(
     principal: Principal = Depends(auth.principal),
     session: AsyncSession = Depends(db.session),
 ) -> None:
-    _, member = await _membership(session, conversation_id, principal.user_id)
-    at = body.at or _now()
-    if member.last_read_at is None or at > member.last_read_at:
-        member.last_read_at = at
-        await session.commit()
+    await _receipt(session, conversation_id, principal.user_id, body, True)
 
 
 @router.delete("/conversations/{conversation_id}/pin", status_code=204)
@@ -381,17 +432,24 @@ async def unpin(
         raise ApiError(403, "forbidden", "Открепить объявление может педагог")
     conv.pinned_message_id = None
     await session.commit()
-    await realtime.publish([principal.user_id], {"type": "pinned", "conversation_id": str(conv.id), "message": None})
+    await realtime.publish(await _members(session, conv.id), {"type": "pinned", "conversation_id": str(conv.id), "message": None})
 
 
 @router.delete("/messages/{message_id}", status_code=204)
 async def delete_message(
-    message_id: UUID, principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)
+    message_id: UUID, scope: Literal["me", "all"] = "all", principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)
 ) -> None:
-    msg = await session.get(Message, message_id)
-    if msg is None or msg.author_id != principal.user_id or msg.deleted_at is not None:
+    msg = await session.get(Message, message_id, with_for_update=True)
+    if msg is None or msg.is_system or (scope == "all" and (msg.author_id != principal.user_id or msg.deleted_at is not None)):
         raise ApiError(404, "message_not_found", "Сообщение не найдено")
     conv, _ = await _membership(session, msg.conversation_id, principal.user_id)
+    if scope == "me":
+        await session.execute(insert(HiddenMessage).values(
+            user_id=principal.user_id, message_id=msg.id
+        ).on_conflict_do_nothing())
+        await session.commit()
+        await realtime.publish([principal.user_id], {"type": "refresh", "conversation_id": str(conv.id)})
+        return
     msg.deleted_at = _now()
     if conv.pinned_message_id == msg.id:
         conv.pinned_message_id = None
@@ -429,6 +487,7 @@ async def attachment(
             select(Message).where(
                 Message.conversation_id == conversation_id,
                 Message.deleted_at.is_(None),
+                _visible(principal.user_id),
                 Message.attachments.contains([{"id": str(file_id)}]),
             )
         )
@@ -438,3 +497,100 @@ async def attachment(
     meta = next(a for a in msg.attachments if a["id"] == str(file_id))
     urls = await _attachment_urls([msg])
     return Attachment(**meta, url=urls.get(str(file_id)))
+
+
+async def _members(session, cid):
+    return list(await session.scalars(select(ConversationMember.user_id).where(
+        ConversationMember.conversation_id == cid, ConversationMember.left_at.is_(None))))
+
+
+async def _receipt(session, cid, uid, body, read):
+    await _membership(session, cid, uid)
+    if body.at and not body.at.tzinfo:
+        raise ApiError(422, "timezone_required", "Укажите часовой пояс")
+    at = min(body.at, _now()) if body.at else _now()
+    field = ConversationMember.last_read_at if read else ConversationMember.delivered_at
+    # Параллельные вкладки не должны сдвигать отметку назад.
+    changed = await session.scalar(update(ConversationMember).where(
+        ConversationMember.conversation_id == cid, ConversationMember.user_id == uid,
+        or_(field.is_(None), field < at),
+    ).values({field: at}).returning(ConversationMember.user_id))
+    if changed:
+        ids = await _members(session, cid)
+        await session.commit()
+        await realtime.publish(ids, {"type": "receipt", "conversation_id": cid, "user_id": uid,
+                                     "read": read, "at": at.isoformat()})
+
+
+@router.post("/conversations/{conversation_id}/delivered", status_code=204)
+async def delivered(conversation_id: UUID, body: ReadMark, principal: Principal = Depends(auth.principal),
+                    session: AsyncSession = Depends(db.session)):
+    await _receipt(session, conversation_id, principal.user_id, body, False)
+
+
+@router.get("/conversations/{conversation_id}/participants")
+async def participants(conversation_id: UUID, principal: Principal = Depends(auth.principal),
+                       session: AsyncSession = Depends(db.session)):
+    await _membership(session, conversation_id, principal.user_id)
+    rows = (await session.scalars(select(ConversationMember).where(
+        ConversationMember.conversation_id == conversation_id, ConversationMember.left_at.is_(None),
+        ConversationMember.user_id != principal.user_id))).all()
+    names = await _names(session, [m.user_id for m in rows])
+    return [{"id": m.user_id, "name": names.get(m.user_id, "Пользователь"), "joined_at": m.joined_at,
+             "read_at": m.last_read_at, "delivered_at": m.delivered_at} for m in rows]
+
+
+@router.get("/presence")
+async def presence(principal: Principal = Depends(auth.principal), session: AsyncSession = Depends(db.session)):
+    # Клиент не может запросить произвольный идентификатор.
+    ids = [str(principal.user_id), *[str(uid) for uid, _, _ in await relations.contacts(session, principal.user_id)]]
+    result = {}
+    for i in range(0, len(ids), 200):
+        result.update(await identity.post("/internal/users/presence", json={"user_ids": ids[i:i + 200]}))
+    now = _now()
+    return {uid: {"at": at, "online": bool(at and (now - datetime.fromisoformat(at)).total_seconds() < 60)}
+            for uid, at in result.items()}
+
+
+@router.put("/conversations/{conversation_id}/mute", status_code=204)
+async def mute(conversation_id: UUID, muted: bool, principal: Principal = Depends(auth.principal),
+               session: AsyncSession = Depends(db.session)):
+    _, member = await _membership(session, conversation_id, principal.user_id)
+    member.muted = muted
+    await session.commit()
+
+
+@router.post("/conversations/{conversation_id}/typing", status_code=204)
+async def typing(conversation_id: UUID, principal: Principal = Depends(auth.principal),
+                 session: AsyncSession = Depends(db.session)):
+    uid = principal.user_id
+    conv, _ = await _membership(session, conversation_id, uid)
+    others = await _other_members(session, [conv.id], uid)
+    if not await _can_write(session, conv, uid, others.get(conv.id)):
+        raise ApiError(403, "read_only", "Чат доступен только для чтения")
+    if await redis.set(f"typing:{conv.id}:{uid}", "1", ex=2, nx=True):
+        names = await _names(session, [uid])
+        await realtime.publish([u for u in await _members(session, conv.id) if u != uid],
+                               {"type": "typing", "conversation_id": conv.id, "name": names.get(uid, "Собеседник")})
+
+
+@router.patch("/messages/{message_id}", status_code=204)
+async def edit_message(message_id: UUID, body: MessageEdit, principal: Principal = Depends(auth.principal),
+                       session: AsyncSession = Depends(db.session)):
+    msg = await session.get(Message, message_id, with_for_update=True)
+    if not msg or msg.author_id != principal.user_id or msg.deleted_at or msg.is_system:
+        raise ApiError(404, "message_not_found", "Сообщение не найдено")
+    conv, _ = await _membership(session, msg.conversation_id, principal.user_id)
+    others = await _other_members(session, [conv.id], principal.user_id)
+    if not await _can_write(session, conv, principal.user_id, others.get(conv.id)):
+        raise ApiError(403, "read_only", "Чат доступен только для чтения")
+    if not body.text.strip():
+        raise ApiError(422, "empty", "Введите текст сообщения")
+    msg.text, msg.edited_at = body.text.strip(), _now()
+    await outbox.event(session, "chat.message.edited", {"message_id": str(msg.id), "conversation_id": str(conv.id)},
+                       actor_id=principal.user_id)
+    hidden = set(await session.scalars(select(HiddenMessage.user_id).where(HiddenMessage.message_id == msg.id)))
+    ids = [uid for uid in await _members(session, conv.id) if uid not in hidden]
+    await session.commit()
+    await realtime.publish(ids, {"type": "edited", "conversation_id": conv.id, "message_id": msg.id,
+                                 "text": msg.text, "edited_at": msg.edited_at.isoformat()})

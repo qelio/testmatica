@@ -289,7 +289,7 @@ function useConversations(enabled: boolean, pathname: string) {
     return () => window.removeEventListener(CHAT_READ, reload);
   }, [reload]);
   useRealtime((e) => {
-    if (e.type === "message" || e.type === "deleted" || e.type === "refresh" || e.type === "reconnected") reload();
+    if (e.type === "message" || e.type === "edited" || e.type === "deleted" || e.type === "refresh" || e.type === "reconnected") reload();
   });
   return { list, failed, reload };
 }

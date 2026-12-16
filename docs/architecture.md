@@ -265,12 +265,14 @@ flowchart LR
 ### chat
 - Реплики: `people` (identity), `rel_links`, `rel_groups`, `rel_group_members` (classroom; события `classroom.group|member|link.*`, для заполнения — `*.snapshot`)
 - `conversations` — kind (direct / group / deal / support), group_id (один чат на группу) или pair_key (один диалог на пару), pinned_message_id, last_message_at
-- `conversation_members` — user_id, role (teacher / member), joined_at, left_at, last_read_at (непрочитанные считаются от него)
-- `messages` — author_id, text, is_announcement, created_at, deleted_at (мягкое удаление; история бессрочно)
+- `conversation_members` — user_id, role (teacher / member), joined_at, left_at, last_read_at (непрочитанные считаются от него), delivered_at, muted
+- `messages` — author_id, text, is_announcement, reply_to, created_at, edited_at, deleted_at (мягкое удаление; история бессрочно)
 - Чат поддержки (kind = support): открывается по `marketplace.review.disputed` (id = dispute_id), участники — педагог и все модераторы/админы из реплики `people`; итог спора — служебным сообщением. Позже его заменит раздел «Поддержка»
 - Личные сообщения — только при связи (привязка педагог–ученик или общая активная группа); без связи диалог только для чтения
 - Реальное время: WebSocket `/ws` (первое сообщение — access-токен), доставка через Redis pub/sub `chat:user:<id>`
 - Уведомления: команда `notification.inapp` с `coalesce_key` — одно непрочитанное уведомление на чат; в аудит — событие без текста
+- Активность видимой вкладки обновляет `identity.users.last_seen_at` через `/me/activity`. Чат запрашивает статусы доступных собеседников через внутренний API identity.
+- Web Push чата использует `push_keys` (VAPID), `push_devices` (подписки браузеров) и команду `chat.push` на каждую подписку. Получатель команды повторно проверяет участие, отключение уведомлений и прочтение.
 - Вложения: до 10 файлов на сообщение (через media); свежая ссылка — `GET /conversations/{id}/attachments/{file_id}`
 - Обращения в поддержку: `support_tickets` (id = id чата kind = support; requester_id, category, subject, status open / answered / closed, priority — подписчик «Базового», assignee_id). API `/support/tickets`, `/support/queue`; статус меняется при отправке сообщения. Участники чата — автор и все модераторы/админы (пришедший позже добавляется при открытии). События `chat.ticket.created|closed`
 - Позже: чат в занятии (этап 3)
@@ -292,7 +294,7 @@ flowchart LR
 
 ### notification
 - `notifications` — id, user_id, kind, payload, read_at
-- `push_subscriptions` — user_id, endpoint, keys
+- Подписки на сообщения находятся в сервисе chat (см. решение №96).
 - `deliveries` — notification_id, channel (email / push), status, attempts
 
 ### media
@@ -353,3 +355,9 @@ edu-platform/
 **Технологии внутри сервиса:** FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2, aio-pika (RabbitMQ), pytest; OpenAPI генерируется автоматически, фронтенд генерирует из него типизированный клиент.
 
 **Наблюдаемость:** структурированные JSON-логи, трассировка OpenTelemetry (request_id сквозь сервисы и события), метрики Prometheus. Локально — Grafana-стек опционально.
+
+### Урок по модулю и ведение попытки
+
+`content` проверяет доступ к модулю на `GET /internal/modules/{id}/session`. В `assessment` запрос `POST /modules/{id}/sessions` создаёт назначение со снимком `module_session` и пустым `test_id`. Фильтр `modules` разделяет списки уроков и тестов. Вложения из снимка подписываются через `media`. Обычная самостоятельная работа в библиотеке сохраняет свой прогресс отдельно.
+
+`PUT /assignments/{id}/control` меняет паузу и доступность поднятия руки. Клиент ученика опрашивает `GET /attempts/{id}/live`. Педагог читает версии через `GET /attempts/{id}/code/{task_id}?after=...`. Правка педагога требует актуального номера последнего сохранения, а сохранение и проверка ученика требуют номера последней правки педагога. Изменение исходника и запись в `code_revisions` выполняются под блокировкой попытки в одной транзакции. Удаление попытки каскадно удаляет версии.

@@ -1,25 +1,38 @@
 "use client";
 
+import { BookOpen, CodeXml, Layers } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { STATUS_LABELS } from "@/components/course-view";
 import { Alert, Badge, EmptyState, Spinner } from "@/components/ui";
-import { content, type CourseSummary } from "@/lib/api";
+import { contentFileUrl, content, type CourseSummary } from "@/lib/api";
 import { useLoad } from "@/lib/hooks";
 
 export function CourseCard({ course, base, showStatus }: { course: CourseSummary; base: string; showStatus?: boolean }) {
+  const SymbolIcon = course.theme === "code" ? CodeXml : course.theme === "comics" ? Layers : BookOpen;
+  const colors = ["from-grape/20 to-pink/10 text-grape","from-sky/20 to-brand/10 text-sky","from-brand/20 to-sun/10 text-brand-text","from-sun/20 to-tutor/10 text-tutor"];
+  const tone = colors[Array.from(course.title).reduce((sum, char) => sum + char.charCodeAt(0), 0) % colors.length];
   return (
-    <Link href={`${base}/course/${course.id}`} className="flex flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand/50">
+    <Link href={`${base}/course/${course.id}`} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-colors hover:border-brand/50">
+      <div className={`relative grid h-28 shrink-0 place-items-center overflow-hidden bg-linear-to-br ${tone}`}>
+        <SymbolIcon aria-hidden size={40} strokeWidth={1.5} />
+        {course.cover_id && (
+          /* eslint-disable-next-line @next/next/no-img-element -- обложка хранится в media */
+          <img src={contentFileUrl(course.cover_id)} alt="" className="absolute inset-0 size-full bg-surface object-cover" />
+        )}
+      </div>
+      <div className="flex flex-1 flex-col p-4">
       <div className="flex items-start justify-between gap-2">
         <span className="text-sm text-fg-soft">{course.subject?.name ?? "Без предмета"}</span>
         {showStatus && <Badge tone={STATUS_LABELS[course.status].tone}>{STATUS_LABELS[course.status].text}</Badge>}
       </div>
-      <h3 className="mt-1 text-lg font-semibold leading-snug">{course.title}</h3>
+      <h3 className="mt-1 line-clamp-2 text-base font-semibold leading-snug">{course.title}</h3>
       {course.description && <p className="mt-1 line-clamp-2 text-sm text-fg-soft">{course.description}</p>}
       <p className="mt-auto pt-4 text-xs text-fg-soft">
         {course.author_name} · разделов {course.sections_count} · материалов {course.materials_count}
       </p>
+      </div>
     </Link>
   );
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-import { CodeEditor } from "@/components/code-editor";
+import { LiveCode } from "./live-lesson";
 import { AttachmentView } from "@/components/files";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
@@ -61,7 +61,7 @@ function pillClasses(status: TaskDotStatus, active: boolean): string {
     case "pending":
       return "border-sun/60 bg-sun/15 text-fg hover:bg-sun/25";
     case "answered":
-      return "border-brand/40 bg-brand/15 text-brand-text hover:bg-brand/25";
+      return "border-sky/60 bg-sky/15 text-fg hover:bg-sky/25";
     default:
       return "border-line bg-muted/60 text-fg-soft hover:bg-muted";
   }
@@ -110,7 +110,7 @@ export function StudentAttemptModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
     };
     window.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
@@ -129,11 +129,11 @@ export function StudentAttemptModal({
       aria-modal="true"
       aria-label={`Решения ученика ${row.full_name}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-stretch justify-end bg-fg/30 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(38rem,86dvh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-fg shadow-xl"
+        className="flex h-dvh w-full max-w-2xl flex-col overflow-hidden border border-line bg-surface text-fg shadow-xl"
       >
         {/* Шапка */}
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
@@ -327,7 +327,7 @@ function AttemptModalBody({
       {/* Прокручиваемая область — только выбранное задание */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {item && (
-          <TaskDetail
+          <TaskDetail attemptId={attempt.id}
             item={item}
             number={safeIdx + 1}
             inProgress={!!inProgress}
@@ -371,6 +371,7 @@ function AttemptModalBody({
 }
 
 function TaskDetail({
+  attemptId,
   item,
   number,
   inProgress,
@@ -379,6 +380,7 @@ function TaskDetail({
   onOverride,
   onChanged,
 }: {
+  attemptId:string;
   item: AttemptTask;
   number: number;
   inProgress: boolean;
@@ -424,7 +426,7 @@ function TaskDetail({
         </div>
       </details>
 
-      {(task.type === "choice" || task.type === "short" || task.explanation) && (
+      {!inProgress && (task.type === "choice" || task.type === "short" || task.explanation) && (
         <details className="group rounded-lg border border-line bg-bg/60 px-3 py-1.5 text-xs">
           <summary className="flex cursor-pointer list-none items-center gap-1 font-medium text-fg-soft hover:text-fg">
             <ChevronRight size={13} className="transition-transform group-open:rotate-90" />
@@ -521,11 +523,7 @@ function TaskDetail({
 
         {task.type === "code" && (
           <div className="space-y-1.5">
-            {codeText ? (
-              <CodeEditor value={codeText} readOnly minHeight="110px" presentation="dark-panel" />
-            ) : (
-              <p className="text-xs text-fg-soft">Код ещё не написан</p>
-            )}
+            <LiveCode key={task.id} task={task.id} id={attemptId} initial={codeText||task.starter_code} active={inProgress}/>
             {inProgress && item.check && (
               <p className="text-xs text-fg-soft">
                 Проверок по кнопке: {item.check.count} ·{" "}

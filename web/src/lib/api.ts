@@ -172,6 +172,7 @@ const ID = "/api/identity";
 export const identity = {
   features: () => api<{ email_codes: boolean }>(`${ID}/auth/features`, { auth: false }),
   me: () => api<UserInfo>(`${ID}/me`),
+  nameLocked: () => api<boolean>(`${ID}/me/name-locked`),
   updateMe: (data: { name?: PersonName; timezone?: string }) => api<UserInfo>(`${ID}/me`, { method: "PATCH", body: data }),
   setAvatar: (fileId: string | null) => api<UserInfo>(`${ID}/me/avatar`, { method: "PUT", body: { file_id: fileId } }),
   changeEmail: (email: string, password: string) =>
@@ -248,7 +249,10 @@ export const notifications = {
 
 // ---- classroom ----
 
+export type Portraits = Record<string,{url:string|null;at:string|null;online:boolean}>;
 export type Group = {
+  lock_names?: boolean;
+  preview?: {id:string;name:string;url:string|null}[];
   id: string;
   kind: "class" | "group";
   paid: boolean;
@@ -347,7 +351,9 @@ export const colleagues = {
 };
 
 export const classroom = {
-  groups: (archived = false) => api<Group[]>(`${CR}/groups?archived=${archived}`),
+  portraits:(id:string)=>api<Portraits>(`${CR}/groups/${id}/portraits`),
+  grants:(id:string)=>api<{id:string;title:string;permissions:SharePermission[]}[]>(`${CR}/groups/colleagues/${id}/access`),
+  groups: (archived = false, preview = false) => api<Group[]>(`${CR}/groups?archived=${archived}&preview=${preview}`),
   group: (id: string) => api<GroupDetail>(`${CR}/groups/${id}`),
   /** Поделиться классом с коллегой / закрыть доступ (или отказаться от класса коллеги) — решение №57. */
   shareGroup: (id: string, colleagueId: string, permissions: SharePermission[] = []) =>
@@ -357,7 +363,7 @@ export const classroom = {
   unshareGroup: (id: string, colleagueId: string) => api<void>(`${CR}/groups/${id}/shares/${colleagueId}`, { method: "DELETE" }),
   createGroup: (data: { title: string; kind: "class" | "group"; paid: boolean; subject?: string | null }) =>
     api<Group>(`${CR}/groups`, { method: "POST", body: data }),
-  updateGroup: (id: string, data: { title?: string; subject?: string | null; description?: string; paid?: boolean }) =>
+  updateGroup: (id: string, data: { lock_names?:boolean; title?: string; subject?: string | null; description?: string; paid?: boolean }) =>
     api<Group>(`${CR}/groups/${id}`, { method: "PATCH", body: data }),
   archiveGroup: (id: string) => api<Group>(`${CR}/groups/${id}/archive`, { method: "POST" }),
   /** Выйти из аккаунтов всех учеников группы на всех устройствах (оставили вход на школьных компьютерах). */
@@ -383,7 +389,7 @@ export const classroom = {
   requestLink: (identifier: string, group_id?: string | null) =>
     api<Student>(`${CR}/students/requests`, { method: "POST", body: { identifier, group_id } }),
   renameStudent: (id: string, name: PersonName) => api<Student>(`${CR}/students/${id}`, { method: "PATCH", body: { name } }),
-  resetPassword: (id: string) => api<StudentCredentials>(`${CR}/students/${id}/reset-password`, { method: "POST" }),
+  resetPassword: (id: string,password?:string) => api<StudentCredentials>(`${CR}/students/${id}/reset-password`, { method: "POST",body:{password} }),
   setStudentBilling: (id: string, paid: boolean) => api<Student>(`${CR}/students/${id}/billing`, { method: "PUT", body: { paid } }),
   unlinkStudent: (id: string) => api<void>(`${CR}/students/${id}`, { method: "DELETE" }),
 
@@ -745,9 +751,13 @@ export const academic = {
 
 // ---- chat ----
 
-export type Attachment = { id: string; filename: string; mime: string; size: number; url: string | null };
+export type Attachment = { kind?: "photo" | "file" | "voice" | null; id: string; filename: string; mime: string; size: number; url: string | null };
 
+export type ChatPresence = Record<string, { at: string | null; online: boolean }>;
+export type Participant = { id: string; name: string; joined_at: string; read_at: string | null; delivered_at: string | null };
 export type ChatMessage = {
+  edited_at: string | null;
+  reply: { id: string; author_name: string; text: string } | null;
   id: string;
   conversation_id: string;
   author_id: string;
@@ -761,6 +771,7 @@ export type ChatMessage = {
 };
 
 export type Conversation = {
+  muted: boolean;
   id: string;
   kind: "direct" | "group" | "deal" | "support";
   title: string;
@@ -785,21 +796,31 @@ export const chat = {
   conversation: (id: string) => api<Conversation>(`${CH}/conversations/${id}`),
   contacts: () => api<Contact[]>(`${CH}/contacts`),
   openDirect: (userId: string) => api<Conversation>(`${CH}/conversations/direct`, { method: "POST", body: { user_id: userId } }),
-  messages: (id: string, before?: string) =>
-    api<ChatMessage[]>(`${CH}/conversations/${id}/messages?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false) =>
+  activity: () => api<void>("/api/identity/me/activity", { method: "POST" }),
+  presence: () => api<ChatPresence>(`${CH}/presence`),
+  participants: (id: string) => api<Participant[]>(`${CH}/conversations/${id}/participants`),
+  typing: (id: string) => api<void>(`${CH}/conversations/${id}/typing`, { method: "POST" }),
+  mute: (id: string, muted: boolean) => api<void>(`${CH}/conversations/${id}/mute?muted=${muted}`, { method: "PUT" }),
+  edit: (id: string, text: string) => api<void>(`${CH}/messages/${id}`, { method: "PATCH", body: { text } }),
+  delivered: (id: string, at: string) => api<void>(`${CH}/conversations/${id}/delivered`, { method: "POST", body: { at } }),
+  pushKey: () => api<string>(`${CH}/push/key`),
+  subscribe: (body: PushSubscriptionJSON) => api<void>(`${CH}/push/subscription`, { method: "PUT", body }),
+  unsubscribe: (endpoint: string) => api<void>(`${CH}/push/subscription`, { method: "DELETE", body: { endpoint } }),
+  messages: (id: string, before?: string, q = "") =>
+    api<ChatMessage[]>(`${CH}/conversations/${id}/messages?limit=50&q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false, reply_to?: string, attachment_kinds?: Record<string, string>) =>
     api<ChatMessage>(`${CH}/conversations/${id}/messages`, {
       method: "POST",
-      body: { text, attachment_ids: attachmentIds, announcement },
+      body: { text, attachment_ids: attachmentIds, announcement, reply_to, attachment_kinds },
     }),
   attachment: (conversationId: string, fileId: string) =>
     api<Attachment>(`${CH}/conversations/${conversationId}/attachments/${fileId}`),
-  read: async (id: string) => {
-    await api<void>(`${CH}/conversations/${id}/read`, { method: "POST", body: {} });
+  read: async (id: string, at: string) => {
+    await api<void>(`${CH}/conversations/${id}/read`, { method: "POST", body: { at } });
     window.dispatchEvent(new Event(CHAT_READ));
   },
   unpin: (id: string) => api<void>(`${CH}/conversations/${id}/pin`, { method: "DELETE" }),
-  deleteMessage: (id: string) => api<void>(`${CH}/messages/${id}`, { method: "DELETE" }),
+  deleteMessage: (id: string, scope: "me" | "all") => api<void>(`${CH}/messages/${id}?scope=${scope}`, { method: "DELETE" }),
 };
 
 // ---- поддержка (chat) ----
@@ -902,6 +923,7 @@ export type CourseTheme = "classic" | "comics" | "code";
 export type CourseLayout = "feed" | "steps";
 
 export type CourseSummary = {
+  cover_id?:string|null;
   id: string;
   title: string;
   description: string;
@@ -997,11 +1019,11 @@ export const content = {
 
   /** Черновик изменений опубликованного курса: создаёт или возвращает существующий (решение №46). */
   startRevision: (courseId: string) => api<CourseTree>(`${CT}/courses/${courseId}/revision`, { method: "POST" }),
-  createCourse: (data: { title: string; subject_id?: string | null; description?: string; theme?: CourseTheme; layout?: CourseLayout }) =>
+  createCourse: (data: { title: string; subject_id?: string | null; description?: string; theme?: CourseTheme; layout?: CourseLayout; cover_id?:string|null }) =>
     api<CourseTree>(`${CT}/courses`, { method: "POST", body: data }),
   addChild: (parentId: string, title: string) =>
     api<CourseTree>(`${CT}/nodes/${parentId}/children`, { method: "POST", body: { title } }),
-  updateNode: (id: string, data: { title?: string; description?: string; subject_id?: string | null; theme?: CourseTheme; layout?: CourseLayout }) =>
+  updateNode: (id: string, data: { title?: string; description?: string; subject_id?: string | null; theme?: CourseTheme; layout?: CourseLayout; cover_id?:string|null }) =>
     api<CourseTree>(`${CT}/nodes/${id}`, { method: "PATCH", body: data }),
   deleteNode: (id: string) => api<void>(`${CT}/nodes/${id}`, { method: "DELETE" }),
   moveNode: (id: string, direction: "up" | "down") =>
@@ -1388,6 +1410,7 @@ export type DraftBatch = {
 };
 
 export type AttemptBrief = {
+  hand_up: boolean;
   id: string;
   number: number;
   status: "in_progress" | "submitted";
@@ -1413,8 +1436,11 @@ export type AttemptBrief = {
   task_statuses?: TaskDotStatus[] | null;
 };
 export type Assignment = {
+  is_module: boolean;
+  hands_enabled: boolean;
+  paused_at: string | null;
   id: string;
-  test_id: string;
+  test_id: string | null;
   /** Название назначения — его видят ученики. */
   title: string;
   /** Название теста на момент назначения — для педагога. */
@@ -1480,7 +1506,7 @@ export type AssignmentUpdate = {
 };
 export type AssignmentPart = {
   variant: number | null;
-  test_id: string;
+  test_id: string | null;
   test_title: string;
   items: { task_id: string; number: number; title: string; points: number }[];
   /** Баллы в тесте сейчас — по тем же заданиям (null — задачу убрали из теста). */
@@ -1520,6 +1546,7 @@ export type AssignInput = {
   variants?: Record<string, number>;
 };
 export type AttemptTask = {
+  teacher_version: number;
   task: TaskFull;
   points: number;
   answer: Submission["answer"] | null;
@@ -1545,6 +1572,10 @@ export type CodeCheck = {
   passed_once: boolean;
 };
 export type Attempt = {
+  paused_at: string | null;
+  hands_enabled: boolean;
+  hand_up: boolean;
+  module_session?: {practice?:boolean;course_title:string; section_title:string; layout:string; materials:(Material & {step:number})[]} | null;
   id: string;
   assignment_id: string;
   /** Самостоятельное прохождение: без проверки педагогом. */
@@ -1596,7 +1627,18 @@ export type SolveView = { task: TaskFull; submissions: Submission[]; solved: boo
 
 const AS = "/api/assessment";
 
+export type Revision = {version:number; code:string; teacher:boolean; at:string};
+export type LiveState = {enabled:boolean; hand:boolean; paused:boolean; finished:boolean; edits: Record<string,{version:number; code:string}>};
 export const assessment = {
+  portraits:(id:string)=>api<Portraits>(`${AS}/assignments/${id}/portraits`),
+  grants:(id:string)=>api<{id:string;title:string}[]>(`${AS}/colleagues/${id}/access`),
+  moduleLesson: (id:string, target_id:string) => api<Assignment>(`${AS}/modules/${id}/sessions`, {method:"POST",body:{target_id,target_type:"group"}}),
+  control: (id:string, param:string) => api<void>(`${AS}/assignments/${id}/control?${param}`, {method:"PUT"}),
+  guide: (id:string) => api<TaskFull[][]>(`${AS}/assignments/${id}/guide`),
+  hand: (id:string, raised:boolean) => api<boolean>(`${AS}/attempts/${id}/hand?raised=${raised}`, {method:"PUT"}),
+  live: (id:string) => api<LiveState>(`${AS}/attempts/${id}/live`),
+  codeHistory: (id:string, task:string, after:number) => api<Revision[]>(`${AS}/attempts/${id}/code/${task}?after=${after}`),
+  editCode: (id:string,task:string,code:string,base:number) => api<number>(`${AS}/attempts/${id}/code/${task}?base=${base}`,{method:"PUT",body:{code}}),
   saveEgeTasks: (tasks: TaskInput[]) => api<TaskFull[]>(`${AS}/tasks/import-ege/save`, { method: "POST", body: tasks }),
   parseEgePdf: async (file: File) => {
     const path = `${AS}/tasks/import-ege`;
@@ -1693,6 +1735,7 @@ export const assessment = {
       grade_level?: string;
       offset?: number;
       limit?: number;
+      modules?: boolean;
       /** Педагогу: mine — выданные им; class — все работы класса target_id от всех его педагогов (решение №61). */
       scope?: "mine" | "class";
     } = {},
@@ -1730,14 +1773,16 @@ export const assessment = {
     api<void>(`${AS}/attempts/${attemptId}/proctor-events`, { method: "POST", body: { kind } }),
   proctorEvents: (attemptId: string) => api<{ kind: string; at: string }[]>(`${AS}/attempts/${attemptId}/proctor-events`),
   attempt: (id: string) => api<Attempt>(`${AS}/attempts/${id}`),
-  checkCode: (attemptId: string, taskId: string, code: string) =>
-    api<Attempt>(`${AS}/attempts/${attemptId}/tasks/${taskId}/check`, { method: "POST", body: { code } }),
+  checkLesson: (attemptId: string, taskId: string) =>
+    api<boolean>(`${AS}/attempts/${attemptId}/tasks/${taskId}/practice`, {method:"POST"}),
+  checkCode: (attemptId: string, taskId: string, code: string, teacher_version = 0) =>
+    api<Attempt>(`${AS}/attempts/${attemptId}/tasks/${taskId}/check`, { method: "POST", body: { code, teacher_version } }),
   attemptStatus: (id: string) =>
     api<{ status: "in_progress" | "submitted"; screen_ok: boolean; finished_by_teacher: boolean }>(`${AS}/attempts/${id}/status`),
   /** Педагог завершает работу ученика досрочно. */
   finishAttempt: (id: string) => api<Attempt>(`${AS}/attempts/${id}/finish`, { method: "POST" }),
-  saveAnswer: (attemptId: string, taskId: string, answer: Submission["answer"], fileIds: string[] = []) =>
-    api<Attempt>(`${AS}/attempts/${attemptId}/answers/${taskId}`, { method: "PUT", body: { answer, file_ids: fileIds } }),
+  saveAnswer: (attemptId: string, taskId: string, answer: Submission["answer"], fileIds: string[] = [], teacher_version = 0) =>
+    api<Attempt>(`${AS}/attempts/${attemptId}/answers/${taskId}`, { method: "PUT", body: { answer, file_ids: fileIds, teacher_version } }),
   nextTask: (attemptId: string) => api<Attempt>(`${AS}/attempts/${attemptId}/next`, { method: "POST" }),
   submitAttempt: (attemptId: string) => api<Attempt>(`${AS}/attempts/${attemptId}/submit`, { method: "POST" }),
   /** Удалить назначенный тест целиком (попытки и оценки в журнале — тоже). */

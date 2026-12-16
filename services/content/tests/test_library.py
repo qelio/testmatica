@@ -302,6 +302,10 @@ async def test_internal_modules_lookup(client):
     assert (found[0]["course_status"], found[0]["owner_id"]) == ("private", str(t))
     foreign = (await client.post("/internal/modules/lookup", json={"module_ids": [m1], "user_id": str(other)}, headers=internal)).json()
     assert foreign[0]["usable"] is False
+    endpoint = f"/internal/modules/{m1}/session"
+    assert (await client.get(endpoint, params={"user_id": str(other)}, headers=internal)).json() is None
+    snapshot = (await client.get(endpoint, params={"user_id": str(t)}, headers=internal)).json()
+    assert snapshot["materials"][0]["kind"] == "text" and snapshot["materials"][0]["step"] == 0
     assert (await client.post("/internal/modules/lookup", json={"module_ids": [m1], "user_id": str(t)})).status_code in (401, 403)
 
 
@@ -411,8 +415,8 @@ async def test_numbered_module_materials_survive_revision(client, fakes):
     assert dup_task.status_code == 409 and dup_task.json()["error"]["code"] == "task_already_exists"
     # На другом подразделе (step_id=None) своя карточка разрешена, но перенести её в занятый step нельзя.
     first_card = await client.post(f"{endpoint}/materials", json=card | {"step_id": None, "title": "Правило"}, headers=headers)
-    assert first_card.status_code == 201
-    assert (await client.patch(f"/materials/{first_card.json()['id']}", json={"step_id": step}, headers=headers)).status_code == 409
+    assert first_card.status_code == 409  # В первом шаге уже есть текстовая теория.
+    assert (await client.patch(f"/materials/{material}", json={"step_id": step}, headers=headers)).status_code == 409
     assert (await client.delete(f"{endpoint}/steps/{step}", headers=headers)).status_code == 409
 
     decision = {"kind": "course", "author_id": str(teacher), "moderator_id": str(moderator), "decision": "approve", "comment": None}
@@ -435,12 +439,12 @@ async def test_numbered_module_materials_survive_revision(client, fakes):
     assert [item["id"] for item in updated_preview["materials"] if item["solved"]] == [first_task["id"]]
     draft_text = next(item for item in preview["materials"] if item["kind"] == "text")
     moved = await client.patch(f"/materials/{draft_text['id']}", json={"step_id": step}, headers=headers)
-    assert moved.json()["step_id"] == step
+    assert moved.status_code == 409  # Перенос текста к карточке тоже запрещён.
     before = (await client.get(endpoint)).json()
     assert next(item for item in before["materials"] if item["id"] == material)["step_id"] is None
     await client.post(f"/courses/{draft['id']}/submit", headers=headers)
     await apply(handlers.on_moderation_decision, "moderation.decision.made", ref_id=draft["id"], **decision)
     published = (await client.get(endpoint)).json()
     assert published["course_layout"] == "steps" and published["steps"] == [step]
-    assert [item["collapsed_by_default"] for item in published["materials"] if item["kind"] == "card"] == [False, True]
-    assert [item["id"] for item in published["materials"] if item["step_id"] == step][-1] == material
+    assert [item["collapsed_by_default"] for item in published["materials"] if item["kind"] == "card"] == [False]
+    assert next(item for item in published["materials"] if item["id"] == material)["step_id"] is None

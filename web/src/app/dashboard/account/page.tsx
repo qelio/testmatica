@@ -1,5 +1,6 @@
 "use client";
 
+import { avatarTone } from "@/lib/avatar";
 import { useState } from "react";
 
 import { AvatarUploadButton } from "@/components/avatar-cropper";
@@ -8,7 +9,7 @@ import { NameFields, nameOf, sameName } from "@/components/name-fields";
 import { Alert, Badge, Button, CodeStep, Field, Select, Spinner } from "@/components/ui";
 import { identity, uploadFile, type UserInfo } from "@/lib/api";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
-import { errorText } from "@/lib/hooks";
+import { errorText, useLoad } from "@/lib/hooks";
 import { zonesWith } from "@/lib/timezones";
 
 
@@ -89,7 +90,7 @@ function AvatarBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserI
     >
       {feedback}
       <div className="flex flex-wrap items-center gap-4">
-        <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full bg-brand/15 text-2xl font-semibold text-brand-text">
+        <span className={`grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full text-2xl font-semibold ${avatarTone(user.full_name)}`}>
           {user.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />
@@ -124,6 +125,7 @@ function AvatarBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserI
 }
 
 function ProfileBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserInfo) => void }) {
+  const lock = useLoad(() => user.roles.includes("student") ? identity.nameLocked() : Promise.resolve(false), [user.id]);
   const [name, setName] = useState(() => nameOf(user));
   const [tz, setTz] = useState(user.timezone);
   const { run, busy, feedback } = useAction();
@@ -141,7 +143,10 @@ function ProfileBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: User
           });
         }}
       >
-        <NameFields value={name} onChange={setName} />
+        <fieldset disabled={!!lock.data} className="disabled:opacity-70">
+          <NameFields value={name} onChange={setName} />
+        </fieldset>
+        {lock.data && <p className="text-xs text-fg-soft">Педагог ограничил изменение ФИО в классе.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Select label="Часовой пояс" value={tz} onChange={(e) => setTz(e.target.value)}>
             {zones.map(([z, title]) => (

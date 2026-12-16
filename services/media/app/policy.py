@@ -15,7 +15,7 @@ VIDEO = {".mp4", ".webm", ".mov"}
 AUDIO = {".mp3", ".ogg", ".wav", ".m4a"}
 
 # Эти типы браузер может показать прямо на странице; остальные отдаются только как скачивание.
-INLINE = IMAGES | {".pdf"} | VIDEO | AUDIO
+INLINE = IMAGES | {".pdf", ".weba"} | VIDEO | AUDIO
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class Purpose:
 
 
 PURPOSES: dict[str, Purpose] = {
-    "chat_attachment": Purpose(20 * MB, frozenset(IMAGES | DOCUMENTS | ARCHIVES | CODE | AUDIO), "вложение в чат"),
+    "chat_attachment": Purpose(20 * MB, frozenset(IMAGES | DOCUMENTS | ARCHIVES | CODE | AUDIO | {".weba"}), "вложение в чат"),
     "answer": Purpose(20 * MB, frozenset(IMAGES | DOCUMENTS | ARCHIVES | CODE), "файл с ответом"),
     "material": Purpose(500 * MB, frozenset(IMAGES | DOCUMENTS | VIDEO | AUDIO | ARCHIVES), "учебный материал"),
     "avatar": Purpose(5 * MB, frozenset(IMAGES), "фото профиля"),

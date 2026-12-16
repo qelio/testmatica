@@ -7,7 +7,7 @@ import { useState } from "react";
 import { AdminContentActions } from "@/components/admin-content";
 import { ThemePicker, ThemeScope } from "@/components/theme-scope";
 import { Alert, Badge, Button, EmptyState, Field, Modal, Select, Spinner } from "@/components/ui";
-import { classroom, content, type CourseLayout, type CourseStatus, type CourseTheme, type CourseTree } from "@/lib/api";
+import { contentFileUrl, uploadFile, classroom, content, type CourseLayout, type CourseStatus, type CourseTheme, type CourseTree } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { errorText, useLoad } from "@/lib/hooks";
 
@@ -381,6 +381,7 @@ export function CourseDetailsModal({
   const [title, setTitle] = useState(course?.title ?? "");
   const [subjectId, setSubjectId] = useState(course?.subject?.id ?? "");
   const [description, setDescription] = useState(course?.description ?? "");
+  const [cover,setCover]=useState(course?.cover_id??null);
   const [layout, setLayout] = useState<CourseLayout>(course?.layout ?? "feed");
   const [theme, setTheme] = useState<CourseTheme>(course?.theme ?? "classic");
   const [error, setError] = useState<string>();
@@ -394,7 +395,7 @@ export function CourseDetailsModal({
           setBusy(true);
           setError(undefined);
           try {
-            const data = { title, subject_id: subjectId || null, description, theme, layout };
+            const data = { cover_id:cover,title, subject_id: subjectId || null, description, theme, layout };
             const saved = course ? await content.updateNode(course.id, data) : await content.createCourse(data);
             onSaved(saved.id);
           } catch (err) {
@@ -406,6 +407,21 @@ export function CourseDetailsModal({
       >
         {error && <Alert>{error}</Alert>}
         <Field label="Название" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center gap-3">
+            <label className="cursor-pointer rounded-xl bg-muted px-3 py-2 font-medium">{cover?"Заменить обложку":"Добавить обложку"}
+              <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={async e=>{
+                const file=e.target.files?.[0]; if(!file)return;
+                setBusy(true);setError(undefined);
+                try{setCover((await uploadFile(file,"content")).id);}catch(err){setError(errorText(err));}finally{setBusy(false);}
+              }}/>
+            </label>
+            {cover && <button type="button" onClick={()=>setCover(null)}>Убрать</button>}
+            <span className="text-xs text-fg-soft">JPG, PNG, WebP · 3∶1</span>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- превью файла из media */}
+          {cover && <img alt="Обложка курса" src={contentFileUrl(cover)} className="aspect-[3/1] w-full rounded-xl object-cover"/>}
+        </div>
         <Select label="Предмет" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
           <option value="">Не выбран</option>
           {subjects.data?.map((s) => (
