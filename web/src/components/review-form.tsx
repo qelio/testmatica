@@ -71,3 +71,15 @@ export function ReviewForm({
     </form>
   );
 }
+
+
+/** Для автоматически проверенных заданий урока ручная коррекция необязательна. */
+export function ReviewCorrection({ lesson, children }: { lesson: boolean; children: React.ReactNode }) {
+  if (!lesson) return children;
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer py-1 text-fg-soft hover:text-brand-text">Изменить результат вручную</summary>
+      {children}
+    </details>
+  );
+}

@@ -1,11 +1,11 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 
 from app import attempts, handlers
 from app.deps import db
-from app.models import Assignment, Attempt, Task
+from app.models import Assignment, Attempt, Submission, Task
 from app.models import Test as Quiz
 
 from .conftest import CHOICE, CODE, LONG, SHORT, apply, bearer, link, outbox, run_code_checks, student
@@ -883,6 +883,8 @@ async def test_result_after_review(client, fakes):
     attempt = (await client.post(f"/assignments/{a['id']}/start", headers=student(olya))).json()
     right = next(o["id"] for o in (await client.get(f"/tasks/{tasks[0]['id']}", headers=bearer(teacher))).json()["options"] if o["is_correct"])
     await answer(client, attempt, tasks[0], olya, option_ids=[right])
+    practice = f"/attempts/{attempt['id']}/tasks/{tasks[0]['id']}/practice"
+    assert (await client.post(practice, headers=student(olya))).status_code == 403
     done = (await client.post(f"/attempts/{attempt['id']}/submit", headers=student(olya))).json()
     assert not done["checked"] and done["grade"] is None and done["score"] is None
     # До проверки ученик не видит и «верно/неверно», и разбор; педагог — видит.
@@ -1338,6 +1340,8 @@ async def test_module_lesson_separate_and_frozen(client, fakes):
     assert after["task_statuses"] == ["correct"] and after["answered"] == 1
     assert (await answer(client, attempt, task, pupil, option_ids=[])).status_code == 200
     assert (await progress())["task_statuses"] == ["correct"]
+    teacher_view = (await client.get(f"/attempts/{attempt['id']}", headers=bearer(teacher))).json()["tasks"][0]
+    assert teacher_view["practice_correct"] is None and teacher_view["practice_best"] is True
     progress_body = {"user_id": str(pupil), "tasks": {material_id: task["id"], str(uuid4()): task["id"]}}
     url = "/internal/tasks/practice-progress"
     assert (await client.post(url, json=progress_body, headers=INTERNAL)).json() == [material_id]
@@ -1371,3 +1375,89 @@ async def test_live_code_deferred_results(client, fakes):
     assert row["check"]["status"] == "hidden" and not row["task"]["explanation"]
     assert row["check"]["failed_test"] is None and row["check"]["failed"] is None
     assert (await client.get(f"{path}/code/{task['id']}/my-checks", headers=student(pupil))).status_code == 403
+
+
+async def test_module_feedback_ignores_legacy_test_settings(client, fakes):
+    teacher, pupil = uuid4(), uuid4()
+    group = await group_of(fakes, teacher, pupil)
+    module = fakes.module(teacher, theme="code")
+    choice, short = (await make_tasks(client, teacher))[:2]
+    fakes.modules[module].update(layout="steps", subject_id=None, materials=[
+        {"id": str(uuid4()), "title": task["title"], "kind": "task", "step": step, "task_id": task["id"]}
+        for step, task in enumerate((choice, short))
+    ])
+    work = (await client.post(f"/modules/{module}/sessions", headers=bearer(teacher), json={
+        "target_type": "group", "target_id": group, "result_after_review": True,
+    })).json()
+    assert not work["result_after_review"] and not work["needs_review"]
+    headers = student(pupil)
+    attempt = (await client.post(f"/assignments/{work['id']}/start", headers=headers)).json()
+    # Уже начатый урок, у которого в старой версии включили отложенную проверку.
+    async with db.sessionmaker() as session, session.begin():
+        lesson = await session.get(Assignment, UUID(work["id"]))
+        lesson.result_after_review = True
+    path = f"/attempts/{attempt['id']}"
+    right = next(o["id"] for o in choice["options"] if o["is_correct"])
+    wrong = next(o["id"] for o in choice["options"] if not o["is_correct"])
+    for i, (task, first, second) in enumerate((
+        (choice, {"option_ids": [wrong]}, {"option_ids": [right]}),
+        (short, {"text": "35"}, {"text": "3.5"}),
+    )):
+        url = f"{path}/tasks/{task['id']}/practice"
+        assert (await client.post(url, headers=bearer(teacher))).status_code == 403
+        for data, expected in ((first, False), (second, True)):
+            saved = (await answer(client, attempt, task, pupil, **data)).json()
+            assert saved["module_session"]["practice"] and not saved["needs_review"]
+            assert saved["tasks"][i]["practice_correct"] is None
+            assert (await client.post(url, headers=headers)).json() is expected
+            current = (await client.get(path, headers=headers)).json()["tasks"][i]
+            assert current["practice_correct"] is expected
+            assert not current["task"]["answers"] and all(o["is_correct"] is None for o in current["task"]["options"])
+    closed = (await client.post(f"/assignments/{work['id']}/close", headers=bearer(teacher))).json()
+    assert closed["students"][0]["attempts"][0]["task_statuses"] == ["correct", "correct"]
+    assert not (await client.get(path, headers=headers)).json()["results_hidden"]
+
+
+async def test_module_autocheck_at_close_and_restore_missing(client, fakes):
+    teacher, pupil = uuid4(), uuid4()
+    staff, headers = bearer(teacher), student(pupil)
+    group = await group_of(fakes, teacher, pupil)
+    module = fakes.module(teacher, theme="code")
+    tasks = [(await client.post("/tasks", json=body, headers=staff)).json()
+             for body in (SHORT, SHORT, CHOICE, SHORT, CODE, SHORT)]
+    fakes.modules[module].update(layout="steps", subject_id=None, materials=[
+        {"id": str(uuid4()), "title": task["title"], "kind": "task", "step": step, "task_id": task["id"]}
+        for step, task in enumerate(tasks)
+    ])
+    work = (await client.post(f"/modules/{module}/sessions", headers=staff,
+                              json={"target_type": "group", "target_id": group})).json()
+    root = f"/assignments/{work['id']}"
+    attempt = (await client.post(root + "/start", headers=headers)).json()
+    path = f"/attempts/{attempt['id']}"
+    wrong = next(o["id"] for o in tasks[2]["options"] if not o["is_correct"])
+    await answer(client, attempt, tasks[0], pupil, text="3,50")
+    await answer(client, attempt, tasks[1], pupil, text="35")
+    check = f"{path}/tasks/{tasks[1]['id']}/practice"
+    assert (await client.post(check, headers=headers)).json() is False
+    await answer(client, attempt, tasks[1], pupil, text="3.5")
+    await answer(client, attempt, tasks[2], pupil, option_ids=[wrong])
+    await answer(client, attempt, tasks[3], pupil, text="   ")
+    await answer(client, attempt, tasks[4], pupil, code="print(1)")
+    await answer(client, attempt, tasks[5], pupil, text="3.5")
+    closed = (await client.post(root + "/close", headers=staff)).json()["students"][0]["attempts"][0]
+    assert closed["checked"] and closed["score"] == 3 and closed["grade"] is None
+    assert closed["task_statuses"] == ["correct", "correct", "incorrect", "empty", "empty", "correct"]
+    # Ручная поправка педагога должна пережить восстановление других ответов.
+    assert (await client.post(path + "/review", json={"tasks": {tasks[5]["id"]: False}}, headers=staff)).status_code == 200
+    async with db.sessionmaker() as session, session.begin():
+        await session.execute(delete(Submission).where(
+            Submission.context_id == UUID(attempt["id"]), Submission.context_type == "assignment",
+            Submission.task_id.in_([UUID(task["id"]) for task in tasks[:3]]),
+        ))
+        await attempts.recompute(session, await session.get(Attempt, UUID(attempt["id"])))
+        assert await attempts.restore_module_answers(session) == 3
+        assert await attempts.restore_module_answers(session) == 0
+    restored = (await client.get(path, headers=staff)).json()
+    assert restored["checked"] and restored["score"] == 2 and restored["grade"] is None
+    assert restored["tasks"][5]["result"]["reviewed_at"]
+    assert restored["tasks"][5]["result"]["status"] == "incorrect"

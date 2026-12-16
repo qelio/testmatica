@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -29,14 +30,66 @@ export function ModuleLaunch({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const groups = useLoad(() => (open ? classroom.groups() : Promise.resolve([])), [open]);
   const router = useRouter();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    const panel = menu.current;
+    if (!open || !button || !panel) return;
+
+    // После переноса кнопка может оказаться у любого края рабочей области.
+    const bounds = { boundary: button.closest("main") ?? document.documentElement, padding: 8 };
+    const stop = autoUpdate(button, panel, () => {
+      void computePosition(button, panel, {
+        placement: "bottom-start",
+        middleware: [
+          offset(6),
+          flip(bounds),
+          shift(bounds),
+          size({
+            ...bounds,
+            apply({ availableHeight, availableWidth }) {
+              panel.style.maxHeight = `${Math.max(0, Math.min(288, availableHeight))}px`;
+              panel.style.maxWidth = `${Math.max(0, availableWidth)}px`;
+            },
+          }),
+        ],
+      }).then(({ x, y }) => {
+        Object.assign(panel.style, { left: `${x}px`, top: `${y}px`, visibility: "visible" });
+      });
+    });
+    function dismiss(event: Event) {
+      if (event.target instanceof Node && !panel?.contains(event.target) && !button?.contains(event.target)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        button?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      stop();
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
   return (
     <div className="relative">
-      <button className={action} onClick={() => setOpen(!open)}>
+      <button ref={trigger} type="button" aria-expanded={open} className={action} onClick={() => {
+        setError("");
+        setOpen(!open);
+      }}>
         <Play size={15} />
         Начать урок
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-2 max-h-72 w-64 overflow-auto rounded-xl border border-line bg-surface p-2 shadow-lg">
+        <div ref={menu} className="invisible absolute left-0 top-0 z-30 w-64 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-2 shadow-lg">
           <p className="px-2 py-1 text-xs text-fg-soft">Выберите класс для урока</p>
           {(error || groups.error) && <Alert>{error || groups.error}</Alert>}
           {groups.data?.length === 0 && <p className="p-2 text-sm">Добавьте класс с учениками</p>}
@@ -44,7 +97,7 @@ export function ModuleLaunch({ id }: { id: string }) {
             <button
               disabled={busy}
               key={g.id}
-              className="block w-full rounded-lg p-2 text-left text-sm hover:bg-muted"
+              className="block w-full rounded-lg p-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-muted"
               onClick={async () => {
                 setBusy(true);
                 try {

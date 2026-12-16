@@ -143,6 +143,7 @@ async def start_module(module_id: UUID, body: AssignIn, principal: Principal = D
     if not module or body.variant_test_ids:
         raise ApiError(422, "invalid_module", "Модуль недоступен или выбраны варианты")
     body.grade_to_journal = False
+    body.result_after_review = False
     return await _issue(None, body, principal, session, module)
 
 
@@ -302,7 +303,7 @@ async def _task_statuses(session: AsyncSession, rows: list[Attempt], assignment:
                 else:
                     ans, files, verdict, kind, starter = drafts.get((t.id, tid), ({}, [], None, None, None))
                     # На практикуме учитываем нажатие «Проверить», а не открытие редактора.
-                    if assignment.module_session and not assignment.result_after_review and kind != LONG:
+                    if assignment.module_session and kind != LONG:
                         statuses.append("empty" if verdict is None else "correct" if verdict else "incorrect")
                         continue
                     if kind == CODE and (attempts.code_check(assignment, t.student_id, raw_tid) == CODE_LIVE
@@ -431,7 +432,7 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
                        max_score=sum(i["points"] for i in v["items"]), settings=v.get("settings", a.settings))
             for n, v in enumerate(a.variants, 1)
         ] if a.variants and teacher_view else None,
-        needs_review=attempts.needs_review(a, None if teacher_view else p.user_id), result_after_review=a.result_after_review,
+        needs_review=attempts.needs_review(a, None if teacher_view else p.user_id), result_after_review=a.defer_results,
         grade_to_journal=a.grade_to_journal,
         grade_type_id=a.grade_type_id, created_at=a.created_at, students=students, can_start=can_start, server_time=now,
     )
@@ -661,7 +662,7 @@ async def update_assignment(
     recount = False
     if not a.module_session and body.grade_scale is not None and body.grade_scale.stored() != a.grade_scale:
         a.grade_scale, recount = body.grade_scale.stored(), True
-    if body.result_after_review is not None and body.result_after_review != a.result_after_review:
+    if not a.module_session and body.result_after_review is not None and body.result_after_review != a.result_after_review:
         a.result_after_review, recount = body.result_after_review, True
 
     # Баллы — по вариантам: у каждого свой список по порядку заданий.
@@ -915,7 +916,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
     # В снимке хранятся только идентификаторы. Ссылки подписываются заново при открытии урока.
     lesson = deepcopy(a.module_session)
     if lesson:
-        lesson["practice"] = not a.result_after_review
+        lesson["practice"] = True
     attachments = [m["file"] for m in lesson["materials"] if m.get("file")] if lesson else []
     urls = await _file_urls([*subs.values(), *[_Files(d.files) for d in drafts.values()], _Files(attachments)])
     for attachment in attachments:
@@ -926,7 +927,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
     settings = attempts.settings_for(a, t.student_id)
     per_task = settings.get("time_mode") == "per_task"
     # «Оценка после проверки педагогом» (решение №49): до проверки ученик не видит ни итога, ни «верно/неверно», ни разбора.
-    hidden = not teacher_view and a.result_after_review and t.reviewed_at is None
+    hidden = not teacher_view and a.defer_results and t.reviewed_at is None
 
     out: list[AttemptTask] = []
     for n, task_id in enumerate(t.task_order):
@@ -947,7 +948,11 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         answer = sub.answer if sub else (draft.answer if draft else None)
         files = sub.files if sub else (draft.files if draft else [])
         out.append(AttemptTask(
-            practice_correct=any(r.status == CORRECT for r in checks[task.id]) if teacher_view and task.id in checks else None,
+            practice_correct=draft.practice_correct if lesson and draft else None,
+            practice_best=(
+                any(r.status == CORRECT for r in checks[task.id])
+                if lesson and teacher_view and task.id in checks else None
+            ),
             teacher_version=teacher_versions.get(task.id, 0), task=view, points=points.get(task_id, 1), answer=answer,
             files=[FileRef(**f, url=urls.get(f["id"])) for f in files],
             locked=submitted or (per_task and n < t.current_index), solution_file=task_id in with_file,
@@ -1069,7 +1074,7 @@ async def check_lesson_answer(attempt_id: UUID, task_id: UUID, principal: Princi
                               session: AsyncSession = Depends(db.session)) -> bool:
     """Проверяем сохранённый ответ в уроке, не создавая итоговую отправку и не раскрывая ключ."""
     t, a, staff = await _attempt(session, attempt_id, principal, lock=True)
-    if staff or not a.module_session or a.result_after_review or str(task_id) not in t.task_order:
+    if staff or not a.module_session or str(task_id) not in t.task_order:
         raise ApiError(403, "disabled", "Проверка недоступна")
     _running(a)
     if not await _synced(session, t, a):
@@ -1366,7 +1371,7 @@ async def own_code_runs(attempt_id: UUID, task_id: UUID, offset: int = Query(0, 
     t, a, is_teacher = await _attempt(session, attempt_id, principal)
     if is_teacher or str(task_id) not in t.task_order or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
         raise ApiError(404, "missing", "Задание недоступно")
-    if a.result_after_review and t.reviewed_at is None:
+    if a.defer_results and t.reviewed_at is None:
         raise ApiError(403, "hidden", "Результаты откроются после проверки")
     runs = (await session.scalars(select(Submission).join(Task, Task.id == Submission.task_id).where(
         Task.type == CODE, Submission.context_type == "check", Submission.context_id == t.id,

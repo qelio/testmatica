@@ -1548,6 +1548,7 @@ export type AssignInput = {
 };
 export type AttemptTask = {
   practice_correct?: boolean | null;
+  practice_best?: boolean | null;
   teacher_version: number;
   task: TaskFull;
   points: number;

@@ -406,6 +406,11 @@ class Assignment(Base):
 
     students: Mapped[list["AssignmentStudent"]] = relationship(lazy="selectin", cascade="all, delete-orphan")
 
+    @property
+    def defer_results(self) -> bool:
+        """В старых уроках мог сохраниться флаг отложенной проверки теста."""
+        return not self.module_session and self.result_after_review
+
 
 class AssignmentStudent(Base):
     """Кому выдано. allowed_attempts — попытки сверх max_attempts работы (растут при переназначении)."""

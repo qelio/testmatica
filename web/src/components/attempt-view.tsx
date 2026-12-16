@@ -8,7 +8,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
 import { MaterialView } from "@/components/material-view";
 import { Markdown } from "@/components/markdown";
-import { ReviewForm } from "@/components/review-form";
+import { ReviewCorrection, ReviewForm } from "@/components/review-form";
 import { defaultRobotConfig } from "@/components/robot/robot-editor";
 import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { CodeHistory, CodeLimits, CodeSubmit, CodeCheckConsole, FailedTestDetails, resultText } from "@/components/task-solver";
@@ -198,7 +198,6 @@ type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
 function AnswerInput({
   active,
   lesson,
-  practice,
   remote,
   item,
   attemptId,
@@ -210,7 +209,6 @@ function AnswerInput({
   attemptId: string;
   active:boolean;
   lesson?: boolean;
-  practice?: boolean;
   remote?: {version:number;code:string};
   onSave: (answer: Answer, fileIds: string[], teacherVersion:number) => Promise<AttemptTask | undefined>;
   onStateChange: (taskId: string, state: SaveState) => void;
@@ -220,7 +218,8 @@ function AnswerInput({
   // Если в sessionStorage остался несохранённый после обрыва сети черновик — восстанавливаем его.
   const [local] = useState(() => readLocalDraft(attemptId, task.id));
   const restoredDraft = local?.answer;
-  const [verdict, setVerdict] = useState<boolean>();
+  const [verdict, setVerdict] = useState<boolean | undefined>(restoredDraft ? undefined : item.practice_correct ?? undefined);
+  const [checkError, setCheckError] = useState<string>();
   const [evaluating, setEvaluating] = useState(false);
   const [selected, setSelected] = useState<string[]>(restoredDraft?.option_ids ?? item.answer?.option_ids ?? []);
   const [text, setText] = useState(restoredDraft?.text ?? item.answer?.text ?? "");
@@ -359,6 +358,7 @@ function AnswerInput({
     clearTimeout(retryRef.current);
     retryRef.current = undefined;
     setVerdict(undefined);
+    setCheckError(undefined);
     const rev = latestRevRef.current + 1;
     latestRevRef.current = rev;
     pendingRef.current = { answer, fileIds, rev };
@@ -440,6 +440,36 @@ function AnswerInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote, state]);
 
+  const canCheck = lesson && (task.type === "choice" || task.type === "short" || task.type === "robot");
+  const empty = task.type === "choice" ? selected.length === 0 : task.type === "short" ? !text.trim() : !code.trim();
+
+  async function checkAnswer() {
+    if (!canCheck || empty || evaluating) return;
+    const rev = latestRevRef.current;
+    setEvaluating(true);
+    setCheckError(undefined);
+    try {
+      if (!await flushNow() || latestRevRef.current !== rev) return;
+      const correct = await assessment.checkLesson(attemptId, task.id);
+      if (latestRevRef.current === rev) setVerdict(correct);
+    } catch (e) {
+      if (latestRevRef.current === rev) setCheckError(errorText(e));
+    } finally {
+      setEvaluating(false);
+    }
+  }
+
+  const checkControls = canCheck && (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <Button type="button" className="h-9! px-3! text-sm!" disabled={empty} loading={evaluating} onClick={checkAnswer}>
+        Проверить ответ
+      </Button>
+      <span role="status" className={checkError || verdict === false ? "text-danger" : "text-ok"}>
+        {checkError ?? (verdict === undefined ? "" : verdict ? "Верно" : "Неверно. Попробуйте ещё раз")}
+      </span>
+    </div>
+  );
+
   return (
     <div className="space-y-2">
       {task.type === "choice" && (
@@ -466,20 +496,29 @@ function AnswerInput({
         </fieldset>
       )}
       {task.type === "short" && (
-        <input
-          value={text}
-          maxLength={500}
-          onChange={(e) => {
-            setText(e.target.value);
-            enqueue({ text: e.target.value });
-          }}
-          onBlur={() => {
-            if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
-          }}
-          placeholder="Ваш ответ"
-          aria-label="Ответ"
-          className="h-11 w-full max-w-sm rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            onKeyDown={(e) => {
+              if (canCheck && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void checkAnswer();
+              }
+            }}
+            value={text}
+            maxLength={500}
+            onChange={(e) => {
+              setText(e.target.value);
+              enqueue({ text: e.target.value });
+            }}
+            onBlur={() => {
+              if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
+            }}
+            placeholder="Ваш ответ"
+            aria-label="Ответ"
+            className={`${lesson ? "h-9 max-w-xs rounded-lg text-sm" : "h-11 max-w-sm rounded-xl"} w-full border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20`}
+          />
+          {checkControls}
+        </div>
       )}
       {task.type === "long" && (
         <div className="space-y-2">
@@ -512,23 +551,7 @@ function AnswerInput({
           }}
         />
       )}
-      {practice && task.type !== "code" && task.type !== "long" && (
-        <div className="flex items-center gap-3 text-sm">
-          <Button variant="secondary" loading={evaluating} onClick={async()=>{
-            const rev = latestRevRef.current;
-            setEvaluating(true);
-            try {
-              if (!await flushNow()) return;
-              const correct = await assessment.checkLesson(attemptId, task.id);
-              if (latestRevRef.current === rev) setVerdict(correct);
-            } catch (e) { setError(errorText(e)); }
-            finally { setEvaluating(false); }
-          }}>Проверить ответ</Button>
-          {verdict !== undefined && <span aria-live="polite" className={verdict ? "text-ok" : "text-danger"}>
-            {verdict ? "Верно" : "Попробуйте ещё раз"}
-          </span>}
-        </div>
-      )}
+      {task.type !== "short" && checkControls}
       {withFiles && (
         <div className={`flex flex-wrap items-center gap-2 ${item.solution_file ? "rounded-xl border border-dashed border-line px-3 py-2.5" : ""}`}>
           {files.map((f) => (
@@ -562,7 +585,7 @@ function AnswerInput({
       )}
       <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs text-fg-soft" aria-live="polite">
         {state === "saving" && <span>Сохраняю…</span>}
-        {state === "saved" && <span className="text-ok">Ответ сохранён</span>}
+        {state === "saved" && verdict === undefined && <span className="text-fg-soft">{canCheck ? "Черновик сохранён" : "Ответ сохранён"}</span>}
         {state === "error" && (
           <>
             <span className="font-medium text-danger">{error || "Не удалось сохранить ответ"}</span>
@@ -650,7 +673,7 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
   return (
     <div className="space-y-5">
       <ResultHeader attempt={attempt} teacher={teacher} />
-      {reviewing && (
+      {reviewing && (!attempt.module_session || attempt.needs_review || Object.keys(marks).length > 0) && (
         <TeacherReview
           key={`${attempt.reviewed_at}-${attempt.grade_override}`}
           attempt={attempt}
@@ -686,6 +709,9 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
                       {item.earned} из {item.points} б.
                     </span>
                   )}
+                  {!!attempt.module_session && !item.result.reviewed_at && ["short", "choice"].includes(item.task.type) && (
+                  <span className="text-xs text-fg-soft">Проверено автоматически</span>
+                )}
                   {item.result.reviewed_at && item.task.type !== "long" && <span className="text-xs text-fg-soft">решение педагога</span>}
                   {teacher && item.result.status === "error" && (
                     <Button
@@ -711,22 +737,28 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
               </div>
             )}
             {!item.result && !inProgress && !attempt.results_hidden && (
-              <p className="border-t border-line pt-3 text-sm text-fg-soft">Без ответа — 0 баллов</p>
+              <p className="border-t border-line pt-3 text-sm text-fg-soft">
+              {!!attempt.module_session && (item.answer?.text?.trim() || item.answer?.option_ids?.length)
+                ? "Сохранённый ответ требует проверки"
+                : "Без ответа — 0 баллов"}
+            </p>
             )}
             {reviewing && item.task.type !== "long" && !(item.task.type === "code" && item.result) && (
-              <CountToggle
-                points={item.points}
-                value={marks[item.task.id] ?? earnedOf(item)}
-                changed={item.task.id in marks}
-                onChange={(v) =>
-                  setMarks((m) => {
-                    const next = { ...m };
-                    if (v === earnedOf(item)) delete next[item.task.id];
-                    else next[item.task.id] = v;
-                    return next;
-                  })
-                }
-              />
+              <ReviewCorrection lesson={!!attempt.module_session}>
+                <CountToggle
+                  points={item.points}
+                  value={marks[item.task.id] ?? earnedOf(item)}
+                  changed={item.task.id in marks}
+                  onChange={(v) =>
+                    setMarks((m) => {
+                      const next = { ...m };
+                      if (v === earnedOf(item)) delete next[item.task.id];
+                      else next[item.task.id] = v;
+                      return next;
+                    })
+                  }
+                />
+              </ReviewCorrection>
             )}
             {!inProgress && item.task.explanation && (
               <details className="tm-expl rounded-xl border border-ok/40 bg-ok/5 px-4 py-3">
@@ -1139,7 +1171,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
             <div className="min-w-0 space-y-2">
               {moduleData ? <h2 className="text-base font-semibold">{item.task.title}</h2> : <TaskHead item={item} n={firstNumber + i} />}
               <Markdown text={item.task.statement} compact={!!moduleData} />
-              {moduleData?.practice && item.task.explanation && <details>
+              {moduleData && item.task.explanation && <details>
                 <summary className="cursor-pointer text-sm text-brand-text">Разбор задачи</summary>
                 <Markdown text={item.task.explanation} compact/>
               </details>}
@@ -1147,7 +1179,6 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
             <AnswerInput
               active={!moduleData || step===stepFor(item.task.id,i)}
               lesson={!!moduleData}
-              practice={moduleData?.practice}
               remote={live.edits[item.task.id]}
               item={item}
               attemptId={attempt.id}

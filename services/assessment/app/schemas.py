@@ -712,6 +712,7 @@ class AssignmentOut(BaseModel):
 
 class AttemptTask(BaseModel):
     practice_correct: bool | None = None
+    practice_best: bool | None = None
     teacher_version: int = 0
     """Задание в попытке глазами ученика; после сдачи — с результатом."""
 
