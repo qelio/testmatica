@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from testmatica_common.config import CommonSettings
 
 
@@ -6,8 +7,11 @@ class Settings(CommonSettings):
 
     web_base_url: str = "http://localhost:8080"
 
-    # Платёжный провайдер: пока только поддельный (fake) — оплата подтверждается на тестовой странице.
-    payment_provider: str = "fake"  # fake — тестовая страница оплаты (только локально); disabled — прод до ЮKassa
+    payment_provider: str = "disabled"
+    yookassa_shop_id: str = ""
+    yookassa_secret_key: SecretStr = SecretStr("")
+    yookassa_live: bool = False
+
     # Автопродление пробуем за сутки до конца периода; напоминание без автопродления — за 3 дня.
     renew_before_hours: int = 24
     remind_before_days: int = 3

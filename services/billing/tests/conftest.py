@@ -1,6 +1,9 @@
 import os
 
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+os.environ["PAYMENT_PROVIDER"] = "fake"
+os.environ["YOOKASSA_SECRET_KEY"] = ""
+os.environ["YOOKASSA_LIVE"] = "false"
 os.environ["RUN_BACKGROUND"] = "false"
 
 from uuid import UUID  # noqa: E402

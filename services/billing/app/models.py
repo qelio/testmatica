@@ -61,6 +61,7 @@ class Payment(Base):
     description: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(10), default=PAYMENT_PENDING)
     provider: Mapped[str] = mapped_column(String(20))
+    shop_id: Mapped[str | None] = mapped_column(String(64))
     provider_payment_id: Mapped[str | None] = mapped_column(String(100))
     confirmation_url: Mapped[str | None] = mapped_column(String(500))
     recurring: Mapped[bool] = mapped_column(Boolean, default=False)  # автопродление сохранённым способом

@@ -1,10 +1,7 @@
-"""Платёжные провайдеры. Сейчас — только поддельный: оплата подтверждается на тестовой странице сайта.
-Настоящий (ЮKassa) реализует тот же интерфейс: создать платёж со страницей оплаты и списать сохранённым способом."""
+"""Тестовые платежи и выбор режима оплаты."""
 
 from dataclasses import dataclass
-from typing import Protocol
 
-from testmatica_common.errors import ApiError
 
 from .config import settings
 from .models import Payment
@@ -23,16 +20,6 @@ class Charged:
     error: str | None = None
 
 
-class PaymentProvider(Protocol):
-    name: str
-
-    async def create(self, payment: Payment) -> Created:
-        """Платёж с переходом на страницу оплаты провайдера."""
-
-    async def charge(self, payment: Payment, method_id: str) -> Charged:
-        """Списание сохранённым способом оплаты (автопродление) — без участия пользователя."""
-
-
 class FakeProvider:
     """Поддельный провайдер для разработки: деньги не списываются.
     Страница оплаты — /dashboard/pay/<id> на нашем сайте; результат она сообщает в POST /fake-provider/payments/<id>."""
@@ -49,10 +36,14 @@ class FakeProvider:
                        error="Банк отклонил списание" if declined else None)
 
 
-def get_provider() -> PaymentProvider:
-    if settings.payment_provider == "fake":
-        return FakeProvider()
-    if settings.payment_provider == "disabled":
-        # Прод до подключения ЮKassa: поддельная оплата там недопустима, тариф выдаёт администратор.
-        raise ApiError(503, "payments_unavailable", "Оплата тарифа скоро появится. Пока подключить «Базовый» можно через поддержку.")
-    raise RuntimeError(f"Неизвестный платёжный провайдер: {settings.payment_provider}")
+def mode() -> str:
+    local = settings.environment != "prod" and settings.web_base_url == "http://localhost:8080"
+    if settings.payment_provider == "fake" and local:
+        return "fake"
+    if settings.payment_provider == "yookassa" and settings.yookassa_shop_id.isdigit():
+        key = settings.yookassa_secret_key.get_secret_value()
+        if local and not settings.yookassa_live and key.startswith("test_"):
+            return "test"
+        if settings.environment == "prod" and settings.yookassa_live and settings.web_base_url.startswith("https://") and key.startswith("live_"):
+            return "live"
+    return "disabled"

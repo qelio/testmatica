@@ -395,6 +395,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://billing:${PG_PASSWORD_BILLING:?}@postgres:5432/billing
       WEB_BASE_URL: https://${DOMAIN:?}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-disabled}
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_LIVE: ${YOOKASSA_LIVE:-false}
     labels:
       - traefik.enable=true
       - traefik.http.routers.billing.rule=PathPrefix(`/api/billing`) && !PathPrefix(`/api/billing/internal`)
