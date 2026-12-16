@@ -137,7 +137,7 @@ if [ "$ok" != 1 ]; then
   [ -z "${bad:-}" ] || printf 'Не работают контейнеры:\n%s\n' "$bad"
   fail "Сайт не подтвердил версию $VERSION. Логи: ssh $TARGET 'cd /opt/testmatica && docker compose -f compose.prod.yaml logs --tail 50 <сервис>'. Вернуть прежнюю версию: make rollback"
 fi
-echo "  все контейнеры работают, на сайте «Версия $VERSION»"
+echo "  все контейнеры работают, на сайте «Версия ${VERSION}»"
 
 # 7. Метка версии.
 git tag -a "v$VERSION" -m "Выкладка $VERSION" "$SHA"

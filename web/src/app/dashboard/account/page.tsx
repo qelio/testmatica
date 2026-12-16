@@ -331,7 +331,7 @@ function TwoFactorBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: Us
   const [asking, setAsking] = useState(false);
   const { run, busy, feedback } = useAction();
   const canEnable = !!user.email && !!user.email_verified;
-  const locked = enabled && user.two_factor_required;
+  const locked = user.two_factor_required;
 
   return (
     <Block
@@ -346,11 +346,15 @@ function TwoFactorBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: Us
         </p>
       ) : (
       <p className="flex flex-wrap items-center gap-2">
-        Вход с кодом {enabled ? <Badge tone="ok">включён</Badge> : <Badge tone="warn">выключен</Badge>}
+        Вход с кодом {locked ? <Badge tone="brand">обязателен</Badge> : enabled ? <Badge tone="ok">включён</Badge> : <Badge tone="warn">выключен</Badge>}
       </p>
       )}
       {user.email_codes === false ? null : locked ? (
-        <p className="text-sm text-fg-soft">Модераторам и администраторам вход с кодом обязателен — выключить нельзя.</p>
+        <p className="text-sm text-fg-soft">
+          {!user.email ? "Для входа нужен email. Добавьте адрес выше." : !user.email_verified
+            ? "При следующем входе код придёт на указанный выше адрес. Проверьте, что у вас есть доступ к почте."
+            : "Администраторы и модераторы не могут отключить вход с кодом."}
+        </p>
       ) : !enabled && !canEnable ? (
         <p className="text-sm text-fg-soft"><a className="text-brand-text underline" href="#email">Подтвердить email и включить защиту</a></p>
       ) : asking ? (
