@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { rebaseCode } from "@/lib/code-sync";
 import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
 import { MaterialView } from "@/components/material-view";
@@ -10,13 +11,13 @@ import { Markdown } from "@/components/markdown";
 import { ReviewForm } from "@/components/review-form";
 import { defaultRobotConfig } from "@/components/robot/robot-editor";
 import { RobotWorkspace } from "@/components/robot/robot-solver";
-import { FailedTestDetails, resultText } from "@/components/task-solver";
+import { CodeHistory, CodeLimits, CodeSubmit, CodeCheckConsole, FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button } from "@/components/ui";
 import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
-import { FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
-import { errorText } from "@/lib/hooks";
+import { TASK_TYPE_LABELS } from "@/lib/format";
+import { errorText, useLoad } from "@/lib/hooks";
 import { DEFAULT_KUMIR_STARTER } from "@/lib/kumir";
 
 type Answer = Submission["answer"];
@@ -66,8 +67,29 @@ function Countdown({ until, offset, label, onExpire }: { until: string; offset: 
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-/** Проверка кода по кнопке (решение №49): сколько угодно раз, ученик видит только, сколько тестов не прошло. */
-function CodeCheckButton({ attemptId, item, code, teacherVersion, beforeCheck }: { teacherVersion:number; attemptId: string; item: AttemptTask; code: string; beforeCheck: () => Promise<boolean> }) {
+function PreviousRuns({id, task, total, setCode, initial}: {
+  id:string; task:string; total:number; initial?:Submission[]; setCode?:(v:string)=>void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const {data: page, error, reload} = useLoad(()=> !offset && initial ? Promise.resolve(initial) : assessment.ownCodeRuns(id, task, offset), [id, task, offset]);
+  const data = !offset && initial ? initial : page;
+  if (error) return <button type="button" className="text-xs text-danger" onClick={reload}>{error} · Повторить</button>;
+  if (!data) return <span className="text-xs text-fg-soft">Загружаю отправки…</span>;
+  return <>
+    <CodeHistory submissions={data} setCode={setCode} total={total-offset}/>
+    {total>20 && <div className="flex justify-between text-xs text-brand-text">
+      <button type="button" disabled={!offset} onClick={()=>setOffset(offset-20)}>← Новее</button>
+      <button type="button" disabled={offset+20>=total} onClick={()=>setOffset(offset+20)}>Старее →</button>
+    </div>}
+  </>;
+}
+
+function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson, active}: {
+  snapshot:()=>{code:string;version:number}; attemptId:string; item:AttemptTask; code:string;
+  setCode:(v:string)=>void; beforeCheck:()=>Promise<boolean>; lesson?:boolean; active:boolean;
+}) {
+  const task = item.task;
+  const live = item.code_check === "live";
   const [check, setCheck] = useState(item.check);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -92,7 +114,8 @@ function CodeCheckButton({ attemptId, item, code, teacherVersion, beforeCheck }:
     setError(undefined);
     try {
       if (!await beforeCheck()) return;
-      const res = await assessment.checkCode(attemptId, item.task.id, code, teacherVersion);
+      const current = snapshot();
+      const res = await assessment.checkCode(attemptId, item.task.id, current.code, current.version);
       setCheck(res.tasks.find((x) => x.task.id === item.task.id)?.check ?? null);
     } catch (e) {
       setError(errorText(e));
@@ -101,43 +124,44 @@ function CodeCheckButton({ attemptId, item, code, teacherVersion, beforeCheck }:
     }
   }
 
-  let text: React.ReactNode = null;
-  if (checking) text = <span className="text-fg-soft">Проверяю…</span>;
-  else if (check?.status === "error") text = <span className="text-danger">Не удалось проверить — попробуйте ещё раз</span>;
-  else if (check?.status === "correct") text = <span className="text-ok">Все тесты пройдены ✓</span>;
-  else if (check?.forbidden_word) text = <span className="text-danger">Запрещённое слово: {check.forbidden_word}</span>;
-  else if (check?.status === "incorrect")
-    text = (
-      <span className="text-danger">
-        Не прошли тесты: {check.failed} из {check.total}
-      </span>
-    );
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <Button type="button" variant="secondary" onClick={run} loading={busy || checking} disabled={!code.trim()} className="h-9">
-        Проверить
-      </Button>
-      <span className="text-sm" aria-live="polite">
-        {text}
-      </span>
-      {check && check.count > 0 && (
-        <span className="text-xs text-fg-soft">
-          проверок: {check.count}
-          {check.passed_once && check.status !== "correct" && " · уже было решено верно — это и засчитается"}
-        </span>
-      )}
-      {check?.failed_test && <div className="w-full"><FailedTestDetails test={check.failed_test} /></div>}
-      {error && <span className="w-full text-sm text-danger">{error}</span>}
-    </div>
+  const count = check?.status === "hidden" ? 0 : check?.count ?? 0;
+  const {data, error: resultError, reload} = useLoad(
+    () => active && count && !checking ? assessment.ownCodeRuns(attemptId, task.id) : Promise.resolve([]),
+    [active, count, checking, attemptId, task.id],
   );
+  const latest = data?.[0];
+  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,44%)_minmax(0,1fr)]">
+    <div className="min-w-0 space-y-3">
+      <div className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-4">
+        {lesson ? <h2 className="text-base font-semibold">{task.title}</h2> : null}
+        <Markdown text={task.statement} compact={lesson}/>
+        {lesson && task.explanation && <details>
+          <summary className="cursor-pointer text-sm font-medium text-brand-text">Разбор задачи</summary>
+          <Markdown text={task.explanation} compact/>
+        </details>}
+      </div>
+      {active && count>0 && !checking && !resultError && latest &&
+        <PreviousRuns key={count} id={attemptId} task={task.id} total={count} setCode={setCode} initial={data}/>}
+    </div>
+    <div className="tm-card min-w-0 space-y-3 rounded-2xl border border-line bg-surface p-4">
+      <CodeLimits task={task}/>
+      <CodeEditor value={code} onChange={setCode} minHeight="320px" presentation="dark-panel"
+        headerAction={live && <CodeSubmit onClick={run} busy={busy || checking} disabled={!code.trim() || busy || checking}/>}/>
+      {!live && <p className="text-xs text-fg-soft">{item.code_check==="manual" ? "Код проверит педагог" : "Проверка тестами после сдачи работы"}</p>}
+      {error && <span role="alert" className="text-sm text-danger">{error}</span>}
+      {resultError && <button type="button" className="text-xs text-danger" onClick={reload}>{resultError} · Повторить</button>}
+      {check?.passed_once && check.status!=="correct" && <p className="text-xs text-ok">Зачтена предыдущая успешная отправка</p>}
+      {check?.status === "hidden" && <p className="text-xs text-fg-soft">Отправлено. Результаты откроются после проверки педагогом.</p>}
+      {count>0 && !checking && latest && <CodeCheckConsole submission={latest}/>}
+    </div>
+  </div>;
 }
 
 function draftKey(attemptId: string, taskId: string): string {
   return `tm:attempt-draft:${attemptId}:${taskId}`;
 }
 
-function readLocalDraft(attemptId: string, taskId: string): {answer: Answer; version: number} | null {
+function readLocalDraft(attemptId: string, taskId: string): {answer: Answer; version: number; base?: string} | null {
   try {
     const raw = window.sessionStorage.getItem(draftKey(attemptId, taskId));
     if (!raw) return null;
@@ -148,9 +172,9 @@ function readLocalDraft(attemptId: string, taskId: string): {answer: Answer; ver
   }
 }
 
-function writeLocalDraft(attemptId: string, taskId: string, answer: Answer, version: number): void {
+function writeLocalDraft(attemptId: string, taskId: string, answer: Answer, version: number, base?: string): void {
   try {
-    window.sessionStorage.setItem(draftKey(attemptId, taskId), JSON.stringify({answer, version}));
+    window.sessionStorage.setItem(draftKey(attemptId, taskId), JSON.stringify({answer, version, base}));
   } catch {
     /* хранилище недоступно */
   }
@@ -172,6 +196,7 @@ function isNetworkOrTransient(e: unknown): boolean {
 type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
 
 function AnswerInput({
+  active,
   lesson,
   practice,
   remote,
@@ -183,6 +208,7 @@ function AnswerInput({
 }: {
   item: AttemptTask;
   attemptId: string;
+  active:boolean;
   lesson?: boolean;
   practice?: boolean;
   remote?: {version:number;code:string};
@@ -207,7 +233,7 @@ function AnswerInput({
     versionRef.current = version;
     setTeacherVersion(version);
   }
-  const changed=remote && remote.version>teacherVersion;
+  const baseCode = useRef(local?.base ?? item.answer?.code ?? task.starter_code ?? "");
   const [files, setFiles] = useState(item.files);
   const uploads = useUploads("answer", 5);
   const [state, setState] = useState<SaveState>(
@@ -270,6 +296,7 @@ function AnswerInput({
         updateState("saving");
         try {
           const saved = await onSaveRef.current(job.answer, job.fileIds, versionRef.current);
+          if (job.answer.code !== undefined) baseCode.current = job.answer.code;
           savedRevRef.current = Math.max(savedRevRef.current, job.rev);
           if (saved && withFiles && mountedRef.current) {
             // Сервер вернул прикреплённые файлы — дальше храним их как часть черновика.
@@ -287,6 +314,11 @@ function AnswerInput({
             return true;
           }
         } catch (e) {
+          if (e instanceof ApiError && e.code === "teacher_edit" && typeof e.details.code === "string"
+              && typeof e.details.version === "number" && e.details.version > versionRef.current) {
+            integrate(e.details.code, e.details.version);
+            continue;
+          }
           failed = true;
           const transient = isNetworkOrTransient(e) || (e instanceof ApiError && e.code === "paused");
           const msg = transient
@@ -318,30 +350,34 @@ function AnswerInput({
     }
   }
 
-  const burst = useRef(0);
+
   function enqueue(answer: Answer, fileIds = filesRef.current.map((f) => f.id), immediate = false) {
-    clearTimeout(debounceRef.current);
+    if (task.type !== "code" || immediate) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = undefined;
+    }
     clearTimeout(retryRef.current);
     retryRef.current = undefined;
     setVerdict(undefined);
     const rev = latestRevRef.current + 1;
     latestRevRef.current = rev;
     pendingRef.current = { answer, fileIds, rev };
-    writeLocalDraft(attemptId, task.id, answer, versionRef.current);
+    writeLocalDraft(attemptId, task.id, answer, versionRef.current, answer.code !== undefined ? baseCode.current : undefined);
     updateState("saving");
     if (immediate) {
       void drain();
-    } else {
-      if (!burst.current) burst.current=Date.now();
+    } else if (!debounceRef.current) {
+      // Для кода отправляем накопленный ввод даже при непрерывной печати.
       debounceRef.current = setTimeout(() => {
-        burst.current=0;
+        debounceRef.current = undefined;
         void drain();
-      }, task.type==="code" ? Math.max(0,Math.min(380,1100-Date.now()+burst.current)) : 700);
+      }, task.type === "code" ? 280 : 700);
     }
   }
 
   async function flushNow(): Promise<boolean> {
     clearTimeout(debounceRef.current);
+    debounceRef.current = undefined;
     clearTimeout(retryRef.current);
     retryRef.current = undefined;
     if (inFlightRef.current) {
@@ -385,11 +421,24 @@ function AnswerInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadedKey]);
 
-  useEffect(()=>{
-    if (!remote || !changed || pendingRef.current) return;
-    setCode(remote.code);
-    acceptVersion(remote.version);
-  },[remote,changed]);
+  function integrate(source: string, version: number) {
+    const job = pendingRef.current;
+    const merged = rebaseCode(baseCode.current, job?.answer.code ?? baseCode.current, source);
+    baseCode.current = source;
+    acceptVersion(version);
+    setCode(merged);
+    if (job) {
+      job.answer = { ...job.answer, code: merged };
+      writeLocalDraft(attemptId, task.id, job.answer, version, source);
+    }
+  }
+
+  useEffect(() => {
+    // Пока запрос выполняется, его результат определяет базу следующей правки.
+    if (!remote || remote.version <= versionRef.current || inFlightRef.current) return;
+    integrate(remote.code, remote.version);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, state]);
 
   return (
     <div className="space-y-2">
@@ -450,49 +499,9 @@ function AnswerInput({
           />
         </div>
       )}
-      {task.type === "code" && (
-        <div className="space-y-1">
-          {changed && <div className="rounded-xl bg-muted p-3 text-sm">
-            Педагог прислал правку. Ваш черновик сохранён на этом устройстве.
-            <pre className="max-h-44 overflow-auto py-2">{remote.code}</pre>
-            <button className="mr-4 text-brand-text" onClick={()=>{
-              clearTimeout(debounceRef.current); clearTimeout(retryRef.current);
-              pendingRef.current=null; savedRevRef.current=latestRevRef.current;
-              clearLocalDraft(attemptId,task.id); setCode(remote.code);acceptVersion(remote.version);updateState("saved");
-            }}>Принять правку</button>
-            <button onClick={()=>{acceptVersion(remote.version);enqueue({code});}}>Оставить мой код</button>
-          </div>}
-          {!changed && teacherVersion>0 && <p className="text-xs text-brand-text">Педагог редактировал код</p>}
-          <CodeEditor
-            value={code}
-            onChange={(v) => {
-              setCode(v);
-              enqueue({ code: v });
-            }}
-            minHeight={lesson ? "300px" : "200px"}
-            presentation={lesson ? "dark-panel" : undefined}
-          />
-          <p className="text-xs text-fg-soft">
-            Python ·{" "}
-            {item.code_check === "manual"
-              ? "код проверит педагог"
-              : `лимит ${task.time_limit_s} с, ${task.memory_limit_mb} МБ · ${
-                  item.code_check === "live"
-                    ? "проверяйте сколько угодно раз — в оценку пойдёт лучшая проверка"
-                    : "проверка тестами — после сдачи работы"
-                }`}
-          </p>
-          {item.code_check === "live" && (
-            <CodeCheckButton
-              attemptId={attemptId}
-              item={item}
-              code={code}
-              teacherVersion={teacherVersion}
-              beforeCheck={flushNow}
-            />
-          )}
-        </div>
-      )}
+      {task.type === "code" && <Program item={item} lesson={lesson} active={active} attemptId={attemptId}
+        code={code} setCode={v=>{setCode(v); enqueue({code:v});}}
+        snapshot={()=>({code:baseCode.current,version:versionRef.current})} beforeCheck={flushNow}/>}
       {task.type === "robot" && (
         <RobotWorkspace
           config={task.robot_config ?? defaultRobotConfig()}
@@ -612,35 +621,10 @@ function AnswerReadonly({ item, teacher }: { item: AttemptTask; teacher: boolean
       {item.files.map((f) => (
         <AttachmentView key={f.id} att={f} />
       ))}
-      {(task.type === "code" || task.type === "robot") && answer?.code && <CodeEditor value={answer.code} readOnly minHeight="60px" />}
+      {(task.type === "code" || task.type === "robot") && answer?.code && <CodeEditor presentation="dark-panel" value={answer.code} readOnly minHeight="60px" />}
     </div>
   );
 }
-
-function RunLog({ sub }: { sub: Submission }) {
-  if (!sub.run_log?.length) return null;
-  return (
-    <details>
-      <summary className="cursor-pointer text-sm text-brand-text">Протокол тестов</summary>
-      <table className="mt-1.5 w-full text-sm">
-        <tbody>
-          {sub.run_log.map((c) => (
-            <tr key={c.number} className="border-t border-line align-top">
-              <td className="py-1 pr-3">№{c.number}</td>
-              <td className={`py-1 pr-3 ${c.status === "passed" ? "text-ok" : "text-danger"}`}>
-                {c.status === "passed" ? "пройден" : (FAILURE_LABELS[c.status as keyof typeof FAILURE_LABELS] ?? c.status)}
-              </td>
-              <td className="py-1 pr-3 text-fg-soft">{c.time_ms} мс</td>
-              <td className="py-1 font-mono text-xs whitespace-pre-wrap">{c.error || c.output}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
-  );
-}
-
-// ---------- экран попытки ----------
 
 export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; teacher: boolean; reload: () => void }) {
   // Поправка на расхождение часов ученика и сервера — для точного таймера.
@@ -683,6 +667,7 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
             <TaskHead item={item} n={i + 1} />
             <Markdown text={item.task.statement} />
             <AnswerReadonly item={item} teacher={teacher} />
+            {!teacher && item.check && !attempt.results_hidden && <PreviousRuns id={attempt.id} task={item.task.id} total={item.check.count}/>}
             {teacher && item.check && (
               <p className="text-xs text-fg-soft">
                 Проверял по кнопке «Проверить»: {item.check.count} раз
@@ -715,9 +700,9 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
                     </Button>
                   )}
                 </div>
-                {item.result.failed_test && <FailedTestDetails test={item.result.failed_test} />}
+                {item.task.type!=="code" && item.result.failed_test && <FailedTestDetails test={item.result.failed_test} />}
                 {item.result.teacher_comment && <p className="text-sm">Комментарий педагога: {item.result.teacher_comment}</p>}
-                {teacher && <RunLog sub={item.result} />}
+                {item.task.type==="code" && <CodeCheckConsole submission={item.result}/>}
                 {teacher && item.task.type === "long" && <ReviewForm sub={item.result} points={item.points} onChanged={reload} />}
                 {/* Код: оценка по умолчанию — автоматическая; педагог может проверить вручную — баллы и комментарий. */}
                 {teacher && item.task.type === "code" && item.result.status !== "checking" && (
@@ -837,12 +822,12 @@ function TeacherReview({ attempt, marks, onSaved }: { attempt: Attempt; marks: R
             {confirm ? "Проверьте решения и подтвердите — тогда ученик увидит итог" : "Проверка работы"}
           </p>
           <p className="text-fg-soft">
-            {earned} из {attempt.max_score} б. · {Math.round(percent)}% · по критериям — {auto} (5 от {s["5"]}%, 4 от {s["4"]}%, 3 от {s["3"]}%)
+            {earned} из {attempt.max_score} б. · {Math.round(percent)}%{!attempt.module_session && ` · по критериям — ${auto} (5 от ${s["5"]}%, 4 от ${s["4"]}%, 3 от ${s["3"]}%)`}
           </p>
           {pendingLong > 0 && <p className="text-tutor">Развёрнутых ответов ждут оценки: {pendingLong} — оцените их в карточках ниже.</p>}
           {pendingCode > 0 && <p className="text-tutor">Код ждёт вашей проверки: {pendingCode} — отметьте «Верно» или «Неверно» ниже.</p>}
         </div>
-        <label className="text-sm">
+        {!attempt.module_session && <label className="text-sm">
           <span className="mb-1 block font-medium">Оценка</span>
           <select
             value={grade}
@@ -856,7 +841,7 @@ function TeacherReview({ attempt, marks, onSaved }: { attempt: Attempt; marks: R
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <Button onClick={save} loading={busy} disabled={!confirm && !changes && !gradeChanged} className="h-10">
           {confirm ? "Подтвердить проверку" : "Сохранить проверку"}
         </Button>
@@ -891,6 +876,11 @@ function ResultHeader({ attempt, teacher }: { attempt: Attempt; teacher: boolean
     return <Alert kind="info">Ученик ещё решает — здесь видны его текущие ответы.</Alert>;
   }
   const correct = attempt.tasks.filter(isCorrect).length;
+  if (attempt.module_session) return (
+    <div className="tm-card rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+      Урок завершён · {attempt.results_hidden ? "педагог проверяет ответы" : `Решено ${correct} из ${attempt.tasks.length}`}
+    </div>
+  );
   return (
     <div className="tm-card flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-surface px-5 py-4">
       {attempt.self_study && !attempt.checked ? (
@@ -942,6 +932,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   const [live,setLive]=useState<import("@/lib/api").LiveState>({enabled:attempt.hands_enabled,paused:!!attempt.paused_at,hand:attempt.hand_up,edits:{},finished:false});
   const [version,setVersion]=useState(0);
   const paused=live.paused;
+  const hasCode = attempt.tasks.some(t => t.task.type === "code");
   useEffect(()=>{
     if(attempt.self_study)return;
     let alive=true, pending=false;
@@ -956,10 +947,40 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       }catch{ /* Повторяем при восстановлении сети. */ } finally{pending=false;}
     }
     void sync();
-    const t=setInterval(sync,1500);
+    const t=setInterval(sync,hasCode ? 650 : 1500);
     return ()=>{alive=false;clearInterval(t);};
-  },[attempt.id,attempt.self_study,paused,reload]);
+  },[attempt.id,attempt.self_study,paused,reload,hasCode]);
   const visible = perTask ? attempt.tasks.filter((t) => !t.locked) : attempt.tasks;
+  const [focused, setFocused] = useState<string>();
+  const currentTask = moduleData ? visible.find((t, i) => stepFor(t.task.id, i) === step)?.task.id
+    : perTask ? visible[0]?.task.id : focused ?? visible[0]?.task.id;
+  const taskList = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (attempt.self_study || moduleData || perTask) return;
+    const items = Array.from(taskList.current?.children ?? []) as HTMLElement[];
+    function track() {
+      const target = Math.min(280, window.innerHeight * .4);
+      const nearest = items.find(el => el.getBoundingClientRect().bottom > target);
+      setFocused((nearest ?? items.at(-1))?.dataset.task);
+    }
+    track();
+    window.addEventListener("scroll", track, true);
+    return () => window.removeEventListener("scroll", track, true);
+  }, [attempt.self_study, moduleData, perTask]);
+  useEffect(() => {
+    if (attempt.self_study) return;
+    const report = () => {
+      if (!document.hidden) void assessment.viewing(attempt.id, currentTask).catch(() => {});
+    };
+    const start = setTimeout(report, 100);
+    const heartbeat = setInterval(report, 5000);
+    document.addEventListener("visibilitychange", report);
+    return () => {
+      clearTimeout(start);
+      clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", report);
+    };
+  }, [attempt.id, attempt.self_study, currentTask]);
   const [answered, setAnswered] = useState(() => new Set(attempt.tasks.filter((t) => t.answer || t.files.length).map((t) => t.task.id)));
   const [withFile, setWithFile] = useState(() => new Set(attempt.tasks.filter((t) => t.files.length).map((t) => t.task.id)));
   const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({});
@@ -1110,15 +1131,21 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       {moduleData?.materials.filter(m => m.kind !== "task" && (!numbered || m.step === steps[step])).map((m,i) =>
         <MaterialView key={m.id ?? `${step}-${i}`} material={m} numbered={numbered} embedded lesson />
       )}
-      <ol className="space-y-4">
+      <ol ref={taskList} className="space-y-4">
         {visible.map((item, i) => (
-          <li key={item.task.id} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className="tm-card rounded-2xl border border-line bg-surface p-5">
-            <div className={moduleData && item.task.type==="code"?"grid gap-4 lg:grid-cols-[44%_1fr]":"space-y-3"}>
+          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
+            {item.task.type==="code" && !moduleData && <TaskHead item={item} n={firstNumber+i}/>}
+            {item.task.type!=="code" && (
             <div className="min-w-0 space-y-2">
               {moduleData ? <h2 className="text-base font-semibold">{item.task.title}</h2> : <TaskHead item={item} n={firstNumber + i} />}
               <Markdown text={item.task.statement} compact={!!moduleData} />
-            </div>
+              {moduleData?.practice && item.task.explanation && <details>
+                <summary className="cursor-pointer text-sm text-brand-text">Разбор задачи</summary>
+                <Markdown text={item.task.explanation} compact/>
+              </details>}
+            </div>)}
             <AnswerInput
+              active={!moduleData || step===stepFor(item.task.id,i)}
               lesson={!!moduleData}
               practice={moduleData?.practice}
               remote={live.edits[item.task.id]}
@@ -1128,7 +1155,6 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
               onStateChange={handleStateChange}
               registerFlusher={registerFlusher}
             />
-            </div>
           </li>
         ))}
       </ol>
@@ -1144,7 +1170,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           >
             Следующее задание →
           </Button>
-        ) : (
+        ) : moduleData ? <span className="text-sm text-fg-soft">Урок завершит педагог</span> : (
           <Button
             loading={busy}
             onClick={() => {

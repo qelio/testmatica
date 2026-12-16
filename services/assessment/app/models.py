@@ -425,6 +425,8 @@ class Attempt(Base):
     """Попытка прохождения: свой порядок заданий и вариантов, таймер, черновики до сдачи, итог после."""
 
     __tablename__ = "attempts"
+    viewing_task_id: Mapped[UUID | None]
+    viewing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hand_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (
         CheckConstraint("status IN ('in_progress', 'submitted')", name="status_valid"),
@@ -466,6 +468,7 @@ class AttemptAnswer(Base):
     """Черновик ответа в попытке — меняется до сдачи; при сдаче превращается в отправку (submissions)."""
 
     __tablename__ = "attempt_answers"
+    practice_correct: Mapped[bool | None]
 
     attempt_id: Mapped[UUID] = mapped_column(ForeignKey("attempts.id", ondelete="CASCADE"), primary_key=True)
     task_id: Mapped[UUID] = mapped_column(primary_key=True)

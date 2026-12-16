@@ -116,6 +116,15 @@
   --color-logo-word: var(--fg);
   --color-lime: #b8f04a;
   --color-logo-ink: var(--logo-ink);
+  --color-code-console: #1e242b;
+  --color-code-muted: #99abc2;
+  --color-code-success: #34d399;
+  --color-code-error: #ff637e;
+  --color-code-trace: #371421;
+  --color-code-trace-text: #ffccd3;
+  --color-code-accepted: #00845e;
+  --color-code-failed: #d9003e;
+  --color-code-partial: #ae5700;
   --color-code-panel: #20242c;
   --color-code-line: #414955;
   --color-code-label: #d3dbe7;
@@ -718,3 +727,5 @@ select:not([multiple]):not([size]) {
   font-size: 13px;
   box-shadow: none;
 }
+
+@theme { --color-current-task: #000; }

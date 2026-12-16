@@ -840,6 +840,20 @@ async def test_code_check_modes(client, fakes):
     check = next(t for t in seen["tasks"] if t["task"]["id"] == live["id"])["check"]
     assert (check["status"], check["count"], check["passed_once"]) == ("incorrect", 3, True)
     assert "run_log" not in str(check)
+    runs = f"/attempts/{attempt['id']}/code/{live['id']}/checks?number="
+    assert (await client.get(runs + "1", headers=student(olya))).status_code == 403
+    assert (await client.get(runs + "1", headers=bearer(uuid4()))).status_code == 404
+    first_run = (await client.get(runs + "1", headers=bearer(teacher))).json()
+    own = runs.split("/checks?")[0] + "/my-checks"
+    mine = (await client.get(own, headers=student(olya))).json()
+    assert [r["answer"]["code"] for r in mine] == ["print(0)", "print('correct')", "print(41)"]
+    assert all(r["run_log"] is None and len(r["code_cases"]) == 2 for r in mine)
+    assert (await client.get(own, headers=student(uuid4()))).status_code == 404
+    assert (await client.get(own, headers=bearer(teacher))).status_code == 404
+    assert first_run["answer"]["code"] == "print(41)"
+    assert [r["number"] for r in first_run["run_log"] if r["status"] != "passed"] == [first_run["failed_case"]]
+    assert (await client.get(runs + "2", headers=bearer(teacher))).json()["status"] == "correct"
+    assert (await client.get(runs + "4", headers=bearer(teacher))).status_code == 404
 
     await answer(client, attempt, after, olya, code="print('correct')")
     await answer(client, attempt, manual, olya, code="print(5)")
@@ -1270,7 +1284,9 @@ async def test_lesson_controls_and_code_conflicts(client, fakes):
     assert (await answer(client, attempt, task, pupil, code="a=1")).status_code == 200
     assert (await client.put(code + "?base=0", json={"code": "a=2"}, headers=staff)).status_code == 409
     assert (await client.put(code + "?base=1", json={"code": "a=2"}, headers=staff)).json() == 2
-    assert (await answer(client, attempt, task, pupil, code="a=3")).status_code == 409
+    stale = await answer(client, attempt, task, pupil, code="a=3")
+    assert stale.status_code == 409
+    assert stale.json()["error"]["details"] == {"version": 2, "code": "a=2"}
     state = (await client.get(path + "/live", headers=author)).json()
     assert state["edits"][task["id"]] == {"version": 2, "code": "a=2"}
     history = (await client.get(code, headers=staff)).json()
@@ -1283,9 +1299,11 @@ async def test_module_lesson_separate_and_frozen(client, fakes):
     group = await group_of(fakes, teacher, pupil)
     module = fakes.module(teacher, theme="code")
     task = (await make_tasks(client, teacher))[0]
+    from .conftest import INTERNAL
+    material_id = str(uuid4())
     materials = [
         {"title": "Теория", "kind": "card", "step": 0, "task_id": None},
-        {"title": "Выбор", "kind": "task", "step": 0, "task_id": task["id"]},
+        {"id": material_id, "title": "Выбор", "kind": "task", "step": 0, "task_id": task["id"]},
     ]
     fakes.modules[module].update(layout="steps", subject_id=None, materials=materials)
     resp = await client.post(f"/modules/{module}/sessions", headers=bearer(teacher),
@@ -1304,5 +1322,52 @@ async def test_module_lesson_separate_and_frozen(client, fakes):
     right = next(o["id"] for o in task["options"] if o["is_correct"])
     check = f"/attempts/{attempt['id']}/tasks/{task['id']}/practice"
     assert (await answer(client, attempt, task, pupil, option_ids=[right])).status_code == 200
+    async def progress():
+        result = await client.get(f"/assignments/{work['id']}", headers=bearer(teacher))
+        return result.json()["students"][0]["attempts"][0]
+
+    viewing = f"/attempts/{attempt['id']}/viewing?task_id="
+    assert (await client.put(viewing + task["id"], headers=bearer(teacher))).status_code == 403
+    assert (await client.put(viewing + str(uuid4()), headers=headers)).status_code == 404
+    assert (await client.put(viewing + task["id"], headers=headers)).status_code == 200
+    before = await progress()
+    assert before["viewing_index"] == 0
+    assert before["task_statuses"] == ["empty"] and before["answered"] == 0
     assert (await client.post(check, headers=headers)).json() is True
-    assert (await client.post(f"/attempts/{attempt['id']}/submit", headers=headers)).json()["status"] == "submitted"
+    after = await progress()
+    assert after["task_statuses"] == ["correct"] and after["answered"] == 1
+    assert (await answer(client, attempt, task, pupil, option_ids=[])).status_code == 200
+    assert (await progress())["task_statuses"] == ["correct"]
+    progress_body = {"user_id": str(pupil), "tasks": {material_id: task["id"], str(uuid4()): task["id"]}}
+    url = "/internal/tasks/practice-progress"
+    assert (await client.post(url, json=progress_body, headers=INTERNAL)).json() == [material_id]
+    assert (await client.post(url, json={**progress_body, "user_id": str(uuid4())}, headers=INTERNAL)).json() == []
+    assert (await client.post(f"/attempts/{attempt['id']}/submit", headers=headers)).status_code == 403
+    close = f"/assignments/{work['id']}/close"
+    assert (await client.post(close, headers=headers)).status_code == 403
+    closed = await client.post(close, headers=bearer(teacher))
+    result = closed.json()["students"][0]["attempts"][0]
+    assert result["status"] == "submitted" and result["grade"] is None
+    assert result["viewing_index"] is None
+    assert (await client.post(url, json=progress_body, headers=INTERNAL)).json() == [material_id]
+
+
+async def test_live_code_deferred_results(client, fakes):
+    """Отложенный показ распространяется и на отправки из совместного редактора."""
+    teacher, pupil = uuid4(), uuid4()
+    await link(teacher, pupil)
+    task = (await client.post("/tasks", json=CODE, headers=bearer(teacher))).json()
+    test = (await client.post("/tests", json={
+        "title": "Проверка кода", "grade_level": 9,
+        "items": [{"task_id": task["id"], "code_check": "live"}],
+    }, headers=bearer(teacher))).json()
+    work = await assign(client, teacher, test, target_type="student", target_id=str(pupil), result_after_review=True)
+    attempt = (await client.post(f"/assignments/{work['id']}/start", headers=student(pupil))).json()
+    path = f"/attempts/{attempt['id']}"
+    response = await client.post(f"{path}/tasks/{task['id']}/check", json={"code": "print(41)"}, headers=student(pupil))
+    assert response.status_code == 200
+    await run_code_checks()
+    row = (await client.get(path, headers=student(pupil))).json()["tasks"][0]
+    assert row["check"]["status"] == "hidden" and not row["task"]["explanation"]
+    assert row["check"]["failed_test"] is None and row["check"]["failed"] is None
+    assert (await client.get(f"{path}/code/{task['id']}/my-checks", headers=student(pupil))).status_code == 403

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
-from .. import class_access, views
+from .. import attempts, class_access, views
 from ..config import settings
 from ..deps import db
 from ..models import AUTO_TYPES, CORRECT, IN_PROGRESS, PUBLISHED, REMOVED, Assignment, Attempt, Submission, Task
@@ -50,6 +50,7 @@ class SubjectsIn(BaseModel):
 
 
 class PracticeProgressIn(BaseModel):
+    module_id: UUID | None = None
     user_id: UUID
     tasks: dict[UUID, UUID] = Field(max_length=500, description="Материал курса → задача")
 
@@ -64,7 +65,9 @@ async def practice_progress(body: PracticeProgressIn, session: AsyncSession = De
         Submission.status == CORRECT,
         tuple_(Submission.context_id, Submission.task_id).in_(list(body.tasks.items())),
     ).distinct()
-    return list((await session.scalars(query)).all())
+    solved = set(await session.scalars(query))
+    solved.update(await attempts.lesson_solutions(session, body.user_id, body.tasks, body.module_id))
+    return list(solved)
 
 
 @router.post("/assignments/subjects", response_model=dict[UUID, str | None])

@@ -548,6 +548,7 @@ async def export_assignment_results_pdf(
     subtitle = f"{a.subject_name} · {host}" if a.subject_name else host
     pdf = build_assignment_results_pdf(
         ExportResultsSpec(
+            show_grades=not out.is_module,
             title=out.title,
             subtitle=subtitle,
             target_title=out.target_title,

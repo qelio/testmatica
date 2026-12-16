@@ -1,6 +1,7 @@
 "use client";
 
 import { Ellipsis, Hand, Settings2, UserMinus, ChevronDown, FileDown, Info, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
+import { useLessonNav } from "@/lib/lesson-nav";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -47,6 +48,7 @@ export default function AssignmentPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const a = useLoad(() => assessment.assignment(id), [id]);
+  useLessonNav(!!a.data?.is_module);
   // Ведёт работу: автор или педагог класса с правом «Работы класса» (решение №61); у самостоятельной — сам ученик.
   const isTeacher = !!a.data && (a.data.kind === "self" ? a.data.teacher_id === user?.id : !!a.data.teacher_view);
 
@@ -83,6 +85,7 @@ function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
 
   const briefMeta = [
     a.target_title,
+    a.is_module && fmtDateTime(a.opens_at ?? a.created_at),
     a.deadline ? `до ${fmtDateTime(a.deadline)}` : null,
     isTeacher && a.variants ? `вариантов: ${a.variants.length}` : `заданий: ${a.tasks_count}`,
     !a.variants ? fmtLimit(a.settings) : fmtLimit(a.variants[0].settings),
@@ -181,7 +184,7 @@ function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
                     attemptsText(a),
                     !a.variants ? `баллов: ${a.max_score}` : null,
                     a.grade_to_journal ? "оценка в журнал" : null,
-                    a.result_after_review ? (isTeacher ? "оценка — после вашей проверки" : "оценка — после проверки педагогом") : null,
+                    !a.is_module && a.result_after_review ? (isTeacher ? "оценка — после вашей проверки" : "оценка — после проверки педагогом") : null,
                     a.proctoring ? "с прокторингом" : null,
                   ]
                     .filter(Boolean)
@@ -266,7 +269,7 @@ function ExportPdfMenu({ a, onError }: { a: Assignment; onError: (msg: string) =
             className="flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
           >
             <span className="font-medium text-fg">Результаты класса (PDF)</span>
-            <span className="text-xs text-fg-soft">Ведомость с оценками и матрицей заданий</span>
+            <span className="text-xs text-fg-soft">{a.is_module ? "Результаты по заданиям" : "Ведомость с оценками и матрицей заданий"}</span>
           </button>
 
           <div className="my-1 border-t border-line" />
@@ -377,7 +380,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
   const openedRow = opened ? a.students.find((r) => r.student_id === opened.studentId) ?? null : null;
 
   async function removeOne(row: StudentRowData) {
-    const warn = row.attempts.length ? " Его попытки и оценка за этот тест будут удалены." : "";
+    const warn = row.attempts.length ? a.is_module ? " Данные этого урока будут удалены." : " Его попытки и оценка за этот тест будут удалены." : "";
     if (!window.confirm(`Убрать тест у ученика ${row.full_name}?${warn}`)) return;
     try {
       const res = await assessment.removeStudents(a.id, { student_ids: [row.student_id] });
@@ -440,7 +443,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
             className="h-8! rounded-lg! px-2.5! text-[13px]! whitespace-nowrap"
             loading={closing}
             onClick={async () => {
-              if (!window.confirm("Завершить работу для всех? Сохранённые ответы уйдут на проверку.")) return;
+              if (!window.confirm(a.is_module ? "Завершить урок для всех? Решённые задачи останутся в курсе." : "Завершить работу для всех? Сохранённые ответы уйдут на проверку.")) return;
               setClosing(true);
               try {
                 await assessment.closeAssignment(a.id);
@@ -493,7 +496,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
           variant="ghost"
           className="h-9 text-danger!"
           onClick={async () => {
-            if (!window.confirm(`Удалить «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
+            if (!window.confirm(a.is_module ? "Удалить урок и попытки всех учеников?" : `Удалить «${a.title}» у всех учеников? Попытки и оценки в журнале за него будут удалены.`)) return;
             try {
               await assessment.deleteAssignment(a.id);
               router.replace(a.is_module ? "/dashboard/module-lessons" : "/dashboard/assignments");
@@ -649,7 +652,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
                   {a.variants && <th className="px-3 py-2.5 text-center font-medium">Вариант</th>}
                   <th className="px-3 py-2.5 font-medium">Статус</th>
                   <th className="px-3 py-2.5 text-center font-medium">Баллы</th>
-                  <th className="px-3 py-2.5 text-center font-medium">Оценка</th>
+                  {!a.is_module && <th className="px-3 py-2.5 text-center font-medium">Оценка</th>}
                   <th className="px-3 py-2.5 font-medium">Сдано</th>
                   <th className="px-3 py-2.5" aria-label="Действия" />
                 </tr>
@@ -815,9 +818,10 @@ function StudentCard({
               e.stopPropagation();
               onOpen(idx);
             }}
-            title={`№${idx + 1} — ${DOT_LABELS[dot]}`}
+            aria-current={shown?.viewing_index === idx ? "step" : undefined}
+            title={`№${idx + 1} — ${DOT_LABELS[dot]}${shown?.viewing_index === idx ? " · сейчас здесь" : ""}`}
             aria-label={`Задание ${idx + 1}: ${DOT_LABELS[dot]}`}
-            className={`h-3 w-3 rounded-[3px] border transition-transform hover:scale-115 ${DOT_STYLES[dot]}`}
+            className={`h-3 w-3 rounded-[3px] border transition-transform hover:scale-115 aria-[current=step]:outline-2 aria-[current=step]:outline-current-task ${DOT_STYLES[dot]}`}
           />
         ))}
       </div>
@@ -1141,7 +1145,7 @@ function StudentTableRow({
       <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>
         {shown?.status === "submitted" && shown.score != null ? `${shown.score} из ${shown.max_score}` : "—"}
       </td>
-      <td className={`${cell} text-center`}>
+      {!a.is_module && <td className={`${cell} text-center`}>
         {shown?.checked && shown.grade ? (
           <span className={`text-base font-semibold ${(shown.grade ?? 0) >= 4 ? "text-ok" : (shown.grade ?? 0) === 3 ? "" : "text-danger"}`}>
             {shown.grade}
@@ -1149,10 +1153,10 @@ function StudentTableRow({
         ) : (
           "—"
         )}
-      </td>
+      </td>}
       <td className={`${cell} whitespace-nowrap text-fg-soft`}>
         {shown?.submitted_at ? fmtDateTime(shown.submitted_at) : "—"}
-        {shown?.auto_submitted && <span className="block text-xs">время вышло</span>}
+        {!a.is_module && shown?.auto_submitted && <span className="block text-xs">время вышло</span>}
         {shown?.finished_by_teacher && <span className="block text-xs">завершили вы</span>}
       </td>
       <td className={`${cell} text-right whitespace-nowrap`} onClick={(e) => e.stopPropagation()}>
@@ -1231,6 +1235,9 @@ function StudentPanel({ a }: { a: Assignment }) {
         <p>
           Статус: <Badge tone={st.tone}>{st.text}</Badge>
         </p>
+        {a.is_module ? (
+          <p className="text-sm text-fg-soft">{a.closed ? "Урок завершён" : "Ответы сохраняются автоматически. Урок завершит педагог."}</p>
+        ) : (
         <ul className="list-inside list-disc text-sm text-fg-soft">
           {limit && (
             <li>
@@ -1248,7 +1255,7 @@ function StudentPanel({ a }: { a: Assignment }) {
             {a.attempts_left !== null && a.max_attempts !== 1 && row?.attempts.length ? ` Осталось попыток: ${a.attempts_left}.` : ""}
             {a.deadline && " Когда срок выйдет, незавершённая работа сдастся автоматически с тем, что вы успели ответить."}
           </li>
-        </ul>
+        </ul>)}
         {last?.status === "in_progress" ? (
           <Button onClick={() => router.push(`/dashboard/attempts/${last.id}`)}>Продолжить</Button>
         ) : (
@@ -1295,7 +1302,7 @@ function StudentPanel({ a }: { a: Assignment }) {
                 <li key={t.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
                   <span className="font-medium">Попытка {t.number}</span>
                   <span className="text-fg-soft">сдана {fmtDateTime(t.submitted_at!)}</span>
-                  {t.checked ? (
+                  {a.is_module ? <Badge>Решено {t.correct ?? 0} из {t.total}</Badge> : t.checked ? (
                     <Badge tone={(t.grade ?? 0) >= 4 ? "ok" : "warn"}>
                       {t.score} из {t.max_score} · оценка {t.grade}
                     </Badge>

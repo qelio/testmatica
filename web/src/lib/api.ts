@@ -1410,6 +1410,7 @@ export type DraftBatch = {
 };
 
 export type AttemptBrief = {
+  viewing_index?: number | null;
   hand_up: boolean;
   id: string;
   number: number;
@@ -1546,6 +1547,7 @@ export type AssignInput = {
   variants?: Record<string, number>;
 };
 export type AttemptTask = {
+  practice_correct?: boolean | null;
   teacher_version: number;
   task: TaskFull;
   points: number;
@@ -1564,7 +1566,7 @@ export type AttemptTask = {
 export type CodeCheck = {
   failed_test: FailedTest | null;
   forbidden_word: string | null;
-  status: "checking" | "correct" | "incorrect" | "error";
+  status: "checking" | "correct" | "incorrect" | "error" | "hidden";
   failed: number | null;
   total: number | null;
   count: number;
@@ -1636,7 +1638,11 @@ export const assessment = {
   control: (id:string, param:string) => api<void>(`${AS}/assignments/${id}/control?${param}`, {method:"PUT"}),
   guide: (id:string) => api<TaskFull[][]>(`${AS}/assignments/${id}/guide`),
   hand: (id:string, raised:boolean) => api<boolean>(`${AS}/attempts/${id}/hand?raised=${raised}`, {method:"PUT"}),
+  viewing: (id: string, task?: string) =>
+    api<boolean>(`${AS}/attempts/${id}/viewing${task ? "?task_id=" + task : ""}`, {method: "PUT"}),
   live: (id:string) => api<LiveState>(`${AS}/attempts/${id}/live`),
+  ownCodeRuns: (id: string, task: string, offset = 0) => api<Submission[]>(`${AS}/attempts/${id}/code/${task}/my-checks?offset=${offset}`),
+  codeRun: (id: string, task: string, number: number) => api<Submission>(`${AS}/attempts/${id}/code/${task}/checks?number=${number}`),
   codeHistory: (id:string, task:string, after:number) => api<Revision[]>(`${AS}/attempts/${id}/code/${task}?after=${after}`),
   editCode: (id:string,task:string,code:string,base:number) => api<number>(`${AS}/attempts/${id}/code/${task}?base=${base}`,{method:"PUT",body:{code}}),
   saveEgeTasks: (tasks: TaskInput[]) => api<TaskFull[]>(`${AS}/tasks/import-ege/save`, { method: "POST", body: tasks }),
@@ -1664,8 +1670,8 @@ export const assessment = {
   submitForReview: (id: string) => api<TaskFull>(`${AS}/tasks/${id}/submit`, { method: "POST" }),
   unpublish: (id: string) => api<TaskFull>(`${AS}/tasks/${id}/unpublish`, { method: "POST" }),
 
-  solve: (id: string, contextId: string, contextType: "practice" | "assignment" = "practice") =>
-    api<SolveView>(`${AS}/tasks/${id}/solve?context_type=${contextType}&context_id=${contextId}`),
+  solve: (id: string, contextId: string, contextType: "practice" | "assignment" = "practice", moduleId?: string) =>
+    api<SolveView>(`${AS}/tasks/${id}/solve?context_type=${contextType}&context_id=${contextId}${moduleId ? "&module_id=" + moduleId : ""}`),
   answer: (
     id: string,
     contextId: string,

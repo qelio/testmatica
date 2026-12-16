@@ -2,9 +2,10 @@
 
 import { Check, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { CodeResults, TestsTable } from "./code-results";
 import { LiveCode } from "./live-lesson";
 import { AttachmentView } from "@/components/files";
 import { FinishButton } from "@/components/finish-attempt";
@@ -12,22 +13,24 @@ import { Markdown } from "@/components/markdown";
 import { ReviewForm } from "@/components/review-form";
 import { FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button, Spinner } from "@/components/ui";
-import { assessment, type Assignment, type Attempt, type AttemptTask, type Submission, type TaskDotStatus } from "@/lib/api";
+import { assessment, type Assignment, type Attempt, type AttemptTask, type TaskDotStatus } from "@/lib/api";
 import { bestAttempt, lastAttempt } from "@/lib/assignments";
 import { fmtDateTime } from "@/lib/dates";
-import { FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
+import { TASK_TYPE_LABELS } from "@/lib/format";
 import { errorText, useLoad } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 
 type StudentRow = Assignment["students"][number];
 
-function taskStatusOf(item: AttemptTask, inProgress: boolean): TaskDotStatus {
+function taskStatusOf(item: AttemptTask, inProgress: boolean, practice?: boolean): TaskDotStatus {
   if (inProgress) {
     if (item.check) {
       if (item.check.passed_once || item.check.status === "correct") return "correct";
       if (item.check.status === "checking") return "pending";
       return "incorrect";
     }
+    if (practice && item.task.type !== "long") return item.practice_correct == null ? "empty" : item.practice_correct ? "correct" : "incorrect";
+    if (item.code_check === "live") return "empty";
     const ans = item.answer;
     const hasAns =
       item.files.length > 0 ||
@@ -280,12 +283,12 @@ function AttemptModalBody({
             <span className="font-medium text-brand-text">Решает сейчас — показаны сохранённые ответы</span>
           ) : attempt.checked ? (
             <>
-              <span className="font-semibold">
+              {!attempt.module_session && <span className="font-semibold">
                 Оценка:{" "}
                 <span className={(attempt.grade ?? 0) >= 4 ? "text-ok" : (attempt.grade ?? 0) === 3 ? "" : "text-danger"}>
                   {attempt.grade}
                 </span>
-              </span>
+              </span>}
               <span>
                 {attempt.score} из {attempt.max_score} б. ({Math.round(attempt.percent ?? 0)}%)
               </span>
@@ -307,7 +310,7 @@ function AttemptModalBody({
         {attempt.tasks.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {attempt.tasks.map((t, i) => {
-              const st = taskStatusOf(t, !!inProgress);
+              const st = taskStatusOf(t, !!inProgress, attempt.module_session?.practice);
               return (
                 <button
                   key={t.task.id}
@@ -327,7 +330,7 @@ function AttemptModalBody({
       {/* Прокручиваемая область — только выбранное задание */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {item && (
-          <TaskDetail attemptId={attempt.id}
+          <TaskDetail key={item.task.id} attemptId={attempt.id}
             item={item}
             number={safeIdx + 1}
             inProgress={!!inProgress}
@@ -355,7 +358,7 @@ function AttemptModalBody({
       {inProgress && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-4 py-2">
           <span className="text-xs text-fg-soft">
-            Отвечено: {attempt.tasks.filter((t) => taskStatusOf(t, true) !== "empty").length} из {attempt.tasks.length}
+            Отвечено: {attempt.tasks.filter((t) => taskStatusOf(t, true, attempt.module_session?.practice) !== "empty").length} из {attempt.tasks.length}
           </span>
           <FinishButton
             attemptId={attempt.id}
@@ -392,11 +395,12 @@ function TaskDetail({
   const [copied, setCopied] = useState(false);
   const task = item.task;
   const chosen = new Set(item.answer?.option_ids ?? []);
-  const codeText = item.answer?.code ?? "";
+  const codeText = item.answer?.code ?? task.starter_code;
+  const currentCode = useRef(codeText);
 
   function copyCode() {
-    if (!codeText) return;
-    void navigator.clipboard.writeText(codeText).then(() => {
+    if (!currentCode.current) return;
+    void navigator.clipboard.writeText(currentCode.current).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
@@ -426,11 +430,11 @@ function TaskDetail({
         </div>
       </details>
 
-      {!inProgress && (task.type === "choice" || task.type === "short" || task.explanation) && (
+      {(task.type === "choice" || task.type === "short" || task.explanation || !!task.tests?.length) && (
         <details className="group rounded-lg border border-line bg-bg/60 px-3 py-1.5 text-xs">
           <summary className="flex cursor-pointer list-none items-center gap-1 font-medium text-fg-soft hover:text-fg">
             <ChevronRight size={13} className="transition-transform group-open:rotate-90" />
-            Правильный ответ и разбор
+            {task.type === "code" ? "Разбор и тесты" : "Правильный ответ и разбор"}
           </summary>
           <div className="mt-2 space-y-1.5 border-t border-line pt-2 text-xs">
             {task.type === "choice" && (
@@ -450,7 +454,8 @@ function TaskDetail({
                 <span className="font-medium text-ok">{task.answers.map((a) => a.value).join(", ")}</span>
               </p>
             )}
-            {task.explanation && <Markdown text={task.explanation} compact />}
+            {task.explanation ? <Markdown text={task.explanation} compact /> : <p className="text-fg-soft">Автор не добавил разбор.</p>}
+            {!!task.tests?.length && <TestsTable tests={task.tests}/>}
           </div>
         </details>
       )}
@@ -461,7 +466,7 @@ function TaskDetail({
           <span className="text-[11px] font-medium tracking-wide text-fg-soft uppercase">
             {inProgress ? "Ответ сейчас" : "Решение ученика"}
           </span>
-          {task.type === "code" && codeText && (
+          {task.type === "code" && (inProgress || codeText) && (
             <button
               type="button"
               onClick={copyCode}
@@ -523,19 +528,8 @@ function TaskDetail({
 
         {task.type === "code" && (
           <div className="space-y-1.5">
-            <LiveCode key={task.id} task={task.id} id={attemptId} initial={codeText||task.starter_code} active={inProgress}/>
-            {inProgress && item.check && (
-              <p className="text-xs text-fg-soft">
-                Проверок по кнопке: {item.check.count} ·{" "}
-                {item.check.status === "correct"
-                  ? "все тесты пройдены ✓"
-                  : item.check.status === "checking"
-                    ? "проверяется…"
-                    : item.check.forbidden_word
-                      ? `запрещённое слово: ${item.check.forbidden_word}`
-                      : `не прошли тесты: ${item.check.failed ?? "?"} из ${item.check.total ?? "?"}`}
-              </p>
-            )}
+            <LiveCode key={task.id} task={task.id} id={attemptId} initial={codeText} onSource={value => { currentCode.current = value; }} active={inProgress}/>
+            <CodeResults id={attemptId} item={item}/>
           </div>
         )}
 
@@ -554,11 +548,11 @@ function TaskDetail({
               <Badge tone={resultText(item.result).tone}>{resultText(item.result).text}</Badge>
               {item.result.reviewed_at && <Badge>решение педагога</Badge>}
             </div>
-            {item.result.failed_test && <FailedTestDetails test={item.result.failed_test} />}
+            {task.type!=="code" && item.result.failed_test && <FailedTestDetails test={item.result.failed_test} />}
             {item.result.teacher_comment && (
               <p className="text-fg-soft">Комментарий педагога: {item.result.teacher_comment}</p>
             )}
-            <CompactRunLog sub={item.result} />
+
             {task.type === "long" && <ReviewForm sub={item.result} points={item.points} onChanged={onChanged} />}
             {task.type === "code" && item.result.status !== "checking" && (
               <ReviewForm sub={item.result} points={item.points} onChanged={onChanged} openLabel="Проверить вручную" />
@@ -604,29 +598,6 @@ function TaskDetail({
   );
 }
 
-function CompactRunLog({ sub }: { sub: Submission }) {
-  if (!sub.run_log?.length) return null;
-  return (
-    <details className="text-xs">
-      <summary className="cursor-pointer text-fg-soft hover:text-fg">
-        Протокол тестов ({sub.run_log.length})
-      </summary>
-      <ul className="mt-2 space-y-1">
-        {sub.run_log.map((c) => (
-          <li key={c.number} className="rounded-lg bg-muted px-2.5 py-1.5 font-mono">
-            <span className={c.status === "passed" ? "text-ok" : "text-danger"}>
-              Тест №{c.number}: {c.status === "passed" ? "пройден" : (FAILURE_LABELS[c.status as keyof typeof FAILURE_LABELS] ?? c.status)}
-            </span>
-            {c.time_ms !== undefined && <span className="text-fg-soft"> · {c.time_ms} мс</span>}
-            {c.output && <div className="text-fg-soft whitespace-pre-wrap">вывод: {c.output}</div>}
-            {c.error && <div className="text-danger whitespace-pre-wrap">{c.error}</div>}
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 function CompactReviewBar({
   attempt,
   marks,
@@ -666,10 +637,10 @@ function CompactReviewBar({
         <div className="min-w-0 flex-1">
           <p className="font-medium">{confirm ? "Подтвердите проверку" : "Итог проверки"}</p>
           <p className="text-[11px] text-fg-soft">
-            {earned} из {attempt.max_score} б. · {Math.round(percent)}% · по критериям — {auto}
+            {earned} из {attempt.max_score} б. · {Math.round(percent)}%{!attempt.module_session && ` · по критериям — ${auto}`}
           </p>
         </div>
-        <select
+        {!attempt.module_session && <select
           value={grade}
           onChange={(e) => setGrade(e.target.value)}
           aria-label="Оценка"
@@ -681,7 +652,7 @@ function CompactReviewBar({
               {g} — вручную
             </option>
           ))}
-        </select>
+        </select>}
         <Button onClick={save} loading={busy} disabled={!confirm && !changes && !gradeChanged} className="h-8 px-2.5 text-xs">
           {confirm ? "Подтвердить" : "Сохранить"}
         </Button>

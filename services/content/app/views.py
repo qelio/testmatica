@@ -190,7 +190,7 @@ async def module_content(session: AsyncSession, module: Node, course: Node, prin
             for start in range(0, len(tasks), 500):
                 solved.update(await assessment.post(
                     "/internal/tasks/practice-progress",
-                    json={"user_id": str(principal.user_id), "tasks": dict(tasks[start:start + 500])},
+                    json={"user_id": str(principal.user_id), "module_id": str(module.id), "tasks": dict(tasks[start:start + 500])},
                 ))
         except ApiError:
             # Теория остаётся доступной при недоступности проверки задач.

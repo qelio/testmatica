@@ -44,7 +44,7 @@ export function AssignmentEdit({ a, onClose, onSaved }: { a: Assignment; onClose
       opens_at: openDate ? fromInputs(openDate, openTime).toISOString() : null,
       deadline: closeDate ? fromInputs(closeDate, closeTime).toISOString() : null,
       max_attempts: attempts ? Number(attempts) : null,
-      grade_scale: scale,
+      grade_scale: a.is_module ? undefined : scale,
       result_after_review: afterReview,
       ...(points ? { points } : {}),
     };
@@ -83,12 +83,12 @@ export function AssignmentEdit({ a, onClose, onSaved }: { a: Assignment; onClose
             ))}
           </div>
         </fieldset>
-        <GradeCriteria scale={scale} onChange={setScale} />
+        {!a.is_module && <GradeCriteria scale={scale} onChange={setScale} />}
         <label className="flex items-start gap-3">
           <input type="checkbox" checked={afterReview} onChange={(e) => setAfterReview(e.target.checked)} className="mt-1 h-4 w-4 accent-brand" />
           <span className="text-sm">
             <span className="font-medium">Показать результаты только после моей проверки</span>
-            <span className="block text-fg-soft">Ученик не видит «верно/неверно», разбор и оценку, пока вы не подтвердите проверку.</span>
+            <span className="block text-fg-soft">Ученик не видит «верно/неверно», разбор{!a.is_module && " и оценку"}, пока вы не подтвердите проверку.</span>
           </span>
         </label>
 
@@ -137,7 +137,7 @@ export function AssignmentEdit({ a, onClose, onSaved }: { a: Assignment; onClose
         </section>
 
         <p className="text-xs text-fg-soft">
-          {submitted > 0
+          {!a.is_module && submitted > 0
             ? `Сданные работы (${submitted}) пересчитаются по новым баллам и критериям, оценки в журнале обновятся. Оценки, которые вы поставили вручную, не изменятся. Состав заданий поменять нельзя.`
             : "Состав заданий поменять нельзя."}
         </p>
