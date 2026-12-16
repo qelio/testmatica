@@ -343,6 +343,7 @@ export type Colleagues = {
   outgoing: (ColleaguePerson & { id: string; created_at: string })[];
 };
 export const colleagues = {
+  portraits: () => api<Portraits>(`${CR}/colleagues/portraits`),
   list: () => api<Colleagues>(`${CR}/colleagues`),
   request: (identifier: string) => api<Colleagues>(`${CR}/colleagues`, { method: "POST", body: { identifier } }),
   accept: (id: string) => api<Colleagues>(`${CR}/colleagues/requests/${id}/accept`, { method: "POST" }),

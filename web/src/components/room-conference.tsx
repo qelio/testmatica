@@ -8,13 +8,17 @@ import {
   ChatEntry,
   ChatToggle,
   DisconnectButton,
-  FocusLayout,
+  TrackRefContext,
   FocusLayoutContainer,
   GridLayout,
   isTrackReference,
   LayoutContextProvider,
   MediaDeviceMenu,
   ParticipantTile,
+  ParticipantName,
+  TrackMutedIndicator,
+  ConnectionQualityIndicator,
+  useTrackRefContext,
   RoomAudioRenderer,
   StartMediaButton,
   TrackToggle,
@@ -29,7 +33,10 @@ import {
   type TrackReferenceOrPlaceholder,
 } from "@livekit/components-react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
-import { useEffect, useRef, useState } from "react";
+import { Avatar } from "./tutor-card";
+import { Send } from "lucide-react";
+import { useConferenceFiles, ConferenceFile } from "./conference-files";
+import { useMemo, useEffect, useRef, useState } from "react";
 
 import { useScreenQuality } from "@/components/screen-quality";
 
@@ -46,6 +53,38 @@ function sameTrack(
   if (!a || !b) return false;
   return (
     a.participant.identity === b.participant.identity && a.source === b.source
+  );
+}
+
+// Для треков с видео оставляем управление подпиской штатному компоненту.
+function LessonTile() {
+  const track = useTrackRefContext();
+  if (isTrackReference(track)) return <ParticipantTile />;
+  return (
+    <ParticipantTile>
+      <div className="absolute inset-0 grid place-items-center bg-code-console">
+        <div className="rounded-full bg-surface">
+          <Avatar
+            name={track.participant.name || "Участник"}
+            url={null}
+            size={64}
+          />
+        </div>
+      </div>
+      <div className="lk-participant-metadata">
+        <div className="lk-participant-metadata-item">
+          <TrackMutedIndicator
+            trackRef={{
+              participant: track.participant,
+              source: Track.Source.Microphone,
+            }}
+            show="muted"
+          />
+          <ParticipantName />
+        </div>
+        <ConnectionQualityIndicator className="lk-participant-metadata-item" />
+      </div>
+    </ParticipantTile>
   );
 }
 
@@ -100,16 +139,18 @@ export function RuConference() {
           {!focus ? (
             <div className="lk-grid-layout-wrapper">
               <GridLayout tracks={tracks}>
-                <ParticipantTile />
+                <LessonTile />
               </GridLayout>
             </div>
           ) : (
             <div className="lk-focus-layout-wrapper">
               <FocusLayoutContainer>
                 <CarouselLayout tracks={carousel}>
-                  <ParticipantTile />
+                  <LessonTile />
                 </CarouselLayout>
-                <FocusLayout trackRef={focus} />
+                <TrackRefContext.Provider value={tracks.find(t => sameTrack(t, focus)) ?? focus}>
+                  <LessonTile />
+                </TrackRefContext.Provider>
               </FocusLayoutContainer>
             </div>
           )}
@@ -212,7 +253,11 @@ function RuControlBar({
       {can(3) && screenSupported && (
         <TrackToggle
           source={Track.Source.ScreenShare}
-          captureOptions={{ audio: true, selfBrowserSurface: "include", contentHint: "text" }}
+          captureOptions={{
+            audio: true,
+            selfBrowserSurface: "include",
+            contentHint: "text",
+          }}
           showIcon
           onChange={setSharing}
           title={sharing ? "Остановить показ экрана" : "Показать экран"}
@@ -242,6 +287,11 @@ function RuControlBar({
 
 function RuChat({ open }: { open: boolean }) {
   const { chatMessages, send, isSending } = useChat();
+  const { files, attach, error, setError, progress } = useConferenceFiles();
+  const entries = useMemo(
+    () => [...chatMessages, ...files].sort((a, b) => a.timestamp - b.timestamp),
+    [chatMessages, files],
+  );
   const layout = useLayoutContext();
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -249,41 +299,48 @@ function RuChat({ open }: { open: boolean }) {
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [chatMessages]);
+  }, [entries, open]);
 
   // Непрочитанные — счётчик на кнопке «Чат», пока чат закрыт.
   useEffect(() => {
-    if (!chatMessages.length) return;
-    const last = chatMessages[chatMessages.length - 1].timestamp;
+    if (!entries.length) return;
+    const last = entries[entries.length - 1].timestamp;
     if (open) {
       lastRead.current = last;
       if (layout.widget.state?.unreadMessages)
         layout.widget.dispatch?.({ msg: "unread_msg", count: 0 });
       return;
     }
-    const unread = chatMessages.filter(
+    const unread = entries.filter(
       (m) => !lastRead.current || m.timestamp > lastRead.current,
     ).length;
     if (unread !== layout.widget.state?.unreadMessages)
       layout.widget.dispatch?.({ msg: "unread_msg", count: unread });
-  }, [chatMessages, open, layout.widget]);
+  }, [entries, open, layout.widget]);
 
   return (
     <div className="lk-chat" style={{ display: open ? "grid" : "none" }}>
       <div className="lk-chat-header">
         Чат занятия
-        <ChatToggle className="lk-close-button" title="Закрыть чат">
+        <ChatToggle
+          className="rounded-full px-2 py-1 text-fg hover:bg-muted"
+          title="Закрыть чат"
+        >
           ✕
         </ChatToggle>
       </div>
       <ul className="lk-list lk-chat-messages" ref={list}>
-        {chatMessages.length === 0 && (
-          <li className="p-3 text-sm opacity-70">
-            Сообщений пока нет. Чат виден всем участникам, пока идёт занятие.
+        {entries.length === 0 && (
+          <li className="text-sm opacity-70">
+            Сообщения и файлы получают те, кто сейчас на занятии. Скачайте
+            нужные файлы до выхода.
           </li>
         )}
-        {chatMessages.map((msg, i, all) => {
-          const hideName = i >= 1 && all[i - 1].from === msg.from;
+        {entries.map((msg, i, all) => {
+          if ("file" in msg) return <ConferenceFile key={msg.id} item={msg} />;
+          const previous = all[i - 1];
+          const hideName =
+            previous && "from" in previous && previous.from === msg.from;
           const hideTimestamp =
             i >= 1 && msg.timestamp - all[i - 1].timestamp < 60_000;
           return (
@@ -296,33 +353,55 @@ function RuChat({ open }: { open: boolean }) {
           );
         })}
       </ul>
-      <form
-        className="lk-chat-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const value = input.current?.value.trim();
-          if (!value) return;
-          await send(value);
-          input.current!.value = "";
-          input.current!.focus();
-        }}
-      >
-        <input
-          className="lk-form-control lk-chat-form-input"
-          disabled={isSending}
-          ref={input}
-          type="text"
-          placeholder="Сообщение…"
-          aria-label="Сообщение в чат"
-        />
-        <button
-          type="submit"
-          className="lk-button lk-chat-form-button"
-          disabled={isSending}
+      <div>
+        {error && (
+          <button
+            className="w-full px-3 py-1 text-xs text-danger"
+            onClick={() => setError("")}
+          >
+            {error} ×
+          </button>
+        )}
+        {progress !== null && (
+          <p role="status" className="px-3 text-xs">
+            Отправка · {progress}%
+          </p>
+        )}
+        <form
+          className="flex items-center gap-2 py-3 pl-2 pr-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const value = input.current?.value.trim();
+            if (!value) return;
+            try {
+              await send(value);
+            } catch {
+              setError("Сообщение не отправлено");
+              return;
+            }
+            input.current!.value = "";
+            input.current!.focus();
+          }}
         >
-          Отправить
-        </button>
-      </form>
+          {attach}
+          <input
+            className="h-9 min-w-0 flex-1 rounded-full bg-muted px-3 text-sm"
+            disabled={isSending}
+            ref={input}
+            type="text"
+            placeholder="Сообщение…"
+            aria-label="Сообщение в чат"
+          />
+          <button
+            type="submit"
+            title="Отправить"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand"
+            disabled={isSending}
+          >
+            <Send size={16} />
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ async def test_colleague_request_accept_remove(client, teacher, fake_identity):
 
     sent = (await client.post("/colleagues", json={"identifier": "petr@example.com"}, headers=bearer(teacher))).json()
     assert [(o["full_name"], o["user_id"]) for o in sent["outgoing"]] == [("Петров Пётр", str(petr))] and sent["colleagues"] == []
+    assert (await client.get("/colleagues/portraits", headers=bearer(teacher))).json() == {}
     again = await client.post("/colleagues", json={"identifier": "petr@example.com"}, headers=bearer(teacher))
     assert again.status_code == 409 and again.json()["error"]["code"] == "already_requested"
     requested = await outbox("classroom.colleague.requested")
@@ -28,6 +29,7 @@ async def test_colleague_request_accept_remove(client, teacher, fake_identity):
     assert [i["user_id"] for i in mine["incoming"]] == [str(teacher)]
     assert (await client.post(f"/colleagues/requests/{mine['incoming'][0]['id']}/accept", headers=bearer(uuid4()))).status_code == 404
     accepted = (await client.post(f"/colleagues/requests/{mine['incoming'][0]['id']}/accept", headers=bearer(petr))).json()
+    assert (await client.get("/colleagues/portraits", headers=bearer(teacher))).json() == {str(petr): {"online": True}}
     assert [c["user_id"] for c in accepted["colleagues"]] == [str(teacher)] and accepted["incoming"] == []
     assert [c["full_name"] for c in (await client.get("/colleagues", headers=bearer(teacher))).json()["colleagues"]] == ["Петров Пётр"]
     assert (await outbox("classroom.colleague.accepted"))[0]["data"]["to_id"] == str(teacher)

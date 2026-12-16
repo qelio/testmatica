@@ -37,6 +37,8 @@ class FakeIdentity:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/internal/users/portraits":
+            return httpx.Response(200, json={uid: {"online": True} for uid in json.loads(request.content)["user_ids"]})
         if path == "/internal/users/lookup":
             user = self.users.get(request.url.params["identifier"].lower())
             if user is None:

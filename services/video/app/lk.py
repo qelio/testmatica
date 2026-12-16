@@ -141,7 +141,7 @@ class LiveKit:
                 await lk.room.update_participant(api.UpdateParticipantRequest(
                     room=room, identity=identity,
                     permission=api.ParticipantPermission(
-                        can_subscribe=True, can_publish=True, can_publish_data=True,
+                        can_subscribe=True, can_publish=True, can_publish_data=True, can_update_metadata=True,
                         can_publish_sources=[_SOURCE_ENUM[s] for s in sources],
                     ),
                 ))

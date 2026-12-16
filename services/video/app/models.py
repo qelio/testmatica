@@ -42,7 +42,8 @@ class Room(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # первый вход
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     end_reason: Mapped[str | None] = mapped_column(String(20))  # teacher / time_limit / empty
-    # Ученики, которым педагог разрешил показывать экран.
+    # Старые разрешения оставляем для отката. По умолчанию показ доступен всем.
+    screen_denied: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default="{}")
     screen_share: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

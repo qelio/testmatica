@@ -1,11 +1,12 @@
 "use client";
 
 import { ShieldCheck, UserMinus } from "lucide-react";
-import { useState } from "react";
+import { Avatar } from "@/components/tutor-card";
+import { useEffect, useState } from "react";
 
 import { Alert, Button, EmptyState, Modal, Spinner } from "@/components/ui";
 import { classroom,assessment,SHARE_PERMISSIONS,type Colleagues, colleagues as api } from "@/lib/api";
-import { fmtDate } from "@/lib/dates";
+import { fmtDate, fmtDateTime } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 
 /** Мои коллеги (решение №56): заявка педагогу по логину или почте; коллеге можно дать доступ к классу и тесту. */
@@ -32,12 +33,29 @@ export default function ColleaguesPage() {
     }
   }
 
-  const person = (p: { full_name: string; login: string | null }) => (
-    <span className="min-w-0 flex-1">
-      <span className="block font-medium">{p.full_name}</span>
-      {p.login && <span className="block text-xs text-fg-soft">{p.login}</span>}
-    </span>
-  );
+  const { data: portraits, reload } = useLoad(api.portraits, [view?.colleagues.map(c => c.user_id)]);
+  useEffect(() => {
+    const timer = setInterval(reload, 30000);
+    return () => clearInterval(timer);
+  }, [reload]);
+
+  const person = (p: { user_id: string; full_name: string; login: string | null; since?: string }) => {
+    const status = p.since ? portraits?.[p.user_id] : undefined;
+    return (
+      <>
+        <Avatar name={p.full_name} url={status?.url ?? null} size={32} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{p.full_name}</span>
+          <span className="flex flex-wrap gap-x-2 text-xs text-fg-soft">
+            {p.login}
+            {status?.online ? <span className="font-medium text-ok">● В сети</span>
+              : status?.at ? <span>В сети {fmtDateTime(status.at)}</span>
+              : p.since && <span>Нет данных об активности</span>}
+          </span>
+        </span>
+      </>
+    );
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
