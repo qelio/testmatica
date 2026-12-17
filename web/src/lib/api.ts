@@ -860,7 +860,7 @@ export const support = {
 
 // ---- media ----
 
-export type FilePurpose = "chat_attachment" | "answer" | "material" | "avatar" | "document" | "site" | "content";
+export type FilePurpose = "chat_attachment" | "answer" | "material" | "avatar_motion" | "avatar" | "document" | "site" | "content";
 
 /** Постоянная ссылка на картинку или файл внутри текста (назначение «content»): media каждый раз выдаёт свежую. */
 export function contentFileUrl(fileId: string): string {
@@ -2531,4 +2531,12 @@ export const whiteboard = {
   lessonBoard: (lessonId: string) => api<BoardSummary>(`${WB}/lessons/${lessonId}/board`),
   ops: (id: string, data: { upsert?: BoardItem[]; delete?: string[] }) =>
     api<void>(`${WB}/boards/${id}/ops`, { method: "POST", body: data }),
+};
+
+export type PlusFrame = "aurora" | "fire" | "bolt" | "neon" | "space" | "ice" | "pixel";
+export type PlusStyle = { frame: PlusFrame; motion: string | null };
+export const plus = {
+  styles: (ids: string[]) => api<Record<string, PlusStyle>>(`${ID}/plus/${accessToken ? "styles" : "public"}`, { method: "POST", body: { ids }, auth: !!accessToken }),
+  save: (frame: PlusFrame, motionId?: string | null) =>
+    api<void>(`${ID}/plus/style`, { method: "PUT", body: { frame, motion_id: motionId } }),
 };

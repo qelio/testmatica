@@ -49,7 +49,7 @@ export function TutorPage() {
         </Alert>
       )}
       <div className="flex flex-wrap items-start gap-5">
-        <Avatar url={t.photo_url} name={t.full_name} size={96} />
+        <Avatar userId={t.user_id} url={t.photo_url} name={t.full_name} size={96} />
         <div className="min-w-0 flex-1 space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t.full_name}</h1>
           <p>{t.headline}</p>

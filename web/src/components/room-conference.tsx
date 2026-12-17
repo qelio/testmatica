@@ -64,7 +64,7 @@ function LessonTile() {
     <ParticipantTile>
       <div className="absolute inset-0 grid place-items-center bg-code-console">
         <div className="rounded-full bg-surface">
-          <Avatar
+          <Avatar userId={track.participant.identity}
             name={track.participant.name || "Участник"}
             url={null}
             size={64}

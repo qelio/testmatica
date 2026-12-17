@@ -53,6 +53,14 @@ async def upload(
             413, "file_too_large", f"Файл больше {rule.max_size // MB} МБ", {"max_size": rule.max_size}
         )
 
+    if purpose in ("avatar", "avatar_motion"):
+        # Анимация Plus приходит как статичная лента кадров. Не даём обойти её обычным фото.
+        data = await file.read()
+        await file.seek(0)
+        if (data.startswith(b"GIF") or (data.startswith(b"RIFF") and data[12:16] == b"VP8X" and data[20:21] and data[20] & 2)
+                or (data.startswith(b"\x89PNG") and b"acTL" in data.split(b"IDAT", 1)[0])):
+            raise ApiError(422, "animated_avatar", "Для анимации откройте «Персонализация» в личном кабинете")
+
     # Тип определяем по расширению, а не по заголовку от клиента.
     mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     if purpose == "chat_attachment":

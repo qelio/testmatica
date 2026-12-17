@@ -113,7 +113,7 @@ function Chats() {
               onClick={() => open(c.id)}
               className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition-colors ${c.id === openId ? "bg-brand/10" : "hover:bg-muted"}`}
             >
-              <Avatar online={!!c.other_user_id && presence[c.other_user_id]?.online} name={c.title} group={c.kind === "group"} />
+              <Avatar userId={c.other_user_id} online={!!c.other_user_id && presence[c.other_user_id]?.online} name={c.title} group={c.kind === "group"} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="truncate font-semibold">{c.title}</p>
@@ -181,7 +181,7 @@ function ContactList({ onOpened }: { onOpened: (c: Conversation) => void }) {
               }}
               className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted"
             >
-              <Avatar name={c.full_name} />
+              <Avatar userId={c.id} name={c.full_name} />
               <span className="flex-1">{c.full_name}</span>
               <span className="text-xs text-fg-soft">{c.relation}</span>
             </button>

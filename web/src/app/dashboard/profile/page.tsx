@@ -165,7 +165,7 @@ function ProfileEditor({ initial }: { initial: MyTutorProfile }) {
         }}
       >
         <div className="flex items-center gap-4">
-          <Avatar url={photoUrl} name={saved.profile.full_name} size={80} />
+          <Avatar userId={saved.profile.user_id} url={photoUrl} name={saved.profile.full_name} size={80} />
           <div className="min-w-0 flex-1 space-y-1">
             <AvatarUploadButton onCropped={(f) => photo.add([f])} disabled={photo.busy} label={photoUrl ? "Заменить фото" : "Загрузить фото"} />
             <UploadChips items={photo.items.filter((u) => u.status !== "done")} onRemove={photo.remove} />

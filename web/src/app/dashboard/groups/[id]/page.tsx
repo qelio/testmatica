@@ -170,7 +170,7 @@ export default function GroupPage() {
           {g.members.map((m, i) => (
             <li key={m.student_id} className="flex items-center gap-2 px-3 py-2">
               <span className="hidden w-5 text-right text-xs text-fg-soft sm:block">{i + 1}</span>
-              <Avatar name={m.full_name} url={portraits.data?.[m.student_id]?.url??null} size={30}/>
+              <Avatar userId={m.student_id} name={m.full_name} url={portraits.data?.[m.student_id]?.url??null} size={30}/>
               <div className="min-w-0 flex-1 text-sm">
                 <Link href={`/dashboard/students/${m.student_id}`} className="block truncate font-medium hover:underline">
                   {m.full_name}

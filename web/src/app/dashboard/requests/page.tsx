@@ -105,7 +105,7 @@ function StudentView() {
                 <ul className="divide-y divide-line rounded-xl border border-line">
                   {r.responses.map((x) => (
                     <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-                      <Avatar url={x.tutor.photo_url} name={x.tutor.full_name} size={36} />
+                      <Avatar userId={x.tutor.id} url={x.tutor.photo_url} name={x.tutor.full_name} size={36} />
                       <Link href={`/dashboard/tutors/${x.tutor.id}`} className="min-w-0 flex-1 font-medium hover:underline">
                         {x.tutor.full_name}
                       </Link>

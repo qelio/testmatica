@@ -5,7 +5,7 @@ from testmatica_common.errors import install_error_handlers
 from testmatica_common.logging import configure_logging
 from testmatica_common.service import ServiceRuntime, health_router
 
-from .api import admin, auth, internal, me
+from .api import admin, auth, internal, me, plus
 from .api import api_keys as api_keys_api
 from .config import settings
 from .deps import db, redis, signing_key
@@ -41,3 +41,4 @@ app.include_router(admin.router)
 async def jwks() -> dict:
     """Публичные ключи для проверки JWT другими сервисами."""
     return signing_key.jwks
+app.include_router(plus.router)

@@ -930,3 +930,75 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 .tm-messenger button:disabled { cursor: not-allowed; }
+
+/* Общий акцент ТестМатика Plus */
+:root {
+  --plus-rose: #ff9add;
+  --plus-pearl: #ffc9f6;
+  --plus-lilac: #dd91fd;
+  --plus-violet: #9c92e5;
+  --plus-ink: #32174f;
+  --plus-accent: linear-gradient(135deg, var(--plus-rose), var(--plus-pearl) 40%, var(--plus-lilac) 72%, var(--plus-violet));
+  --plus-edge: light-dark(#9e58be, #e6a1fc);
+  --plus-text: light-dark(#76399a, #efb4ff);
+  --plus-panel: color-mix(in srgb, var(--plus-violet) 9%, var(--surface));
+}
+.person-avatar {
+  position: relative; display: inline-grid; flex: none; vertical-align: middle;
+  border-radius: 50%; isolation: isolate; line-height: 1;
+}
+.avatar-face {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; font-weight: 600; font-size: .38em;
+  background-color: color-mix(in srgb, currentColor 14%, var(--surface));
+}
+.person-avatar[data-frame] .avatar-face {
+  inset: 8%; box-shadow: 0 0 0 clamp(.5px, .04em, 2px) var(--surface);
+}
+.avatar-film { position:absolute; inset:0; background-size:100% 3000%; animation: film-play 3s steps(30) infinite }
+@keyframes film-play { to { background-position: 0 103.448276% } }
+.plus-mark {
+  /* Центр значка лежит на окружности под углом 45° при любом диаметре. */
+  display:grid; place-items:center; position:absolute;
+  top:85.355%; left:85.355%; transform:translate(-50%, -50%);
+  width:max(7px,30%); aspect-ratio:1; border-radius:50%; background:var(--plus-accent);
+  color:var(--plus-ink); box-shadow:0 0 0 clamp(1px,.028em,3px) var(--surface);
+}
+.person-avatar[data-small][data-frame] .avatar-face { inset:10% }
+.plus-mark svg { width:78%; height:78% }
+.plus-ring {
+  position:absolute; inset:0; border-radius:50%;
+  background:linear-gradient(170deg,var(--plus-rose),var(--plus-pearl) 46%,var(--plus-lilac) 72%,var(--plus-violet));
+}
+[data-frame=fire] .plus-ring { background:repeating-conic-gradient(#ea2243, #ff8822 30deg, #fff799 49deg, #ff5526 64deg, #ea2243 90deg); animation:ring-turn 4s linear infinite, ring-fire 1.2s ease-in-out infinite alternate }
+[data-frame=bolt] .plus-ring { background:repeating-conic-gradient(#5145ff 0deg 21deg,#92faff 27deg,#fff 29deg,#439fff 35deg,#5145ff 60deg); animation:ring-turn 3.2s steps(10) infinite,ring-flash 2.4s infinite }
+[data-frame=neon] .plus-ring { background:conic-gradient(#15efd2,#04bfff,#853bff,#ff28c6,#15efd2); animation:ring-turn 2.6s linear infinite; box-shadow:0 0 .11em #20cdeb88 }
+[data-frame=space] .plus-ring { background:radial-gradient(circle at 50% 4%,white 1%,transparent 3%),radial-gradient(circle at 7% 67%,white 1%,transparent 2.5%),radial-gradient(circle at 94% 69%,white 1%,transparent 3%),repeating-conic-gradient(#211556, #944adb 50deg,#ff9adf 77deg,#5537ad 112deg,#211556 180deg); animation:ring-turn 9s linear infinite }
+[data-frame=ice] .plus-ring { background:repeating-conic-gradient(#4cb0eb 0deg 10deg,#bbfaff 10deg 17deg,#74e2ff 17deg 30deg,#ecffff 30deg 36deg); animation:ring-turn 14s linear infinite }
+[data-frame=pixel] .plus-ring { background:repeating-conic-gradient(#ff507f 0deg 15deg,#ffb943 15deg 30deg,#25d59d 30deg 45deg,#419aff 45deg 60deg,#8852ff 60deg 75deg,#f565d2 75deg 90deg); animation:ring-turn 5s steps(24) infinite }
+.plus-ornament { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:white; stroke:var(--ornament); stroke-width:1.75; stroke-linejoin:round }
+.plus-ornament path { animation: shimmer 2.4s ease-in-out infinite alternate }
+.plus-ornament path:nth-child(2) { animation-delay:-1.6s }
+.plus-ornament path:nth-child(3) { animation-delay:-.8s }
+[data-frame=fire] .plus-ornament { --ornament:#f54a25; fill:#ffe34d }
+[data-frame=bolt] .plus-ornament { --ornament:#4241ed; fill:#b7ffff }
+[data-frame=neon] .plus-ornament { --ornament:#af29fb; fill:#60ffee }
+[data-frame=space] .plus-ornament { --ornament:#7540ab }
+[data-frame=ice] .plus-ornament { --ornament:#31a5dc; fill:#dbffff }
+[data-frame=pixel] .plus-ornament { --ornament:#8f2af4; fill:#ffe373 }
+@keyframes shimmer { 0% { opacity:.45 } 60%,100% { opacity:1 } }
+@keyframes ring-turn { to { transform:rotate(360deg) } }
+@keyframes ring-fire { to { box-shadow:0 0 .12em #ff672990 } }
+@keyframes ring-flash { 10%,15%,45% { filter:brightness(1.5) } 0%,12%,18%,50% { filter:none } }
+.plus-label,.plus-action { background:var(--plus-accent); color:var(--plus-ink); font-weight:650 }
+.plus-action { cursor:pointer; padding:7px 16px; border-radius:10px; font-size:13px }
+.plus-action:hover { filter:saturate(1.3) }
+.plus-action:disabled { cursor:default; opacity:.65 }
+.plus-studio { background:var(--plus-panel); border:1px solid color-mix(in srgb,var(--plus-edge) 23%,var(--line)); border-radius:16px; }
+.plus-choice { cursor:pointer; border:1px solid transparent; border-radius:12px; font-size:12px; padding:10px 0 7px; color:var(--fg-soft); display:grid; justify-items:center; gap:9px }
+.plus-choice:hover { background:var(--surface) }
+.plus-choice[aria-pressed=true] { border-color:var(--plus-edge); background:var(--surface); color:var(--plus-text); font-weight:600; box-shadow:0 0 0 2px color-mix(in srgb,var(--plus-lilac) 28%,transparent) }
+.plus-stage { background:radial-gradient(ellipse at 42% 100%,var(--plus-rose),transparent 65%),linear-gradient(160deg,#524aa4,#9c7bd6 48%,#fbcafc); color:var(--plus-ink) }
+@media (prefers-reduced-motion: reduce) {
+  .person-avatar .plus-ring,.avatar-film,.plus-ornament path {animation:none}
+}

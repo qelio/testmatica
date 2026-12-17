@@ -152,3 +152,35 @@ async def test_student_name_locked(client, monkeypatch):
     body = {"name": {"last_name": "Петров", "first_name": "Данил"}}
     response = await client.patch("/me", json=body, headers=headers)
     assert response.status_code == 403 and response.json()["error"]["code"] == "name_locked"
+
+
+async def test_plus_style(client, files, monkeypatch):
+    from app.deps import billing
+
+    await register(client, "plus@example.com")
+    me = auth(await login(client, "plus@example.com"))
+    uid = (await client.get("/me", headers=me)).json()["id"]
+    plans = {uid: "free"}
+    monkeypatch.setattr(billing, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json=plans)))
+
+    async def visible():
+        return (await client.post("/plus/styles", headers=me, json={"ids": [uid]})).json()
+
+    assert await visible() == {}
+    assert (await client.put("/plus/style", headers=me, json={"frame": "fire"})).status_code == 403
+    plans[uid] = "student"
+    assert (await client.post("/plus/public", json={"ids": [uid]})).json() == {}
+    assert (await visible())[uid] == {"frame": "aurora", "motion": None}
+    fid = str(uuid4())
+    data = {"frame": "space", "motion_id": fid}
+    assert (await client.put("/plus/style", headers=me, json=data)).status_code == 422
+    files[fid] = uid
+    assert (await client.put("/plus/style", headers=me, json=data)).status_code == 204
+    assert (await client.put("/plus/style", headers=me, json={"frame": "fake"})).status_code == 422
+    plans[uid] = "free"
+    assert await visible() == {}
+    plans[uid] = "basic"
+    assert (await client.put("/plus/style", headers=me, json={"frame": "ice"})).status_code == 204
+    assert (await visible())[uid] == {"frame": "ice", "motion": f"http://s3/{fid}"}
+    assert (await client.put("/plus/style", headers=me, json={"frame": "ice", "motion_id": None})).status_code == 204
+    assert (await visible())[uid]["motion"] is None

@@ -1,6 +1,6 @@
 "use client";
 
-import { avatarTone } from "@/lib/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -55,12 +55,6 @@ export function TeacherHome({
   notifications: TeacherNotificationsProps;
 }) {
   const firstName = user.first_name || user.full_name;
-  const initials = (user.full_name || firstName)
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
 
   // Занятия — с начала сегодняшнего дня (по часам пользователя) на неделю вперёд.
   const today = startOfDay(zoned(new Date()));
@@ -137,14 +131,9 @@ export function TeacherHome({
           <Link
             href="/dashboard/account"
             title="Личный кабинет"
-            className={`grid h-12 w-12 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full text-base font-semibold ${avatarTone(user.full_name)} ring-2 ring-line transition-transform hover:scale-105 sm:h-14 sm:w-14 sm:text-lg`}
+            className="shrink-0 transition-transform hover:scale-105"
           >
-            {user.avatar_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={user.avatar_url} alt={user.full_name} className="h-full w-full object-cover" />
-            ) : (
-              initials
-            )}
+            <PersonAvatar userId={user.id} name={user.full_name} url={user.avatar_url} size={52} />
           </Link>
           <div className="min-w-0">
             <p className="text-xs font-medium text-fg-soft tabular-nums">

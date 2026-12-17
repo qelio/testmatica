@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from testmatica_common.plans import PLATFORM_DEFAULTS
+from testmatica_common.plans import BASIC, FREE, PLATFORM_DEFAULTS
 
 from .config import settings
 from .deps import db, outbox
@@ -16,7 +16,8 @@ from .providers import FakeProvider, mode
 
 log = logging.getLogger(__name__)
 
-FREE, BASIC = "free", "basic"
+STUDENT = "student"
+PRICE_KEYS = {BASIC: "basic_price_rub", STUDENT: "student_price_rub"}
 
 
 def add_month(dt: datetime) -> datetime:
@@ -27,7 +28,7 @@ def add_month(dt: datetime) -> datetime:
 
 def plan_of(sub: Subscription | None, now: datetime | None = None) -> str:
     now = now or datetime.now(UTC)
-    return BASIC if sub is not None and sub.period_end > now else FREE
+    return sub.plan if sub is not None and sub.period_end > now else FREE
 
 
 async def platform_settings(session: AsyncSession) -> dict[str, int]:
@@ -35,8 +36,8 @@ async def platform_settings(session: AsyncSession) -> dict[str, int]:
     return PLATFORM_DEFAULTS | dict(rows)
 
 
-async def price_kop(session: AsyncSession) -> int:
-    return (await platform_settings(session))["basic_price_rub"] * 100
+async def price_rub(session: AsyncSession, plan: str) -> int:
+    return (await platform_settings(session))[PRICE_KEYS[plan]]
 
 
 async def changed(session: AsyncSession, sub: Subscription, reason: str) -> None:
@@ -55,11 +56,12 @@ async def payment_succeeded(session: AsyncSession, payment: Payment, method_id: 
     payment.status, payment.paid_at = PAYMENT_SUCCEEDED, now
     sub = await session.get(Subscription, payment.user_id, with_for_update=True)
     if sub is None:
-        sub = Subscription(user_id=payment.user_id, plan=BASIC, period_start=now, period_end=now, auto_renew=False)
+        sub = Subscription(user_id=payment.user_id, plan=payment.plan, period_start=now, period_end=now, auto_renew=False)
         session.add(sub)
     start = max(now, sub.period_end)  # досрочная оплата продлевает от конца текущего периода
     if sub.period_end <= now:
         sub.period_start = now
+        sub.plan = payment.plan
     sub.period_end = add_month(start)
     sub.renew_failures, sub.reminded_at, sub.expired_at = 0, None, None
     if payment.save_method and method_id:
@@ -82,17 +84,18 @@ async def payment_failed(session: AsyncSession, payment: Payment, error: str | N
     }, actor_id=None if payment.recurring else payment.user_id)
 
 
-async def new_payment(session: AsyncSession, user_id: UUID, *, recurring: bool, save_method: bool) -> Payment:
+async def new_payment(session: AsyncSession, user_id: UUID, *, plan: str, recurring: bool, save_method: bool) -> Payment:
     return Payment(
-        user_id=user_id, purpose="subscription", plan=BASIC, amount_kop=await price_kop(session), provider=settings.payment_provider,
-        description="Подписка «Базовый» на 1 месяц" + (" (автопродление)" if recurring else ""),
+        user_id=user_id, purpose="subscription", plan=plan, provider=settings.payment_provider,
+        amount_kop=100 * await price_rub(session, plan),
+        description="Подписка «ТестМатика Plus» на 1 месяц" + (" (автопродление)" if recurring else ""),
         recurring=recurring, save_method=save_method, status=PAYMENT_PENDING,
     )
 
 
 async def renew(session: AsyncSession, sub: Subscription) -> None:
     """Автопродление сохранённым способом. После трёх неудач подряд автопродление выключается."""
-    payment = await new_payment(session, sub.user_id, recurring=True, save_method=False)
+    payment = await new_payment(session, sub.user_id, plan=sub.plan, recurring=True, save_method=False)
     payment.receipt_email = await session.scalar(
         select(Payment.receipt_email).where(Payment.user_id == sub.user_id, Payment.status == "succeeded",
                                             Payment.receipt_email.is_not(None)).order_by(Payment.paid_at.desc()).limit(1)

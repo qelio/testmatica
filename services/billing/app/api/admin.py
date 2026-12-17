@@ -23,6 +23,7 @@ admin = auth.require(ROLE_ADMIN)
 # Пределы значений: защита от опечаток вроде цены 0 или лимита в 10 000 групп.
 LIMITS = {
     "basic_price_rub": (0, 100_000),
+    "student_price_rub": (1, 100_000),
     "free_max_groups": (1, 100),
     "free_video_minutes": (10, 300),
     "free_recordings_keep": (0, 100),
@@ -56,7 +57,7 @@ class MonthPoint(BaseModel):
 
 
 class BillingStats(BaseModel):
-    subscribers: int = Field(description="Сейчас на «Базовом»")
+    subscribers: int = Field(description="Сейчас на «ТестМатика Plus»")
     auto_renew: int
     ever_paid: int = Field(description="Педагогов, хоть раз оплативших")
     revenue_rub: float = Field(description="Всего оплачено")
@@ -179,7 +180,7 @@ async def stats(_: Principal = Depends(admin), session: AsyncSession = Depends(d
 
 @router.post("/subscriptions/{user_id}/grant", response_model=dict[str, datetime])
 async def grant(user_id: UUID, body: GrantIn, principal: Principal = Depends(admin), session: AsyncSession = Depends(db.session)) -> dict[str, datetime]:
-    """Продлить или подключить «Базовый» без оплаты — компенсация, сбой оплаты, акция. Всё в аудите с причиной."""
+    """Продлить или подключить «ТестМатика Plus» без оплаты — компенсация, сбой оплаты, акция. Всё в аудите с причиной."""
     now = datetime.now(UTC)
     sub = await session.get(Subscription, user_id, with_for_update=True)
     if sub is None:

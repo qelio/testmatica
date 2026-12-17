@@ -343,7 +343,7 @@ export function Thread({
           className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-fg hover:bg-brand/15">
           <ArrowLeft size={19} />
         </button>
-        <Avatar online={seen?.online} name={conversation.title} group={conversation.kind === "group"} />
+        <Avatar userId={conversation.other_user_id} online={seen?.online} name={conversation.title} group={conversation.kind === "group"} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{conversation.title}</p>
           <p className={`text-xs ${typing || seen?.online ? "text-brand-text" : "text-fg-soft"}`}>
@@ -373,7 +373,7 @@ export function Thread({
           {user && <li className="text-sm text-fg-soft">{user.first_name} {user.last_name} · вы</li>}
           {people.map(person => (
             <li key={person.id} className="flex items-center gap-3">
-              <Avatar name={person.name} online={presence[person.id]?.online} />
+              <Avatar userId={person.id} name={person.name} online={presence[person.id]?.online} />
               <div>
                 <p className="font-medium">{person.name}</p>
                 <p className="text-xs text-fg-soft">{presence[person.id]?.at ? lastSeen(presence[person.id]) : "Нет данных об активности"}</p>

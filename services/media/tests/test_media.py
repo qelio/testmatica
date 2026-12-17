@@ -152,3 +152,10 @@ def test_image_sniffing():
     assert sniff(b"RIFF\x00\x00\x00\x00WEBPVP8") == (".webp", "image/webp")
     assert sniff("<html>не картинка</html>".encode()) is None
     assert sniff(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None  # SVG может нести скрипты — не принимаем
+
+
+async def test_animation_needs_plus_workflow(client):
+    for filename, data in [("a.gif", b"GIF89a"), ("a.jpg", b"GIF89a"), ("a.png", b"\x89PNGacTL"),
+                           ("a.webp", b"RIFF0000WEBPVP8X0000\x02")]:
+        result = await upload(client, uuid4(), filename, data, purpose="avatar")
+        assert result.status_code == 422
