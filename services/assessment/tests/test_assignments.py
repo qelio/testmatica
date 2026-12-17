@@ -1381,7 +1381,8 @@ async def test_module_feedback_ignores_legacy_test_settings(client, fakes):
     teacher, pupil = uuid4(), uuid4()
     group = await group_of(fakes, teacher, pupil)
     module = fakes.module(teacher, theme="code")
-    choice, short = (await make_tasks(client, teacher))[:2]
+    choice, short = [(await client.post("/tasks", headers=bearer(teacher), json={**body, "explanation": "Секрет разбора"})).json()
+                     for body in (CHOICE, SHORT)]
     fakes.modules[module].update(layout="steps", subject_id=None, materials=[
         {"id": str(uuid4()), "title": task["title"], "kind": "task", "step": step, "task_id": task["id"]}
         for step, task in enumerate((choice, short))
@@ -1392,6 +1393,7 @@ async def test_module_feedback_ignores_legacy_test_settings(client, fakes):
     assert not work["result_after_review"] and not work["needs_review"]
     headers = student(pupil)
     attempt = (await client.post(f"/assignments/{work['id']}/start", headers=headers)).json()
+    assert all(not x["task"]["explanation"] for x in attempt["tasks"])
     # Уже начатый урок, у которого в старой версии включили отложенную проверку.
     async with db.sessionmaker() as session, session.begin():
         lesson = await session.get(Assignment, UUID(work["id"]))
@@ -1412,10 +1414,14 @@ async def test_module_feedback_ignores_legacy_test_settings(client, fakes):
             assert (await client.post(url, headers=headers)).json() is expected
             current = (await client.get(path, headers=headers)).json()["tasks"][i]
             assert current["practice_correct"] is expected
+            assert not saved["tasks"][i]["task"]["explanation"]
+            assert not current["task"]["explanation"]
             assert not current["task"]["answers"] and all(o["is_correct"] is None for o in current["task"]["options"])
     closed = (await client.post(f"/assignments/{work['id']}/close", headers=bearer(teacher))).json()
     assert closed["students"][0]["attempts"][0]["task_statuses"] == ["correct", "correct"]
-    assert not (await client.get(path, headers=headers)).json()["results_hidden"]
+    final = (await client.get(path, headers=headers)).json()
+    assert not final["results_hidden"]
+    assert all(x["task"]["explanation"] == "Секрет разбора" for x in final["tasks"])
 
 
 async def test_module_autocheck_at_close_and_restore_missing(client, fakes):

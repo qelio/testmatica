@@ -942,7 +942,8 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         if order := t.option_orders.get(task_id):
             pos = {oid: i for i, oid in enumerate(order)}
             view.options.sort(key=lambda o: pos.get(str(o.id), 0))
-        if (submitted and not hidden) or (lesson and lesson["practice"]):
+        # Самопроверка в модуле не открывает разбор, пока педагог не завершит урок для всех.
+        if submitted and not hidden and (not lesson or a.closed_at is not None):
             view.explanation = task.explanation
         sub, draft = subs.get(task.id), drafts.get(task.id)
         answer = sub.answer if sub else (draft.answer if draft else None)
