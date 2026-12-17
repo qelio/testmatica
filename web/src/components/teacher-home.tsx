@@ -126,7 +126,7 @@ export function TeacherHome({
   return (
     <div className="min-w-0 space-y-5">
       {/* Шапка дня с аватаром, датой и часами и главными действиями */}
-      <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+      <section className="teacher-day flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
           <Link
             href="/dashboard/account"

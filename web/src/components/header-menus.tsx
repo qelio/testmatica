@@ -305,7 +305,7 @@ export function UserMenu() {
             <p className="truncate text-sm text-fg-soft">{user.email ?? user.login}</p>
             <p className="mt-1 text-xs text-fg-soft">{roles}</p>
           </div>
-          <ThemeSwitch />
+          <ThemeSwitch userId={user.id} />
           <Link href="/dashboard/account" onClick={close} className="block rounded-lg px-3 py-2 text-sm hover:bg-muted">
             Личный кабинет
           </Link>

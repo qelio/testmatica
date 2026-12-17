@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 160" width="256" height="160">
+<defs>
+<g id="black">
+<path d="M-61 8Q-65-7-60-65Q-58-79-27-50Q0-59 28-50Q61-81 61-63L64 0Q64 38 0 38T-61 8Z" fill="#515065" stroke="#262039" stroke-width="4"/>
+<path d="M-52-43L-51-57-37-45M37-45L52-57 53-40" fill="#ff9983" />
+<g >
+<circle cx="24" cy="-11" r="11" fill="#ffedb9" />
+<circle cx="24" cy="-11" r="6" fill="#262039" />
+<circle cx="22" cy="-14" r="2" fill="white" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#262039" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<g transform="scale(-1 1)">
+<circle cx="24" cy="-11" r="11" fill="#ffedb9" />
+<circle cx="24" cy="-11" r="6" fill="#262039" />
+<circle cx="22" cy="-14" r="2" fill="white" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#262039" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<path d="M-6-4H6L0 2Z" fill="#e47665" />
+<path d="M-11 5Q-4 11 0 3Q4 11 11 5" fill="none" stroke="#262039" stroke-width="3" />
+<ellipse cx="-36" cy="32" rx="15" ry="12" stroke="#262039" stroke-width="4" fill="#515065"/>
+<ellipse cx="36" cy="32" rx="15" ry="12" stroke="#262039" stroke-width="4" fill="#515065"/>
+</g>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+</defs>
+<g >
+<use href="#black" transform="translate(124 124) scale(1.05)"/>
+</g>
+<path d="M0 153H256V160H0Z" fill="#f3d9b8" />
+<g transform="translate(178 43)">
+<path d="M0 9C-24-9-5-16 0-7C6-16 23-10 0 9" fill="#ed7b77" />
+</g>
+<g transform="translate(40 63) rotate(-26)">
+<circle cx="0" cy="0" r="7" fill="#efba86" />
+<circle cx="0" cy="-12" r="4" fill="#efba86" />
+<circle cx="-10" cy="-8" r="4" fill="#efba86" />
+<circle cx="10" cy="-8" r="4" fill="#efba86" />
+</g>
+<g transform="translate(213 111) rotate(25)">
+<circle cx="0" cy="0" r="7" fill="#efba86" />
+<circle cx="0" cy="-12" r="4" fill="#efba86" />
+<circle cx="-10" cy="-8" r="4" fill="#efba86" />
+<circle cx="10" cy="-8" r="4" fill="#efba86" />
+</g>
+</svg>

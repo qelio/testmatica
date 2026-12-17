@@ -8,6 +8,9 @@ import { useCallback, useEffect, useState } from "react";
 import { ConsentGate } from "@/components/consent-gate";
 import { HeaderRoleSwitch, MessagesButton, NotificationBell, UserMenu } from "@/components/header-menus";
 import { HeaderSearch } from "@/components/header-search";
+import { useDashboardTheme, useSkin } from "@/lib/theme";
+import { usePlusStyle } from "@/components/person-avatar";
+import { ThemeShortcut } from "@/components/theme-gallery";
 import { HeaderSnow } from "@/components/header-snow";
 import { PromoBanner } from "@/components/promo-banner";
 import { Logo } from "@/components/ui";
@@ -31,6 +34,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const chats = useConversations(auth.status === "authenticated", pathname);
   const role = auth.activeRole;
+  const plus = usePlusStyle(auth.user?.id);
+  useDashboardTheme(plus ? auth.user?.id : undefined);
+  const skin = useSkin();
   const supportBadge = useSupportBadge(auth.status === "authenticated", role === "admin" || role === "moderator", pathname);
 
   useEffect(() => {
@@ -51,10 +57,10 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const badges = { chats: chats.list?.filter((c) => c.unread > 0).length ?? 0, support: supportBadge };
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="workspace flex flex-1 flex-col">
       <PromoBanner enabled={role === "student"} />
       <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
-        <HeaderSnow />
+        {!skin && <HeaderSnow />}
         <div className="relative z-10 flex h-16 items-center gap-1.5 px-3 sm:h-18 sm:gap-3 sm:px-6">
           <button
             className="cursor-pointer rounded-lg p-2 text-fg-soft hover:bg-muted lg:hidden"
@@ -109,6 +115,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                       return (
                         <Link
                           key={item.href}
+                          aria-current={active ? "page" : undefined}
                           href={item.href}
                           title={tip}
                           onClick={() => setMenuOpen(false)}
@@ -199,6 +206,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                         return item.ready ? (
                           <Link
                             key={item.href}
+                            aria-current={active ? "page" : undefined}
                             href={item.href}
                             onClick={() => setMenuOpen(false)}
                             className={`flex cursor-pointer items-center gap-3 rounded-xl py-2.5 pr-3 pl-5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
@@ -239,6 +247,8 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
               );
             })}
           </nav>
+          {plus && <ThemeShortcut collapsed={collapsed} close={() => setMenuOpen(false)} />}
+          {skin && !collapsed && <div className="skin-scenery" aria-hidden />}
           <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
             <p>© 2026 Тестматика</p>
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeGallery } from "@/components/theme-gallery";
 import { PlusStudio } from "@/components/plus-studio";
 import { PersonAvatar, usePlusStyle } from "@/components/person-avatar";
 import { useState } from "react";
@@ -31,6 +32,7 @@ export default function AccountPage() {
         </Alert>
       )}
       <AvatarBlock user={user} onChanged={setUser} />
+      {style && <ThemeGallery userId={user.id} />}
       {style && <PlusStudio user={user} saved={style} key={user.id} />}
       <ProfileBlock key={`${user.full_name}|${user.timezone}`} user={user} onChanged={setUser} />
       <div id="email" className="scroll-mt-20"><EmailBlock user={user} onChanged={setUser} /></div>

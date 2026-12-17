@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 160" width="256" height="160">
+<defs>
+<linearGradient id="sky2" x2="0" y2="1">
+<stop offset="0" stop-color="#fffdf0"/>
+<stop offset="1" stop-color="#a4eaff"/>
+</linearGradient>
+<g id="fir">
+<path d="M-4 0v-8h-12v-8h5v-9h5v-8h4v-9h4v9h4v8h5v9h5v8H4V0Z" fill="#207567" />
+<rect x="-4" y="-8" width="8" height="8" fill="#753151" />
+</g>
+<path d="M0 0h12v-8h14v-8h20v8h14v8h10v6H0Z" fill="#fff6ca" id="cloud"/>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+</defs>
+<rect x="0" y="0" width="256" height="160" fill="url(#sky2)" />
+<use href="#cloud" transform="translate(35 72) scale(0.9)"/>
+<use href="#cloud" transform="translate(159 54) scale(1)"/>
+<path d="M0 150V110H22V99H48V80H61V99H77V110H98V125H142V109H172V88H186V69H205V85H223V99H256V160H0" fill="#8c95ca" />
+<use href="#fir" transform="translate(0 148) scale(1.7)"/>
+<use href="#fir" transform="translate(33 148) scale(1.6)"/>
+<use href="#fir" transform="translate(66 148) scale(1.2)"/>
+<use href="#fir" transform="translate(99 148) scale(1.3)"/>
+<use href="#fir" transform="translate(132 148) scale(1.7)"/>
+<use href="#fir" transform="translate(165 148) scale(1.8)"/>
+<use href="#fir" transform="translate(198 148) scale(1.3)"/>
+<use href="#fir" transform="translate(231 148) scale(1.6)"/>
+<use href="#fir" transform="translate(264 148) scale(1)"/>
+<rect x="0" y="142" width="256" height="18" fill="#58885d" />
+<rect x="0" y="142" width="256" height="7" fill="#aad93d" />
+</svg>

@@ -72,7 +72,7 @@ export function StudentHome({ user }: { user: UserInfo }) {
   const game = useLoad(() => assessment.myGame(user.timezone), [user.timezone]);
   const fresh = useFreshAchievements(user.id, game.data);
   return (
-    <div className="space-y-5">
+    <div className="student-home space-y-5">
       {game.data ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <LevelCard game={game.data} name={user.first_name || user.full_name} />
@@ -103,15 +103,13 @@ function LevelCard({ game, name }: { game: Game; name: string }) {
   const pct = Math.min(100, ((xp - level.xp_from) / (level.xp_to - level.xp_from)) * 100);
   const left = level.xp_to - xp;
   return (
-    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-fill via-school to-sky p-6 text-white shadow-lg shadow-brand/20">
+    <section className="level-card relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-fill via-school to-sky p-6 text-white shadow-lg shadow-brand/20">
       <div aria-hidden className="pointer-events-none absolute -top-12 -right-12 h-44 w-44 rounded-full bg-sun/40 blur-2xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-16 left-10 h-40 w-40 rounded-full bg-sky/40 blur-2xl" />
       <div className="relative flex items-center gap-5">
-        <div className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white/40 bg-white/15 backdrop-blur">
-          <span className="text-center leading-none">
-            <span className="block text-3xl font-bold">{level.number}</span>
-            <span className="text-[10px] font-semibold tracking-wider uppercase opacity-80">уровень</span>
-          </span>
+        <div className="level-badge flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-4 border-white/40 bg-white/15 backdrop-blur">
+          <span className="text-[28px] leading-none font-bold tabular-nums">{level.number}</span>
+          <span className="text-[10px] leading-3 font-semibold">Уровень</span>
         </div>
         <div className="min-w-0">
           <p className="text-white/80">Привет, {name}!</p>

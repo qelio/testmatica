@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 160" width="256" height="160">
+<defs>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+</defs>
+<text x="12" y="33" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.1">1011110000011101101111011110111</text>
+<text x="12" y="47" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.16">1111010100111011111010001000100</text>
+<text x="12" y="61" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.22">0111100101011001010011101001001</text>
+<text x="12" y="75" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.28">0101011100011100001100111010010</text>
+<text x="12" y="89" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.33999999999999997">1100011001000100111011010000100</text>
+<text x="12" y="103" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.4">0101101010101001101100000001011</text>
+<text x="12" y="117" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.45999999999999996">0111010010010111000010101000111</text>
+<text x="12" y="131" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.52">0111110100001011100101000001100</text>
+<text x="12" y="145" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.58">1010111010110111001100111011110</text>
+<text x="12" y="159" font-family="monospace" font-size="12" fill="#50ef9a" opacity="0.64">1000110100011011001010010110101</text>
+<rect x="29" y="60" width="197" height="47" fill="#03120c" stroke="#3aab75"/>
+<text x="44" y="89" font-size="16" font-family="monospace" fill="#62ffa2">&gt; hello, world_</text>
+</svg>
