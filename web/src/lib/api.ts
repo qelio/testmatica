@@ -756,7 +756,12 @@ export type Attachment = { kind?: "photo" | "file" | "voice" | null; id: string;
 
 export type ChatPresence = Record<string, { at: string | null; online: boolean }>;
 export type Participant = { id: string; name: string; joined_at: string; read_at: string | null; delivered_at: string | null };
+export type MessageEffect = "hearts" | "stars" | "confetti" | "fire";
+export type Reaction = "❤️" | "👍" | "🔥" | "😂" | "👏" | "🤯";
+export type Reactions = { counts: Partial<Record<Reaction, number>>; mine: Reaction | null; version: number };
 export type ChatMessage = {
+  effect: MessageEffect | null;
+  reactions: Reactions;
   edited_at: string | null;
   reply: { id: string; author_name: string; text: string } | null;
   id: string;
@@ -809,10 +814,12 @@ export const chat = {
   unsubscribe: (endpoint: string) => api<void>(`${CH}/push/subscription`, { method: "DELETE", body: { endpoint } }),
   messages: (id: string, before?: string, q = "") =>
     api<ChatMessage[]>(`${CH}/conversations/${id}/messages?limit=50&q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false, reply_to?: string, attachment_kinds?: Record<string, string>) =>
+  react: (id: string, emoji: Reaction | null) =>
+    api<Reactions>(`${CH}/messages/${id}/reaction`, { method: "PUT", body: { emoji } }),
+  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false, reply_to?: string, attachment_kinds?: Record<string, string>, effect?: MessageEffect) =>
     api<ChatMessage>(`${CH}/conversations/${id}/messages`, {
       method: "POST",
-      body: { text, attachment_ids: attachmentIds, announcement, reply_to, attachment_kinds },
+      body: { text, attachment_ids: attachmentIds, announcement, reply_to, attachment_kinds, effect },
     }),
   attachment: (conversationId: string, fileId: string) =>
     api<Attachment>(`${CH}/conversations/${conversationId}/attachments/${fileId}`),

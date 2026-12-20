@@ -123,3 +123,41 @@ async def test_media_kinds_and_hidden_files(client, school, fake_media):
     assert (await client.get(link, headers=bearer(a))).status_code == 200
     body["attachment_kinds"][voice] = "photo"
     assert (await client.post(url, json=body, headers=bearer(a))).status_code == 422
+
+
+async def test_plus_reactions(client, school, monkeypatch):
+    from app.deps import billing
+    a, b = school["anya"], school["petya"]
+    plans = {str(a): "student", str(b): "free", str(school["vasya"]): "basic"}
+
+    async def lookup(path, json):
+        assert path == "/internal/plus"
+        return plans
+
+    monkeypatch.setattr(billing, "post", lookup)
+    cid = (await group_chat(client, a))["id"]
+    url = f"/conversations/{cid}/messages"
+    body = {"text": "Отлично!", "effect": "stars"}
+    assert (await client.post(url, json=body, headers=bearer(b))).status_code == 403
+    row = (await client.post(url, json=body, headers=bearer(a))).json()
+    assert row["effect"] == "stars"
+    path = f"/messages/{row['id']}/reaction"
+
+    async def react(uid, emoji):
+        return await client.put(path, headers=bearer(uid), json={"emoji": emoji})
+
+    assert (await react(b, "🔥")).status_code == 403
+    assert (await react(school["vasya"], "🔥")).status_code == 404
+    assert (await react(a, "bad")).status_code == 422
+    for _ in range(2):
+        assert (await react(a, "🔥")).json() == {"counts": {"🔥": 1}, "mine": "🔥", "version": 1}
+    other = (await client.get(url, headers=bearer(b))).json()[0]
+    assert other["reactions"] == {"counts": {"🔥": 1}, "mine": None, "version": 1}
+    plans[str(b)] = "basic"
+    assert (await react(b, "🔥")).json()["counts"] == {"🔥": 2}
+    assert (await react(a, "👏")).json()["counts"] == {"🔥": 1, "👏": 1}
+    assert (await react(a, None)).json()["counts"] == {"🔥": 1}
+    await client.delete(path.removesuffix("/reaction") + "?scope=me", headers=bearer(b))
+    assert (await react(b, "👏")).status_code == 404
+    await client.delete(path.removesuffix("/reaction"), headers=bearer(a))
+    assert (await react(a, "🔥")).status_code == 404

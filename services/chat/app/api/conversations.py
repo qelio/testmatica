@@ -1,3 +1,4 @@
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -10,7 +11,7 @@ from testmatica_common.auth import Principal
 from testmatica_common.errors import ApiError
 
 from .. import realtime, relations, tickets
-from ..deps import auth, db, identity, media, outbox, redis
+from ..deps import auth, billing, db, identity, media, outbox, redis
 from ..models import (
     KIND_DEAL,
     KIND_SUPPORT,
@@ -24,6 +25,7 @@ from ..models import (
     PushDevice,
     RelGroup,
 )
+from ..schemas import ReactionChoice, Reactions
 from ..schemas import Attachment, Contact, ConversationOut, DirectCreate, MessageCreate, MessageOut, ReadMark, Quote, MessageEdit
 
 router = APIRouter(tags=["chat"])
@@ -49,7 +51,19 @@ def _visible(user_id: UUID):
     ).exists()
 
 
-def _message_out(m: Message, names: dict[UUID, str], urls: dict[str, str] | None = None) -> MessageOut:
+async def _require_plus(uid: UUID):
+    plans = await billing.post("/internal/plus", json={"user_ids": [str(uid)]})
+    if plans.get(str(uid)) not in ("student", "basic"):
+        raise ApiError(403, "plus_required", "Нужна подписка ТестМатика Plus")
+
+
+def _reactions(msg: Message, uid: UUID) -> Reactions:
+    return Reactions(counts=Counter(msg.reactions.values()), mine=msg.reactions.get(str(uid)),
+                     version=msg.reaction_version)
+
+
+def _message_out(m: Message, names: dict[UUID, str], urls: dict[str, str] | None = None,
+                 viewer: UUID | None = None) -> MessageOut:
     deleted = m.deleted_at is not None
     urls = urls or {}
     return MessageOut(
@@ -58,6 +72,8 @@ def _message_out(m: Message, names: dict[UUID, str], urls: dict[str, str] | None
         author_id=m.author_id,
         author_name=names.get(m.author_id, "Пользователь"),
         text=DELETED_TEXT if deleted else m.text,
+        effect=None if deleted else m.effect,
+        reactions=_reactions(m, viewer) if viewer and not deleted else Reactions(),
         attachments=[] if deleted else [Attachment(**a, url=urls.get(a["id"])) for a in m.attachments],
         is_announcement=m.is_announcement,
         is_system=m.is_system,
@@ -280,7 +296,7 @@ async def list_messages(
     urls = await _attachment_urls(rows)
     result = []
     for m in rows:
-        item = _message_out(m, names, urls)
+        item = _message_out(m, names, urls, principal.user_id)
         if not item.deleted and m.reply_to in originals:
             item.reply = _quote(originals[m.reply_to], names)
         result.append(item)
@@ -303,6 +319,8 @@ async def send_message(
     others = await _other_members(session, [conv.id], principal.user_id) if conv.kind in (KIND_DIRECT, KIND_DEAL) else {}
     if not await _can_write(session, conv, principal.user_id, others.get(conv.id)):
         raise ApiError(403, "read_only", "В этот чат больше нельзя писать")
+    if body.effect:
+        await _require_plus(principal.user_id)
     if body.announcement and (conv.kind != KIND_GROUP or member.role != "teacher"):
         raise ApiError(403, "forbidden", "Объявления публикует педагог в групповом чате")
 
@@ -335,6 +353,7 @@ async def send_message(
         reply_to=body.reply_to,
         attachments=attachments,
         is_announcement=body.announcement,
+        effect=body.effect,
         created_at=_now(),
     )
     session.add(msg)
@@ -452,6 +471,8 @@ async def delete_message(
         await realtime.publish([principal.user_id], {"type": "refresh", "conversation_id": str(conv.id)})
         return
     msg.deleted_at = _now()
+    msg.reactions = {}
+    msg.effect = None
     if conv.pinned_message_id == msg.id:
         conv.pinned_message_id = None
     await outbox.event(
@@ -595,3 +616,43 @@ async def edit_message(message_id: UUID, body: MessageEdit, principal: Principal
     await session.commit()
     await realtime.publish(ids, {"type": "edited", "conversation_id": conv.id, "message_id": msg.id,
                                  "text": msg.text, "edited_at": msg.edited_at.isoformat()})
+
+
+@router.put("/messages/{message_id}/reaction")
+async def react(message_id: UUID, body: ReactionChoice, principal: Principal = Depends(auth.principal),
+                session: AsyncSession = Depends(db.session)) -> Reactions:
+    uid = principal.user_id
+    if body.emoji:
+        await _require_plus(uid)
+    msg = await session.scalar(select(Message).where(
+        Message.id == message_id, _visible(uid), Message.deleted_at.is_(None), ~Message.is_system
+    ).with_for_update())
+    if not msg:
+        raise ApiError(404, "message_not_found", "Сообщение недоступно")
+    conv, _ = await _membership(session, msg.conversation_id, uid)
+    others = await _other_members(session, [conv.id], uid)
+    if not await _can_write(session, conv, uid, others.get(conv.id)):
+        raise ApiError(403, "read_only", "Чат доступен только для чтения")
+    if msg.reactions.get(str(uid)) == body.emoji:
+        return _reactions(msg, uid)
+    updated = dict(msg.reactions)
+    if body.emoji:
+        updated[str(uid)] = body.emoji
+    else:
+        updated.pop(str(uid), None)
+    msg.reactions = updated
+    msg.reaction_version += 1
+    result = _reactions(msg, uid)
+    data = {"message_id": str(msg.id), "conversation_id": str(conv.id)}
+    await outbox.event(session, "chat.message.reacted", data, actor_id=uid)
+    hidden = set(await session.scalars(select(HiddenMessage.user_id).where(HiddenMessage.message_id == msg.id)))
+    # Участник видит только счётчики и собственную реакцию.
+    groups = defaultdict(list)
+    for member in await _members(session, conv.id):
+        if member not in hidden:
+            groups[updated.get(str(member))].append(member)
+    await session.commit()
+    for mine, recipients in groups.items():
+        await realtime.publish(recipients, {"type": "reaction", **data,
+                                            "reactions": {**result.model_dump(), "mine": mine}})
+    return result

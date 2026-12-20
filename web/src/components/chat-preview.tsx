@@ -21,7 +21,7 @@ export function Avatar({ name, group, online, userId }: { userId?: string | null
       className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : ""}`}
     >
       {group ? initials : <PersonAvatar userId={userId} name={name} size={40} />}
-      {online && <span title="В сети" className="absolute bottom-0 left-0 size-3 rounded-full border-2 border-surface bg-ok" />}
+      {online && <span title="В сети" className="absolute bottom-[2.5%] left-[2.5%] size-3 rounded-full border-2 border-surface bg-ok" />}
     </span>
   );
 }

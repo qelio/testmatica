@@ -1,5 +1,8 @@
 "use client";
 
+import { usePlusStyle } from "./person-avatar";
+import { Burst, EffectPicker, MotionToggle, ReactionBar, ReactionCounts, useBursts } from "./chat-effects";
+import type { MessageEffect, Reaction, Reactions } from "@/lib/api";
 import { Source, codeLanguage, codeLanguages } from "./source";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -63,6 +66,9 @@ export function Thread({
   presence?: ChatPresence;
 }) {
   const { user } = useAuth();
+  const plus = usePlusStyle(user?.id);
+  const bursts = useBursts(user?.id);
+  const [effect, setEffect] = useState<MessageEffect>();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [text, setText] = useState("");
@@ -98,14 +104,21 @@ export function Thread({
   const isTeacher = conversation.my_role === "teacher";
 
   const loadVersion = useRef(0);
+  const pendingReactions = useRef(new Map<string, Reactions>());
   const incoming = useRef<ChatMessage[] | null>(null);
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
     incoming.current = [];
+    pendingReactions.current.clear();
     try {
       const page = await chat.messages(conversation.id);
       if (version !== loadVersion.current) return;
       page.reverse();
+      for (const message of page) {
+        const newer = pendingReactions.current.get(message.id);
+        if (newer && newer.version > (message.reactions?.version ?? 0)) message.reactions = newer;
+      }
+      pendingReactions.current.clear();
       // Присоединяем только полученное за время запроса, чтобы не вернуть скрытые сообщения.
       setMessages([...page, ...(incoming.current ?? []).filter(m => !page.some(row => row.id === m.id))]);
       incoming.current = null;
@@ -166,9 +179,30 @@ export function Thread({
 
   useEffect(() => () => clearTimeout(typingUntil.current), []);
 
+  function syncReactions(id: string, value: Reactions) {
+    const merge = (m: ChatMessage) => m.id === id && !m.deleted && (m.reactions?.version ?? 0) < value.version
+      ? { ...m, reactions: value } : m;
+    setMessages(prev => prev?.map(merge) ?? null);
+    if (incoming.current && value.version > (pendingReactions.current.get(id)?.version ?? 0)) {
+      pendingReactions.current.set(id, value);
+      incoming.current = incoming.current.map(merge);
+    }
+  }
+
+  async function react(message: ChatMessage, emoji: Reaction) {
+    setActions(undefined);
+    try {
+      const current = messages?.find(m => m.id === message.id);
+      syncReactions(message.id, await chat.react(message.id, current?.reactions?.mine === emoji ? null : emoji));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   useRealtime((e) => {
     if (e.type === "reconnected") void members.reload();
     if ("conversation_id" in e && e.conversation_id !== conversation.id) return;
+    if (e.type === "reaction") syncReactions(e.message_id, e.reactions);
     if (e.type === "receipt") {
       if (e.user_id === user?.id) return;
       const field = e.read ? "read_at" : "delivered_at";
@@ -182,6 +216,7 @@ export function Thread({
     }
     if (e.type === "reconnected" || (e.type === "refresh" && e.conversation_id === conversation.id)) load();
     if (e.type === "message" && e.conversation_id === conversation.id) {
+      bursts.play(e.message);
       incoming.current?.push(e.message);
       setMessages((prev) => (prev?.some(m => m.id === e.message.id) ? prev : [...(prev ?? []), e.message]));
       const el = scroller.current;
@@ -318,7 +353,9 @@ export function Thread({
         ids.push(audio.id);
         kinds[audio.id] = "voice";
       }
-      const msg = await chat.send(conversation.id, value, ids, announcement, reply?.id, kinds);
+      const msg = await chat.send(conversation.id, value, ids, announcement, reply?.id, kinds, plus ? effect : undefined);
+      bursts.play(msg);
+      setEffect(undefined);
       setVoice(undefined);
       setLanguage("");
       setReply(undefined);
@@ -355,6 +392,7 @@ export function Thread({
           <button aria-label="Участники группы" title="Участники группы" className="rounded-xl p-2 text-fg-soft hover:bg-muted"
             onClick={() => { void members.reload(); setSearch(false); setShowMembers(!showMembers); }}><Users size={19} /></button>
         )}
+        {(plus || messages?.some(m => m.effect && !m.deleted)) && <MotionToggle off={bursts.off} toggle={bursts.toggle} />}
         <button aria-label="Поиск по сообщениям" title="Поиск по сообщениям" className="rounded-xl p-2 text-fg-soft hover:bg-muted" onClick={() => { setShowMembers(false); setSearch(!search); }}><Search size={19} /></button>
         <button aria-label={conversation.muted ? "Включить уведомления чата" : "Отключить уведомления чата"}
           title={conversation.muted ? "Включить уведомления чата" : "Отключить уведомления чата"}
@@ -462,6 +500,7 @@ export function Thread({
                             : "bg-surface"
                     }`}
                   >
+                    {!m.deleted && m.effect && bursts.active.includes(m.id) && <Burst effect={m.effect} />}
                     {showAuthor && <p className="mb-0.5 text-xs font-semibold text-brand-text">{m.author_name}</p>}
                     {m.is_announcement && !m.deleted && <p className="mb-0.5 text-xs font-semibold text-brand-text">Объявление</p>}
                     {m.reply && <blockquote className="mb-1.5 truncate rounded-md border-l-2 border-brand bg-brand/10 px-2 py-1 text-sm">
@@ -483,10 +522,13 @@ export function Thread({
                         ))}
                       </div>
                     )}
-                    <div className="ml-auto flex items-center justify-end gap-1 text-[11px] leading-4 text-fg-soft">
+                    <div className={`ml-auto flex flex-wrap items-center gap-1 ${!m.deleted && Object.keys(m.reactions?.counts ?? {}).length ? "mt-1.5 w-full" : ""}`}>
+                      {!m.deleted && <ReactionCounts value={m.reactions} choose={plus && conversation.can_write ? emoji => react(m, emoji) : undefined} />}
+                      <div className="ml-auto flex items-center justify-end gap-1 text-[11px] leading-4 text-fg-soft">
                       {m.edited_at && !m.deleted && <span>изменено</span>}
                       <time>{fmtTime(m.created_at)}</time>
                       {mine && !m.deleted && <Receipt message={m} members={people} />}
+                      </div>
                     </div>
                     </div>
                     {!m.deleted && <button type="button" data-actions aria-label="Действия с сообщением"
@@ -505,12 +547,13 @@ export function Thread({
         <ArrowDown size={14} /> Вниз {conversation.unread || ""}
       </button>}
       </div>
-      {actions && <div ref={menu} role="group" aria-label="Действия" className="fixed z-50 w-48 rounded-2xl border border-line bg-surface p-1.5 text-sm shadow-xl [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-3 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-2.5 [&_button:hover]:bg-muted">
+      {actions && <div ref={menu} role="group" aria-label="Действия" style={plus && conversation.can_write && !deleting ? {width:"min(16rem, calc(100vw - 1rem))"} : undefined} className="fixed z-50 max-h-[calc(100dvh-1rem)] w-48 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 text-sm shadow-xl [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-3 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-2.5 [&_button:hover]:bg-muted">
         {deleting ? <>
           <button className="text-danger" onClick={() => removeMessage("me")}>Удалить у меня</button>
           {actions.author_id === user?.id && <button className="text-danger" onClick={() => removeMessage("all")}>Удалить у всех</button>}
           <button onClick={() => setActions(undefined)}>Отмена</button>
         </> : <>
+          {plus && conversation.can_write && <ReactionBar mine={messages?.find(m=>m.id===actions.id)?.reactions?.mine} choose={emoji => react(actions, emoji)} />}
           {actions.author_id === user?.id && <div className="border-b border-line px-3 py-2 text-xs">
             <Receipt message={actions} members={people} expanded />
           </div>}
@@ -556,7 +599,7 @@ export function Thread({
             <span>Блок кода</span>
             <button type="button" aria-label="Снять форматирование кода" className="ml-auto p-1" onClick={()=>setLanguage("")}><X size={15}/></button>
           </div>}
-          <div className="flex items-center gap-0.5 sm:gap-1">
+          <div className="flex items-center gap-1.5">
             {recording ? <Recorder done={(file,send) => { setVoice(file); setRecording(false); if(send) void sendMessage(file); }} cancel={() => setRecording(false)}
               error={msg => { setError(msg); setRecording(false); }} /> : <>
             {!edit && voice ? <VoiceDraft file={voice} discard={() => setVoice(undefined)} /> : <>
@@ -591,15 +634,16 @@ export function Thread({
               }}
               placeholder={language && !edit ? "Вставьте код…" : "Сообщение…"}
               aria-label="Сообщение"
-              spellCheck={!language} className={language && !edit ? "my-1 min-h-24 max-h-64 min-w-0 flex-1 resize-y rounded-xl bg-code-panel p-3 font-mono text-[13px] text-code-label" : "max-h-40 min-h-11 min-w-0 flex-1 [field-sizing:content] resize-none bg-transparent px-2 py-2.5 text-[15px] outline-none"}
+              spellCheck={!language} className={language && !edit ? "my-1 min-h-24 max-h-64 min-w-0 flex-1 resize-y rounded-xl bg-code-panel p-3 font-mono text-[13px] text-code-label" : "max-h-40 min-h-9 min-w-0 flex-1 [field-sizing:content] resize-none bg-transparent px-1 py-1.5 text-[15px] outline-none"}
             />
             <ToolMenu emoji onPick={insertEmoji} />
             </>}
+            {plus && !edit && (effect || voice || text.trim() || uploads.items.length > 0) && <EffectPicker muted={bursts.off} effect={effect} select={setEffect} />}
             {!edit && !language && !voice && !text.trim() && !uploads.items.length ? <RecordButton start={() => { setError(undefined); setRecording(true); }} /> :
             <button type="submit" aria-label={edit ? "Сохранить" : "Отправить"}
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand transition-colors hover:bg-brand-strong disabled:bg-muted disabled:text-fg-soft"
+              className="chat-composer-button bg-brand text-on-brand transition-colors hover:bg-brand-strong disabled:bg-muted disabled:text-fg-soft"
               disabled={sending || (edit ? !edit.text.trim() : uploads.busy || uploads.items.some(u => u.error) || (!voice && !text.trim() && !uploads.ids.length))}>
-              {edit ? <Check size={20} /> : <Send size={19} className="-translate-x-px translate-y-px" />}
+              {edit ? <Check size={20} /> : <Send size={20} />}
             </button>}
             </>}
           </div>
