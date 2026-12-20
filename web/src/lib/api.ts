@@ -2540,3 +2540,12 @@ export const plus = {
   save: (frame: PlusFrame, motionId?: string | null) =>
     api<void>(`${ID}/plus/style`, { method: "PUT", body: { frame, motion_id: motionId } }),
 };
+
+export type PetKind = "cat" | "dragon" | "capybara" | "robot" | "frog" | "penguin";
+export type Ornament = "none" | "sprout" | "crown" | "bow" | "star";
+export type PetChoice = { kind: PetKind; name: string; visible: boolean; accessory: Ornament };
+export type Pet = PetChoice & { days: number };
+export const pets = {
+  visit: () => api<Pet | null>(`${ID}/plus/pet/visit`, { method: "POST" }),
+  save: (body: PetChoice) => api<Pet>(`${ID}/plus/pet`, { method: "PUT", body }),
+};

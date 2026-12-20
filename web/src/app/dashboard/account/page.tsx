@@ -1,5 +1,6 @@
 "use client";
 
+import { PetStudio } from "@/components/pets";
 import { ThemeGallery } from "@/components/theme-gallery";
 import { PlusStudio } from "@/components/plus-studio";
 import { PersonAvatar, usePlusStyle } from "@/components/person-avatar";
@@ -32,6 +33,7 @@ export default function AccountPage() {
         </Alert>
       )}
       <AvatarBlock user={user} onChanged={setUser} />
+      {style && <PetStudio />}
       {style && <ThemeGallery userId={user.id} />}
       {style && <PlusStudio user={user} saved={style} key={user.id} />}
       <ProfileBlock key={`${user.full_name}|${user.timezone}`} user={user} onChanged={setUser} />

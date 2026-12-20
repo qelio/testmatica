@@ -2,6 +2,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, false, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from testmatica_common.ids import uuid7
 from testmatica_common.messaging import messaging_tables
@@ -61,6 +62,7 @@ class User(TimestampMixin, Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Moscow")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     plus_frame: Mapped[str | None] = mapped_column(String(16))
+    plus_pet: Mapped[dict | None] = mapped_column(JSONB)
     plus_motion_id: Mapped[UUID | None]
     avatar_file_id: Mapped[UUID | None]  # фото в media (purpose avatar)
     # Блокировка и удаление администратором. Удалённый аккаунт 30 дней можно восстановить, затем он обезличивается (решение №9).

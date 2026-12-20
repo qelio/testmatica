@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./plus-themes.css";
+@import "./pets.css";
 
 :root {
   color-scheme: light;
@@ -969,7 +970,19 @@ select:not([multiple]):not([size]) {
 .plus-mark svg { width:78%; height:78% }
 .plus-ring {
   position:absolute; inset:0; border-radius:50%;
-  background:linear-gradient(170deg,var(--plus-rose),var(--plus-pearl) 46%,var(--plus-lilac) 72%,var(--plus-violet));
+}
+[data-frame=aurora] .plus-ring {
+  /* Узкая линия отражения на округлой кромке и два встречных блика. */
+  background:
+    radial-gradient(closest-side, transparent 83%, #fff9 85%, transparent 90%, #fff9 96%, transparent 100%),
+    conic-gradient(from -42deg, #fff, transparent 18deg 92deg, #fffd 111deg, transparent 124deg 200deg,
+      #fffc 226deg, transparent 243deg 335deg, #fff),
+    linear-gradient(155deg, var(--plus-rose), var(--plus-pearl) 38%, var(--plus-lilac) 65%, var(--plus-violet));
+  opacity:.82;
+  box-shadow:inset 0 0 0 clamp(.5px,.012em,1px) #7653ac70, 0 .025em .055em #6832ae40;
+}
+.person-avatar[data-frame=aurora] .avatar-face {
+  box-shadow:0 0 0 clamp(.5px,.012em,1px) #fff9, 0 -.012em .026em #612e9570;
 }
 [data-frame=fire] .plus-ring { background:repeating-conic-gradient(#ea2243, #ff8822 30deg, #fff799 49deg, #ff5526 64deg, #ea2243 90deg); animation:ring-turn 4s linear infinite, ring-fire 1.2s ease-in-out infinite alternate }
 [data-frame=bolt] .plus-ring { background:repeating-conic-gradient(#5145ff 0deg 21deg,#92faff 27deg,#fff 29deg,#439fff 35deg,#5145ff 60deg); animation:ring-turn 3.2s steps(10) infinite,ring-flash 2.4s infinite }

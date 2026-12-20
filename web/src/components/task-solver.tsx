@@ -12,6 +12,7 @@ import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { Alert, Badge, Button, Modal, Spinner } from "@/components/ui";
 import { assessment, type FailedTest, type SolveView, type Submission } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { petReaction } from "@/lib/pet-events";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { DIFFICULTY_LABELS, FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
@@ -256,8 +257,11 @@ function Solver({
   const lastId = last?.id;
   const lastStatus = last?.status;
   useEffect(() => {
-    if (lastId && lastId !== seenOnOpen.current && lastStatus === "correct") celebrateOnce(`submission:${lastId}`, { count: 90 });
-  }, [lastId, lastStatus]);
+    if (!lastId || lastId === seenOnOpen.current || lastStatus === "checking") return;
+    seenOnOpen.current = lastId;
+    petReaction(lastStatus, task.type === "code" || task.type === "robot");
+    if (lastStatus === "correct") celebrateOnce(`submission:${lastId}`, { count: 90 });
+  }, [lastId, lastStatus, task.type]);
 
   // Пока код проверяется в песочнице — опрашиваем статус.
   useEffect(() => {

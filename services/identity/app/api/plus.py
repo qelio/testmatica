@@ -1,5 +1,6 @@
 """Публичное оформление Plus. Обычные фото профиля и персональные данные здесь не выдаём."""
 
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -80,3 +81,44 @@ async def save(body: Selection, principal: Principal = Depends(auth.principal),
         user.plus_motion_id = body.motion_id
     user.plus_frame = body.frame
     await session.commit()
+
+
+class PetChoice(BaseModel):
+    model_config = {"str_strip_whitespace": True, "extra": "forbid"}
+
+    kind: Literal["cat", "dragon", "capybara", "robot", "frog", "penguin"]
+    name: str = Field(min_length=1, max_length=20, pattern=r"^[^\x00-\x1f]+$")
+    accessory: Literal["none", "sprout", "crown", "bow", "star"]
+    visible: bool
+
+
+class Pet(PetChoice):
+    days: int
+
+
+async def pet_state(session: AsyncSession, principal: Principal, choice: PetChoice | None) -> Pet | None:
+    if not await active([principal.user_id]):
+        raise ApiError(403, "plus_required", "Для питомца нужна подписка ТестМатика Plus")
+    user = await _load(session, principal, lock=True)
+    old = user.plus_pet or {}
+    if not old and not choice:
+        return None
+    today = datetime.now(UTC).date().isoformat()
+    days = old.get("days", 0) + int(old.get("visited") != today)
+    state = {**(choice.model_dump() if choice else old), "days": days, "visited": today}
+    if old != state:
+        user.plus_pet = state
+        await session.commit()
+    return Pet(**{k: state[k] for k in Pet.model_fields})
+
+
+@router.post("/pet/visit")
+async def visit_pet(principal: Principal = Depends(auth.principal),
+                    session: AsyncSession = Depends(db.session)) -> Pet | None:
+    return await pet_state(session, principal, None)
+
+
+@router.put("/pet")
+async def save_pet(body: PetChoice, principal: Principal = Depends(auth.principal),
+                   session: AsyncSession = Depends(db.session)) -> Pet | None:
+    return await pet_state(session, principal, body)

@@ -184,3 +184,23 @@ async def test_plus_style(client, files, monkeypatch):
     assert (await visible())[uid] == {"frame": "ice", "motion": f"http://s3/{fid}"}
     assert (await client.put("/plus/style", headers=me, json={"frame": "ice", "motion_id": None})).status_code == 204
     assert (await visible())[uid]["motion"] is None
+
+
+async def test_plus_pet(client, monkeypatch):
+    from app.deps import billing
+    await register(client, "pet@example.com")
+    me = auth(await login(client, "pet@example.com"))
+    uid = (await client.get("/me", headers=me)).json()["id"]
+    plans = {uid: "free"}
+    monkeypatch.setattr(billing, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json=plans)))
+    pet = {"kind": "dragon", "name": "Искра", "visible": True, "accessory": "bow"}
+    assert (await client.put("/plus/pet", headers=me, json=pet)).status_code == 403
+    plans[uid] = "student"
+    assert (await client.post("/plus/pet/visit", headers=me)).json() is None
+    for extra in ({"days": 100}, {"name": "   "}, {"kind": "bad"}):
+        assert (await client.put("/plus/pet", headers=me, json=pet | extra)).status_code == 422
+    assert (await client.put("/plus/pet", headers=me, json=pet)).json() == pet | {"days": 1}
+    plans[uid] = "free"
+    assert (await client.post("/plus/pet/visit", headers=me)).status_code == 403
+    plans[uid] = "basic"
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == pet | {"days": 1}

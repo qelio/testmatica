@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronDown, PawPrint, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -10,6 +10,7 @@ import { HeaderRoleSwitch, MessagesButton, NotificationBell, UserMenu } from "@/
 import { HeaderSearch } from "@/components/header-search";
 import { useDashboardTheme, useSkin } from "@/lib/theme";
 import { usePlusStyle } from "@/components/person-avatar";
+import { PetProvider } from "@/components/pets";
 import { ThemeShortcut } from "@/components/theme-gallery";
 import { HeaderSnow } from "@/components/header-snow";
 import { PromoBanner } from "@/components/promo-banner";
@@ -248,13 +249,18 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             })}
           </nav>
           {plus && <ThemeShortcut collapsed={collapsed} close={() => setMenuOpen(false)} />}
+          {plus && <Link href="/dashboard/account#pet" title="Мой питомец" onClick={()=>setMenuOpen(false)}
+            className={`flex items-center gap-3 rounded-xl py-3 text-sm font-medium hover:bg-muted ${collapsed?"justify-center":"px-3.5"}`}>
+            <PawPrint size={19} className="text-(--plus-text)"/>
+            {!collapsed && <>Мой питомец<span className="plus-label ml-auto rounded-full px-2 py-0.5 text-[11px]">Plus</span></>}
+          </Link>}
           {skin && !collapsed && <div className="skin-scenery" aria-hidden />}
           <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
             <p>© 2026 Тестматика</p>
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></main>
+        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><PetProvider key={auth.user?.id} id={plus ? auth.user?.id : undefined}><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></PetProvider></main>
         <ConsentGate />
       </div>
     </div>

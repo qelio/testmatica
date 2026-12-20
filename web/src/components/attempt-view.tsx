@@ -14,6 +14,7 @@ import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { CodeHistory, CodeLimits, CodeSubmit, CodeCheckConsole, FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button } from "@/components/ui";
 import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
+import { petReaction } from "@/lib/pet-events";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { TASK_TYPE_LABELS } from "@/lib/format";
@@ -94,6 +95,12 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const checking = check?.status === "checking";
+  const requested = useRef(false);
+  useEffect(() => {
+    if (!requested.current || checking) return;
+    requested.current = false;
+    petReaction(check?.status, true);
+  }, [check, checking]);
 
   // Пока песочница проверяет — спрашиваем результат.
   useEffect(() => {
@@ -116,6 +123,7 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
       if (!await beforeCheck()) return;
       const current = snapshot();
       const res = await assessment.checkCode(attemptId, item.task.id, current.code, current.version);
+      requested.current = true;
       setCheck(res.tasks.find((x) => x.task.id === item.task.id)?.check ?? null);
     } catch (e) {
       setError(errorText(e));
@@ -451,7 +459,10 @@ function AnswerInput({
     try {
       if (!await flushNow() || latestRevRef.current !== rev) return;
       const correct = await assessment.checkLesson(attemptId, task.id);
-      if (latestRevRef.current === rev) setVerdict(correct);
+      if (latestRevRef.current === rev) {
+        setVerdict(correct);
+        petReaction(correct ? "correct" : "incorrect", task.type === "robot");
+      }
     } catch (e) {
       if (latestRevRef.current === rev) setCheckError(errorText(e));
     } finally {
