@@ -1059,3 +1059,23 @@ select:not([multiple]):not([size]) {
 @media (pointer: coarse) {
   .chat-composer-button { @apply size-10; }
 }
+
+:root {
+  --fx-night: #15132e;
+  --fx-rose: #ff76b8;
+  --fx-lilac: #b387ff;
+  --fx-cyan: #3ad9ff;
+  --fx-gold: #ffcc58;
+  --fx-mint: #4af9bc;
+  --fx-light: #fff7ed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .solution-show:not([data-solution="classic"]) {
+    backdrop-filter: blur(4px);
+    background: radial-gradient(ellipse at center, color-mix(in srgb,var(--fx-night) 88%,transparent), color-mix(in srgb,var(--fx-night) 42%,transparent));
+    animation: solution-fade 2.1s both;
+  }
+  .solution-show > span { animation: solution-pop .44s cubic-bezier(.2,1.55,.45,1) both }
+}
+@keyframes solution-fade { 0%,100% { opacity:0 } 12%,76% { opacity:1 } }
+@keyframes solution-pop { from { scale:.6; opacity:0 } }

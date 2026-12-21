@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Clapperboard, Sparkles, X } from "lucide-react";
+import { Check, Clapperboard, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { plus, uploadFile, type PlusFrame, type PlusStyle, type UserInfo } from "@/lib/api";
 import { errorText } from "@/lib/hooks";
@@ -47,8 +47,7 @@ export function PlusStudio({ user, saved }: { user: UserInfo; saved: PlusStyle }
   return (
     <section id="personalization" className="plus-studio scroll-mt-20 p-4 sm:p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Персонализация</h2>
-        <span className="plus-label inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs"><Sparkles size={14} />ТестМатика Plus</span>
+        <h2 className="font-semibold">Аватар и рамка</h2>
       </div>
       <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-xl border border-line bg-surface">

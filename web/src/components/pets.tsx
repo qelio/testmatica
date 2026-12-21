@@ -18,6 +18,7 @@ import {
   type Ornament,
 } from "@/lib/api";
 import { errorText, useLoad } from "@/lib/hooks";
+import { SolutionProvider } from "./solution-effects";
 import { PET_EVENT } from "@/lib/pet-events";
 import { PetArt, type Mood } from "./pet-art";
 
@@ -54,8 +55,8 @@ export function PetProvider({
   );
   return (
     <context.Provider value={id ? state : null}>
-      {children}
-      {id && pathname !== "/dashboard/account" && state.data?.pet?.visible && (
+      <SolutionProvider id={id} pet={state.data?.pet}>{children}</SolutionProvider>
+      {id && pathname !== "/dashboard/account" && pathname !== "/dashboard/plus" && state.data?.pet?.visible && (
         <Walker pet={state.data.pet} />
       )}
     </context.Provider>
@@ -125,10 +126,7 @@ function Studio({
     <section id="pet" className="plus-studio scroll-mt-24 p-4 sm:p-5">
       <h2 className="mb-4 flex items-center gap-2 font-semibold">
         <PawPrint size={18} className="text-(--plus-text)" />
-        Мой питомец{" "}
-        <span className="plus-label rounded-full px-2 py-0.5 text-xs">
-          Plus
-        </span>
+        Мой питомец
       </h2>
       <div className="grid gap-4 sm:grid-cols-[34%_1fr]">
         <div className="overflow-hidden rounded-2xl border border-line bg-surface">

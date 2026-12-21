@@ -1,6 +1,6 @@
 "use client";
 
-import { PersonAvatar, usePlusStyle } from "@/components/person-avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Bell, BookOpen, ChevronDown, GraduationCap, MessageSquare, ShieldCheck, UserCog } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -273,7 +273,6 @@ export function HeaderRoleSwitch({ variant = "inline" }: { variant?: "inline" | 
 
 export function UserMenu() {
   const { user, activeRole, signOut } = useAuth();
-  const style = usePlusStyle(user?.id);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
@@ -309,7 +308,6 @@ export function UserMenu() {
           <Link href="/dashboard/account" onClick={close} className="block rounded-lg px-3 py-2 text-sm hover:bg-muted">
             Личный кабинет
           </Link>
-          {style && <Link href="/dashboard/account#personalization" onClick={close} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-muted">Персонализация<span className="plus-label rounded-full px-2 text-xs">Plus</span></Link>}
           <button onClick={signOut} className="w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-muted">
             Выйти
           </button>

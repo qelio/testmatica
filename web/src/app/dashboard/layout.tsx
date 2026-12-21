@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, PawPrint, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronDown, Sparkle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -11,7 +11,6 @@ import { HeaderSearch } from "@/components/header-search";
 import { useDashboardTheme, useSkin } from "@/lib/theme";
 import { usePlusStyle } from "@/components/person-avatar";
 import { PetProvider } from "@/components/pets";
-import { ThemeShortcut } from "@/components/theme-gallery";
 import { HeaderSnow } from "@/components/header-snow";
 import { PromoBanner } from "@/components/promo-banner";
 import { Logo } from "@/components/ui";
@@ -248,11 +247,11 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
               );
             })}
           </nav>
-          {plus && <ThemeShortcut collapsed={collapsed} close={() => setMenuOpen(false)} />}
-          {plus && <Link href="/dashboard/account#pet" title="Мой питомец" onClick={()=>setMenuOpen(false)}
-            className={`flex items-center gap-3 rounded-xl py-3 text-sm font-medium hover:bg-muted ${collapsed?"justify-center":"px-3.5"}`}>
-            <PawPrint size={19} className="text-(--plus-text)"/>
-            {!collapsed && <>Мой питомец<span className="plus-label ml-auto rounded-full px-2 py-0.5 text-[11px]">Plus</span></>}
+          {plus && <Link href="/dashboard/plus" title="ТестМатика Plus" onClick={()=>setMenuOpen(false)}
+            aria-current={pathname === "/dashboard/plus" ? "page" : undefined}
+            className={`mt-3 flex items-center gap-2 rounded-xl py-3 text-sm font-medium hover:bg-muted aria-[current=page]:bg-(--plus-panel) ${collapsed?"justify-center":"px-3.5"}`}>
+            <Sparkle size={19} className="shrink-0 text-(--plus-text)"/>
+            {!collapsed && <>ТестМатика<span className="plus-label ml-auto rounded-full px-2 py-0.5 text-[11px]">Plus</span></>}
           </Link>}
           {skin && !collapsed && <div className="skin-scenery" aria-hidden />}
           <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>

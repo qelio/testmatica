@@ -1,10 +1,8 @@
 "use client";
 
-import { PetStudio } from "@/components/pets";
-import { ThemeGallery } from "@/components/theme-gallery";
-import { PlusStudio } from "@/components/plus-studio";
-import { PersonAvatar, usePlusStyle } from "@/components/person-avatar";
-import { useState } from "react";
+import { PersonAvatar } from "@/components/person-avatar";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { AvatarUploadButton } from "@/components/avatar-cropper";
 import { ClaudeConnect } from "@/components/claude-connect";
@@ -19,7 +17,19 @@ import { zonesWith } from "@/lib/timezones";
 /** Личный кабинет: фото, имя и часовой пояс, email, пароль, вход с кодом. Есть у всех ролей. */
 export default function AccountPage() {
   const { user, setUser } = useAuth();
-  const style = usePlusStyle(user?.id);
+  const router = useRouter();
+  useEffect(() => {
+    // Старые закладки на разделы Plus.
+    function forward() {
+      const tab = location.hash.slice(1);
+      if (["themes", "personalization", "pet", "effects"].includes(tab)) {
+        router.replace(`/dashboard/plus?tab=${tab}`);
+      }
+    }
+    forward();
+    window.addEventListener("hashchange", forward);
+    return () => window.removeEventListener("hashchange", forward);
+  }, [router]);
   if (!user) return <Spinner />;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -33,9 +43,6 @@ export default function AccountPage() {
         </Alert>
       )}
       <AvatarBlock user={user} onChanged={setUser} />
-      {style && <PetStudio />}
-      {style && <ThemeGallery userId={user.id} />}
-      {style && <PlusStudio user={user} saved={style} key={user.id} />}
       <ProfileBlock key={`${user.full_name}|${user.timezone}`} user={user} onChanged={setUser} />
       <div id="email" className="scroll-mt-20"><EmailBlock user={user} onChanged={setUser} /></div>
       <div id="security" className="scroll-mt-20"><TwoFactorBlock user={user} onChanged={setUser} /></div>

@@ -12,6 +12,7 @@ import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { Alert, Badge, Button, Modal, Spinner } from "@/components/ui";
 import { assessment, type FailedTest, type SolveView, type Submission } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useSolutionEffect } from "./solution-effects";
 import { petReaction } from "@/lib/pet-events";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
@@ -253,6 +254,7 @@ function Solver({
   const [busy, setBusy] = useState(false);
   const checking = view.submissions.some((s) => s.status === "checking");
   // Конфетти — только за новый верный ответ, а не за решённое раньше при открытии страницы.
+  const effect = useSolutionEffect();
   const seenOnOpen = useRef(last?.id);
   const lastId = last?.id;
   const lastStatus = last?.status;
@@ -260,8 +262,8 @@ function Solver({
     if (!lastId || lastId === seenOnOpen.current || lastStatus === "checking") return;
     seenOnOpen.current = lastId;
     petReaction(lastStatus, task.type === "code" || task.type === "robot");
-    if (lastStatus === "correct") celebrateOnce(`submission:${lastId}`, { count: 90 });
-  }, [lastId, lastStatus, task.type]);
+    if (lastStatus === "correct" && !effect?.play()) celebrateOnce(`submission:${lastId}`, { count: 90 });
+  }, [lastId, lastStatus, task.type, effect]);
 
   // Пока код проверяется в песочнице — опрашиваем статус.
   useEffect(() => {
@@ -271,6 +273,7 @@ function Solver({
   }, [checking, reload]);
 
   async function submitAnswer() {
+    effect?.prepare();
     setBusy(true);
     setError(undefined);
     try {
@@ -470,7 +473,11 @@ function Solver({
             <div className="flex flex-wrap items-center justify-between gap-3">
               {last.status === "correct" ? (
                 <>
-                  <span className="flex items-center gap-2 font-semibold text-ok"><Check size={18} /> Верно! Отличная работа.</span>
+                  {effect && effect.choice !== "classic" ? (
+                    <span className="plus-label flex items-center gap-1 rounded-full px-3 py-1 text-sm"><Check size={16} /> Верно!</span>
+                  ) : (
+                    <span className="flex items-center gap-2 font-semibold text-ok"><Check size={18} /> Верно! Отличная работа.</span>
+                  )}
                   {onNextStep && (
                     <button type="button" onClick={onNextStep} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ok px-4 text-sm font-semibold text-surface hover:bg-ok/90">
                       Следующий шаг <ArrowRight size={16} />
