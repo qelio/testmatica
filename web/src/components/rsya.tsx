@@ -1,13 +1,12 @@
 "use client";
 
-import { Children, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, useCallback, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { billing } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 function adRole(role: string | null) {
-  return role === "teacher" || role === "student";
+  return role === "teacher" || role === "student" || role === "admin" || role === "moderator";
 }
 
 const blocks = {
@@ -20,43 +19,35 @@ type Format = keyof typeof blocks;
 const Allowed = createContext(false);
 const keyFor = (id: string) => "tm:rsya:v1:" + id;
 
-export function Advertising({ children, free }: { children: ReactNode; free: boolean }) {
+function useAdConsent(key: string | null) {
+  const subscribe = useCallback((notify: () => void) => {
+    if (!key) return () => {};
+    function onChange(event: StorageEvent) {
+      if (event.key !== key && event.key !== null) return;
+      // После отзыва согласия выгружаем уже загруженный скрипт РСЯ.
+      if (event.oldValue === "yes" || event.key === null) location.reload();
+      else notify();
+    }
+    window.addEventListener("storage", onChange);
+    return () => window.removeEventListener("storage", onChange);
+  }, [key]);
+  return useSyncExternalStore(subscribe, () => {
+    if (!key || location.hostname !== "testmatica.ru") return "no";
+    try {
+      return localStorage.getItem(key);
+    } catch { return "no"; }
+  }, () => "no");
+}
+
+export function Advertising({ children }: { children: ReactNode }) {
   const { user, activeRole } = useAuth();
   const path = usePathname();
   const listing = /^\/dashboard\/(tests|assignments|module-lessons|boards|library|board)$/.test(path);
   const placement = listing || /^\/dashboard\/(library\/module|attempts)\//.test(path);
-  const eligible = placement && free && user && !user.consent_required &&
-    adRole(activeRole);
-  const [verified, setVerified] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const token = eligible ? user.id + ":" + activeRole + ":" + path : "";
-  useEffect(() => {
-    if (!token || !user || location.hostname !== "testmatica.ru") return;
-    let cancelled = false;
-    const key = keyFor(user.id);
-    function revoke(event: StorageEvent) {
-      if (event.key === key || event.key === null) location.reload();
-    }
-    window.addEventListener("storage", revoke);
-    async function check() {
-      try {
-        const consent = localStorage.getItem(key);
-        if (consent === "no" || (!consent && !listing)) return;
-        const sub = await billing.subscription();
-        if (!cancelled && sub.plan === "free" && !sub.plus_active) {
-          if (consent === "yes" && localStorage.getItem(key) === "yes") setVerified(token);
-          else setPrompt(token);
-        }
-      } catch { /* Без подтверждения тарифа показы отключены. */ }
-    }
-    void check();
-    return () => {
-      cancelled = true;
-      window.removeEventListener("storage", revoke);
-    };
-  }, [token, user, listing]);
-  return <Allowed.Provider value={!!token && token === verified}>
-    {listing && token && prompt === token && <div className="mb-4"><AdvertisingSettings prompt /></div>}
+  const key = user && !user.consent_required && adRole(activeRole) ? keyFor(user.id) : null;
+  const consent = useAdConsent(key);
+  return <Allowed.Provider value={placement && consent === "yes"}>
+    {listing && consent === null && <div className="mb-4"><AdvertisingSettings prompt /></div>}
     {children}
   </Allowed.Provider>;
 }
