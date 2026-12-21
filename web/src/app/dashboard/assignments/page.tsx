@@ -1,5 +1,7 @@
 "use client";
 
+import { AdList } from "@/components/rsya";
+
 import Link from "next/link";
 import { Suspense, useState } from "react";
 
@@ -110,11 +112,11 @@ function Given() {
       </div>
       {!shown.length && <p className="rounded-2xl border border-line bg-surface px-5 py-4 text-sm text-fg-soft">Ничего не найдено.</p>}
       <ul className="space-y-2">
-        {shown.map((a) => (
+        <AdList after={3}>{shown.map((a) => (
           <li key={a.id}>
             <AssignmentCard a={a} />
           </li>
-        ))}
+        ))}</AdList>
       </ul>
       <Pager page={page} hasNext={list.data.length > PAGE} onPage={go} />
     </div>
@@ -133,7 +135,7 @@ function StudentView() {
         <EmptyState title="Тестов пока нет" text="Когда педагог назначит тест или ДЗ, он появится здесь." />
       ) : (
         <ul className="space-y-2">
-          {list.data.map((a) => {
+          <AdList after={3}>{list.data.map((a) => {
             const st = studentStatus(a, a.students[0]);
             return (
               <li key={a.id}>
@@ -157,7 +159,7 @@ function StudentView() {
                 </Link>
               </li>
             );
-          })}
+          })}</AdList>
         </ul>
       )}
     </div>

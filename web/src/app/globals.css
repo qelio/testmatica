@@ -1115,3 +1115,22 @@ select:not([multiple]):not([size]) {
 .plus-portrait {
   background:radial-gradient(ellipse at center,var(--plus-blue),var(--plus-ink) 62%,var(--fx-night));
 }
+
+/* РСЯ. Контейнер ограничивает объявление, размеры задаёт вёрстка страницы. */
+.tm-placement { position: relative; overflow: hidden; min-width: 0; border-radius: 1rem; }
+.tm-placement-strip { aspect-ratio: 6 / 1; width: 100%; min-height: 80px; max-height: 110px; }
+.tm-placement-card { align-self: stretch; }
+.tm-placement-side { display: none; }
+@media (max-width: 639px) {
+  .tm-placement-card { grid-row: 2; }
+}
+@media (min-width: 1120px) {
+  .tm-test:has(.tm-placement-side) { max-width: 944px; }
+  .tm-feed:has(.tm-placement-side) { max-width: 1072px; }
+  .tm-side-row:not([hidden]):has(> .tm-placement-side) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 160px;
+    gap: 16px;
+  }
+  .tm-placement-side { display: block; align-self: stretch; }
+}

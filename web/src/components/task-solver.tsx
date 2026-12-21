@@ -1,5 +1,7 @@
 "use client";
 
+import { AdSlot } from "@/components/rsya";
+
 import { ArrowRight, Check, Clock, Code2, Copy, Cpu, History, Play, RotateCcw, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -461,6 +463,7 @@ function Solver({
 
   if (singleCard) {
     return (
+      <div className="tm-side-row">
       <section className="tm-card grid w-full grid-cols-1 gap-4 rounded-2xl border border-line bg-surface p-4 [overflow-wrap:anywhere] sm:p-6">
         {header}
         {beforeStatement}
@@ -496,6 +499,8 @@ function Solver({
           </details>
         )}
       </section>
+      <AdSlot format="side" />
+      </div>
     );
   }
 
@@ -532,6 +537,7 @@ function Solver({
               <Markdown text={task.statement} compact />
               {explanationBlock}
             </div>
+            <AdSlot format="strip" />
             {codeHistoryCard}
           </div>
           <div className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-4">

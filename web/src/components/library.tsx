@@ -1,5 +1,7 @@
 "use client";
 
+import { AdList } from "@/components/rsya";
+
 import { BookOpen, CodeXml, Layers } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -37,14 +39,13 @@ export function CourseCard({ course, base, showStatus }: { course: CourseSummary
   );
 }
 
-export function CourseGrid({ courses, base, showStatus, empty }: { courses: CourseSummary[] | null; base: string; showStatus?: boolean; empty: React.ReactNode }) {
+export function CourseGrid({ courses, base, showStatus, empty, promoted }: { promoted?: boolean; courses: CourseSummary[] | null; base: string; showStatus?: boolean; empty: React.ReactNode }) {
   if (!courses) return <Spinner />;
   if (!courses.length) return <>{empty}</>;
+  const cards = courses.map(c => <CourseCard key={c.id} course={c} base={base} showStatus={showStatus} />);
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {courses.map((c) => (
-        <CourseCard key={c.id} course={c} base={base} showStatus={showStatus} />
-      ))}
+      {promoted ? <AdList after={2} format="card" listItem={false}>{cards}</AdList> : cards}
     </div>
   );
 }
@@ -88,6 +89,7 @@ export function Catalog({ base }: { base: string }) {
       </div>
       {courses.error && <Alert>{courses.error}</Alert>}
       <CourseGrid
+        promoted
         courses={courses.data}
         base={base}
         empty={<EmptyState title="Курсов не найдено" text="Попробуйте другой предмет или запрос." />}

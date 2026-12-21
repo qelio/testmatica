@@ -1,5 +1,7 @@
 "use client";
 
+import { AdList } from "@/components/rsya";
+
 import { ArrowRight, BookOpen, Layers, LibraryBig, Presentation } from "lucide-react";
 import Link from "next/link";
 
@@ -63,7 +65,7 @@ export default function ModuleLessons() {
         <EmptyLessons teacher={role === "teacher"} />
       ) : (
         <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
-          {list.data.map((a) => (
+          <AdList after={2} listItem={false}>{list.data.map((a) => (
             <Link
               key={a.id}
               href={"/dashboard/assignments/" + a.id}
@@ -89,7 +91,7 @@ export default function ModuleLessons() {
               </span>
               <ArrowRight size={16} />
             </Link>
-          ))}
+          ))}</AdList>
         </div>
       )}
     </div>

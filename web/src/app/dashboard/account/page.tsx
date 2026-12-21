@@ -1,5 +1,7 @@
 "use client";
 
+import { AdvertisingSettings } from "@/components/rsya";
+
 import { PersonAvatar } from "@/components/person-avatar";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -47,6 +49,7 @@ export default function AccountPage() {
       <div id="email" className="scroll-mt-20"><EmailBlock user={user} onChanged={setUser} /></div>
       <div id="security" className="scroll-mt-20"><TwoFactorBlock user={user} onChanged={setUser} /></div>
       <PasswordBlock />
+      <AdvertisingSettings />
       {user.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin") && <ClaudeConnect />}
     </div>
   );

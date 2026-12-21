@@ -1,5 +1,7 @@
 "use client";
 
+import { AdSlot } from "@/components/rsya";
+
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
@@ -359,7 +361,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   }
 
   return (
-    <ThemeScope page theme={m.course_theme} className="mx-auto w-full max-w-4xl">
+    <ThemeScope page theme={m.course_theme} className="tm-feed mx-auto w-full max-w-4xl">
     <div className="space-y-6">
       <nav className="tm-eyebrow text-sm text-fg-soft">
         <Link href={`${base}/course/${m.course_id}`} className="hover:text-fg">
@@ -430,7 +432,8 @@ function ModulePage({ id, base }: { id: string; base: string }) {
       )}
       {materials.length === 0 && <p className="text-fg-soft">{numbered ? "В подразделе пока нет материалов." : "В модуле пока нет материалов."}</p>}
       {materials.map((mat, n) => (
-        <div key={mat.id} className="space-y-2">
+        <div key={mat.id} className="tm-side-row">
+          <div className="space-y-2">
           {editingId === mat.id ? (
             <MaterialEditor
               material={mat}
@@ -469,6 +472,8 @@ function ModulePage({ id, base }: { id: string; base: string }) {
               </button>
             </div>
           )}
+          </div>
+          {!editingId && <AdSlot format="side" />}
         </div>
       ))}
 

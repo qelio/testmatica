@@ -1,5 +1,7 @@
 "use client";
 
+import { AdList } from "@/components/rsya";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -65,7 +67,7 @@ export default function BoardsPage() {
         />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((b) => (
+          <AdList after={2} format="card">{shown.map((b) => (
             <li key={b.id} className="min-w-0">
               <Link href={`/dashboard/boards/${b.id}`} className="block h-full overflow-hidden rounded-2xl border border-line bg-surface hover:border-brand">
                 <BoardThumbnail board={b} />
@@ -82,7 +84,7 @@ export default function BoardsPage() {
                 </div>
               </Link>
             </li>
-          ))}
+          ))}</AdList>
         </ul>
       )}
       {boards.data && (
