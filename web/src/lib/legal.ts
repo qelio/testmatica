@@ -19,7 +19,7 @@ export type LegalSlug = "terms" | "privacy" | "consent" | "public-profile" | "of
 
 export const LEGAL: Record<LegalSlug, { title: string; short: string; version: string }> = {
   terms: { title: "Пользовательское соглашение", short: "Пользовательское соглашение", version: "2026-12-21" },
-  privacy: { title: "Политика обработки персональных данных", short: "Политика обработки ПД", version: "2026-12-21" },
+  privacy: { title: "Политика обработки персональных данных", short: "Политика обработки ПД", version: "2026-12-22" },
   consent: { title: "Согласие на обработку персональных данных", short: "Согласие на обработку ПД", version: "2026-09-30" },
   "public-profile": {
     title: "Согласие на обработку персональных данных, разрешённых для распространения",
