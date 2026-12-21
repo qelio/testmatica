@@ -95,7 +95,7 @@ async def test_urls_and_delete_unclaimed(client):
 
 
 async def test_content_files_by_permanent_link(client):
-    """Картинки и файлы в тексте: постоянная ссылка без входа ведёт на свежую ссылку в хранилище."""
+    """Картинки открываются в хранилище, документы скачиваются с домена сайта."""
     user = uuid4()
     img = (await upload(client, user, "график.png", b"\x89PNG fake", purpose="content")).json()
     doc = (await upload(client, user, "условие.docx", b"PK..docx", purpose="content")).json()
@@ -107,8 +107,15 @@ async def test_content_files_by_permanent_link(client):
     assert "inline" in unquote(resp.headers["location"])
     async with httpx.AsyncClient() as s3:
         assert (await s3.get(internal_s3(resp.headers["location"]))).content == b"\x89PNG fake"
-    loc = (await client.get(f"/files/{doc['id']}/content", follow_redirects=False)).headers["location"]
-    assert "attachment" in unquote(loc)  # документ — только скачивание
+    text = b"ABC" * 30000  # Больше одной порции потока.
+    txt = (await upload(client, user, "24_01.txt", text, purpose="content")).json()
+    for file, data in [(doc, b"PK..docx"), (txt, text)]:
+        resp = await client.get(f"/files/{file['id']}/content", follow_redirects=False)
+        assert resp.status_code == 200 and resp.content == data
+        assert "location" not in resp.headers and "content-encoding" not in resp.headers
+        assert resp.headers["content-type"] == "application/octet-stream"
+        assert unquote(resp.headers["content-disposition"]) == f"attachment; filename*=UTF-8''{file['filename']}"
+        assert int(resp.headers["content-length"]) == len(data)
 
     # Файлы с другими назначениями (ответы, документы об образовании) так не отдаются.
     private = (await upload(client, user, "диплом.pdf", b"%PDF", purpose="document")).json()

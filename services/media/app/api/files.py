@@ -2,11 +2,11 @@ import io
 import mimetypes
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
@@ -16,7 +16,7 @@ from testmatica_common.ids import uuid7
 from .. import importer, storage
 from ..deps import auth, db, outbox
 from ..models import StoredFile
-from ..policy import DOCUMENTS, MB, PURPOSES, extension, safe_filename
+from ..policy import DOCUMENTS, MB, PURPOSES, extension, is_inline, safe_filename
 from ..schemas import FileOut
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -128,14 +128,25 @@ async def _own(session: AsyncSession, file_id: UUID, principal: Principal) -> St
     return stored
 
 
-@router.get("/{file_id}/content", response_class=RedirectResponse, status_code=302)
-async def content(file_id: UUID, session: AsyncSession = Depends(db.session)) -> RedirectResponse:
-    """Постоянная ссылка на картинку или файл внутри текста: каждый раз — свежая временная ссылка в хранилище.
-    Без входа — тексты бывают публичными (библиотека, новости). Только файлы с назначением «content»;
-    отдаются с домена хранилища, так что HTML внутри файла не выполнится на нашем сайте."""
+@router.get("/{file_id}/content", response_class=Response)
+async def content(file_id: UUID, session: AsyncSession = Depends(db.session)) -> Response:
+    """Публичные вложения из текста. Скачивание — через сайт, просмотр — на отдельном домене."""
     stored = await session.get(StoredFile, file_id)
     if stored is None or stored.purpose != "content" or stored.status != "ready":
         raise ApiError(404, "file_not_found", "Файл не найден")
+    name = safe_filename(stored.filename)
+    if not is_inline(name):
+        return StreamingResponse(
+            storage.stream_content(stored.key),
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+                "Content-Length": str(stored.size),
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "Cache-Control": "private, no-store",
+            },
+        )
     url = await storage.presigned_url(stored.key, stored.filename, stored.mime)
     # Браузер может переиспользовать переадресацию несколько минут — временная ссылка живёт дольше.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=300"})

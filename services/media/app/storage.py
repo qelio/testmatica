@@ -15,7 +15,13 @@ _session = aioboto3.Session(
     aws_secret_access_key=settings.s3_secret_key,
     region_name=settings.s3_region,
 )
-_config = Config(signature_version="s3v4", s3={"addressing_style": "path"})
+_config = Config(
+    signature_version="s3v4",
+    s3={"addressing_style": "path"},
+    # Timeweb возвращает aws-chunked браузеру, если SDK передал необязательную
+    # контрольную сумму в конце потока. Оставляем только обязательные суммы.
+    request_checksum_calculation="when_required",
+)
 
 
 def _client(endpoint: str):
@@ -65,3 +71,12 @@ async def presigned_url(key: str, filename: str, mime: str) -> str:
             },
             ExpiresIn=settings.url_ttl_seconds,
         )
+
+
+async def stream_content(key: str):
+    """Передаём вложение частями и закрываем соединение при отмене загрузки."""
+    async with _client(settings.s3_endpoint) as s3:
+        result = await s3.get_object(Bucket=settings.s3_bucket, Key=key)
+        async with result["Body"] as stream:
+            async for chunk in stream.content.iter_chunked(64 * 1024):
+                yield chunk
