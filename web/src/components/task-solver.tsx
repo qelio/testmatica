@@ -13,7 +13,6 @@ import { Alert, Badge, Button, Modal, Spinner } from "@/components/ui";
 import { assessment, type FailedTest, type SolveView, type Submission } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useSolutionEffect } from "./solution-effects";
-import { petReaction } from "@/lib/pet-events";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { DIFFICULTY_LABELS, FAILURE_LABELS, TASK_TYPE_LABELS } from "@/lib/format";
@@ -261,9 +260,8 @@ function Solver({
   useEffect(() => {
     if (!lastId || lastId === seenOnOpen.current || lastStatus === "checking") return;
     seenOnOpen.current = lastId;
-    petReaction(lastStatus, task.type === "code" || task.type === "robot");
     if (lastStatus === "correct" && !effect?.play()) celebrateOnce(`submission:${lastId}`, { count: 90 });
-  }, [lastId, lastStatus, task.type, effect]);
+  }, [lastId, lastStatus, effect]);
 
   // Пока код проверяется в песочнице — опрашиваем статус.
   useEffect(() => {

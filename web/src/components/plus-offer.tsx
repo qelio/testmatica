@@ -188,7 +188,7 @@ export function PlusSamples() {
         />
         <Sample
           name="Свой геккон"
-          description="Дай ему имя. Геккон гуляет по экрану и радуется твоим успехам."
+          description="Дай геккону имя и выбери его реакцию в награду за верный ответ."
           items={geckoMoods.map(([, label]) => label)}
           start={0}
           render={(i) => (

@@ -15,7 +15,6 @@ import { CodeHistory, CodeLimits, CodeSubmit, CodeCheckConsole, FailedTestDetail
 import { Alert, Badge, Button } from "@/components/ui";
 import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
 import { useSolutionEffect } from "./solution-effects";
-import { petReaction } from "@/lib/pet-events";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { TASK_TYPE_LABELS } from "@/lib/format";
@@ -101,7 +100,6 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
   useEffect(() => {
     if (!requested.current || checking) return;
     requested.current = false;
-    petReaction(check?.status, true);
     if (check?.status === "correct") effect?.play();
   }, [check, checking, effect]);
 
@@ -468,7 +466,6 @@ function AnswerInput({
       if (latestRevRef.current === rev) {
         setVerdict(correct);
         if (correct) effect?.play();
-        petReaction(correct ? "correct" : "incorrect", task.type === "robot");
       }
     } catch (e) {
       if (latestRevRef.current === rev) setCheckError(errorText(e));

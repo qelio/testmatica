@@ -936,6 +936,7 @@ select:not([multiple]):not([size]) {
 
 /* Общий акцент ТестМатика Plus */
 :root {
+  --pet-blush: #ff968b;
   --plus-aqua: #86deff;
   --plus-pearl: #e2f6ff;
   --plus-blue: #87c6ff;
@@ -1017,6 +1018,12 @@ select:not([multiple]):not([size]) {
 @keyframes ring-turn { to { transform:rotate(360deg) } }
 @keyframes ring-fire { to { box-shadow:0 0 .12em #ff672990 } }
 @keyframes ring-flash { 10%,15%,45% { filter:brightness(1.5) } 0%,12%,18%,50% { filter:none } }
+.plus-outline {
+  border: 2px solid transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--plus-accent) border-box;
+  color: var(--plus-text);
+  font-weight: 650;
+}
 .plus-label,.plus-action { background:var(--plus-accent); color:var(--plus-ink); font-weight:650 }
 .plus-action { cursor:pointer; padding:7px 16px; border-radius:10px; font-size:13px }
 .plus-action:hover { filter:saturate(1.3) }

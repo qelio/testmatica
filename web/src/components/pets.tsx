@@ -8,12 +8,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname } from "next/navigation";
 import { PawPrint, Sparkle } from "lucide-react";
 import { pets, type PetChoice } from "@/lib/api";
 import { errorText, useLoad } from "@/lib/hooks";
 import { SolutionProvider } from "./solution-effects";
-import { PET_EVENT } from "@/lib/pet-events";
 import { PetArt, geckoMoods, type Mood } from "./pet-art";
 
 function usePetSettings(id?: string) {
@@ -77,17 +75,12 @@ export function PetProvider({
   id?: string;
   children: ReactNode;
 }) {
-  const pathname = usePathname();
   const state = usePetSettings(id);
   return (
     <context.Provider value={id ? state : null}>
       <SolutionProvider id={id} pet={state.data?.pet}>
         {children}
       </SolutionProvider>
-      {id &&
-        pathname !== "/dashboard/account" &&
-        pathname !== "/dashboard/plus" &&
-        (state.draft?.visible ?? state.data?.pet?.visible) && <Walker />}
     </context.Provider>
   );
 }
@@ -115,13 +108,19 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
     if (location.hash === "#pet")
       document.getElementById("pet")?.scrollIntoView();
   }, []);
-  const [mood, setMood] = useState<Mood>("idle");
+  const [{ mood, take }, setReaction] = useState<{ mood: Mood; take: number }>({
+    mood: "idle",
+    take: 0,
+  });
+  function play(mood: Mood) {
+    setReaction((prev) => ({ mood, take: prev.take + 1 }));
+  }
   const days = saved?.days ?? 1;
   useEffect(() => {
     if (mood === "idle") return;
-    const t = setTimeout(() => setMood("idle"), 2400);
+    const t = setTimeout(() => setReaction({ mood: "idle", take }), 2400);
     return () => clearTimeout(t);
-  }, [mood]);
+  }, [mood, take]);
   return (
     <section id="pet" className="plus-studio scroll-mt-24 p-4 sm:p-5">
       <h2 className="mb-4 flex items-center gap-2 font-semibold">
@@ -134,7 +133,7 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
             type="button"
             className="pet-stage h-52 w-full cursor-pointer"
             aria-label="Поиграть с гекконом"
-            onClick={() => setMood("happy")}
+            onClick={() => play("happy")}
           >
             <Sparkle
               className="absolute top-10 left-[12%] fill-white text-white"
@@ -144,7 +143,7 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
               className="absolute right-[10%] bottom-16 fill-white text-white"
               size={20}
             />
-            <PetArt mood={mood} />
+            <PetArt key={take} mood={mood} />
           </button>
           <div className="space-y-1 px-3 py-3 text-center">
             <p className="truncate font-semibold">
@@ -179,13 +178,13 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
           </label>
           <div>
             <p className="mb-2 text-xs font-medium">Реакции геккона</p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {geckoMoods.map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   aria-pressed={mood === value}
-                  onClick={() => setMood(value)}
+                  onClick={() => play(value)}
                   className="h-8 cursor-pointer rounded-lg border border-line bg-surface text-xs font-medium hover:bg-(--plus-panel) aria-pressed:border-(--plus-edge) aria-pressed:bg-(--plus-panel)"
                 >
                   {label}
@@ -194,15 +193,6 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                className="size-4 accent-(--plus-text)"
-                checked={draft.visible}
-                onChange={(e) => edit({ ...draft, visible: e.target.checked })}
-              />
-              Гуляет по экрану
-            </label>
             {!saved && !settings.draft && (
               <button
                 type="button"
@@ -235,168 +225,5 @@ function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
         него, чтобы поиграть.
       </p>
     </section>
-  );
-}
-
-function Walker() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [mood, setMood] = useState<Mood>("idle");
-  useEffect(() => {
-    const el = ref.current!;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    let active = Date.now(),
-      next = active + 4500,
-      until = 0,
-      peek = active + 18000;
-    let x = innerWidth - el.offsetWidth - 20,
-      dir = -1,
-      walking = false,
-      previous = active;
-    let editor: Element | null = null;
-    let lastScan = 0;
-    // Проверяем только небольшую область под персонажем, не сканируя страницу.
-    function clearAt(left: number, top: number, size: number) {
-      const seen = new Set<Element>();
-      const range = document.createRange();
-      for (const fx of [0.14, 0.5, 0.86]) {
-        for (const fy of [0.16, 0.49, 0.88]) {
-          const node = document.elementFromPoint(
-            left + size * fx,
-            top + size * fy,
-          );
-          if (!node || seen.has(node)) continue;
-          seen.add(node);
-          if (
-            node.closest(
-              "button,a,input,textarea,select,label,pre,[role=dialog],.cm-editor,[contenteditable=true],video",
-            )
-          )
-            return false;
-          for (const child of node.childNodes) {
-            if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim())
-              continue;
-            range.selectNodeContents(child);
-            for (const r of range.getClientRects()) {
-              if (
-                r.left < left + size &&
-                r.right > left &&
-                r.top < top + size &&
-                r.bottom > top
-              )
-                return false;
-            }
-          }
-        }
-      }
-      return true;
-    }
-    const wake = () => {
-      active = Date.now();
-    };
-    function react(e: Event) {
-      wake();
-      editor = null;
-      lastScan = 0;
-      until = active + 2400;
-      setMood((e as CustomEvent<Mood>).detail);
-    }
-    const inputs = ["pointermove", "pointerdown", "keydown", "scroll"];
-    inputs.forEach((type) =>
-      window.addEventListener(type, wake, { passive: true }),
-    );
-    window.addEventListener(PET_EVENT, react);
-    function tick() {
-      if (document.hidden) return;
-      const now = Date.now(),
-        dt = Math.min(100, now - previous);
-      previous = now;
-      if (!walking && !editor && now - lastScan < 250) return;
-      lastScan = now;
-      const size = el.offsetWidth;
-      const right = innerWidth - size - 10;
-      let y = 0;
-      if (now >= until) {
-        editor = null;
-        if (now - active > 45000) {
-          walking = false;
-          setMood("sleep");
-        } else if (reduced.matches) {
-          walking = false;
-          setMood("idle");
-        } else {
-          if (now >= peek) {
-            peek = now + 32000;
-            editor =
-              Array.from(document.querySelectorAll(".cm-editor")).find(
-                (node) => {
-                  const r = node.getBoundingClientRect();
-                  return (
-                    r.top > size + 60 &&
-                    r.top < innerHeight - 30 &&
-                    r.right <= innerWidth
-                  );
-                },
-              ) ?? null;
-          }
-          if (editor) {
-            until = now + 3000;
-            setMood("peek");
-          } else {
-            if (now >= next) {
-              walking = !walking;
-              next = now + (walking ? 5500 : 7500) + Math.random() * 3500;
-            }
-            setMood(walking ? "walk" : "idle");
-            if (walking) {
-              x += dir * dt * 0.05;
-              if (x <= 10 || x >= right) dir *= -1;
-            }
-          }
-        }
-      }
-      if (editor) {
-        const r = editor.getBoundingClientRect();
-        y = r.top - innerHeight;
-        x = r.left + Math.max(0, (r.width - size) * 0.42);
-      }
-      x = Math.max(10, Math.min(right, x));
-      const top = innerHeight + y - size;
-      if (!clearAt(x, top, size)) {
-        const candidates = editor
-          ? [x - size, x + size]
-          : [
-              x - dir * 16,
-              x - size,
-              x + size,
-              right - 150,
-              innerWidth / 2,
-              10,
-              right,
-            ];
-        const safe = candidates.find(
-          (v) => v >= 10 && v <= right && clearAt(v, top, size),
-        );
-        if (safe === undefined) {
-          el.style.opacity = "0";
-          return;
-        }
-        if (walking && !editor) dir = safe < x ? -1 : 1;
-        x = safe;
-      }
-      el.style.opacity = "1";
-      el.style.transform = `translate3d(${x}px,${y}px,0)`;
-    }
-    tick();
-    const timer = setInterval(tick, 40);
-    return () => {
-      clearInterval(timer);
-      inputs.forEach((type) => window.removeEventListener(type, wake));
-      window.removeEventListener(PET_EVENT, react);
-    };
-  }, []);
-  return (
-    <div ref={ref} aria-hidden className="pet-walker">
-      <PetArt mood={mood} />
-    </div>
   );
 }

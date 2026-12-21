@@ -263,7 +263,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             <Link href="/dashboard/plus" title="Моя подписка Plus" aria-label="Моя подписка Plus"
               onClick={() => setMenuOpen(false)}
               aria-current={pathname === "/dashboard/plus" ? "page" : undefined}
-              className={`plus-label mt-3 inline-flex shrink-0 items-center justify-center gap-2 self-stretch rounded-full px-3 py-2 text-xs transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--plus-edge) ${collapsed ? "lg:size-10 lg:self-center lg:p-0" : ""}`}>
+              className={`plus-outline mt-3 inline-flex shrink-0 items-center justify-center gap-2 self-stretch rounded-full px-3 py-1.5 text-xs transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--plus-edge) ${collapsed ? "lg:size-10 lg:self-center lg:p-0" : ""}`}>
               <Sparkle size={16} aria-hidden />
               <span className={collapsed ? "lg:hidden" : ""}>Моя подписка Plus</span>
             </Link>
