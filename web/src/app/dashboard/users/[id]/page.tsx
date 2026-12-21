@@ -130,11 +130,11 @@ function UserCard({ initial }: { initial: AdminUser }) {
         <div className="space-y-4">
           <EditForm u={u} onSaved={(next) => act(async () => next, "Сохранено")} />
           <RolesForm u={u} self={self} onSaved={(next) => act(async () => next, "Роли обновлены. Они вступят в силу при следующем обновлении сессии (до 15 минут).")} />
-          {u.roles.includes("teacher") && <GrantForm userId={u.id} onDone={(m) => setInfo(m)} />}
+          {(u.roles.includes("teacher") || u.roles.includes("student")) && <GrantForm plan={u.roles.includes("teacher") ? "basic" : "student"} userId={u.id} onDone={(m) => setInfo(m)} />}
         </div>
       </div>
 
-      {u.roles.includes("teacher") && <Payments userId={u.id} />}
+      {(u.roles.includes("teacher") || u.roles.includes("student")) && <Payments userId={u.id} />}
       <History userId={u.id} />
 
       <ReasonModal
@@ -270,7 +270,7 @@ function RolesForm({ u, self, onSaved }: { u: AdminUser; self: boolean; onSaved:
   );
 }
 
-function GrantForm({ userId, onDone }: { userId: string; onDone: (message: string) => void }) {
+function GrantForm({ userId, onDone, plan }: { plan: "basic" | "student"; userId: string; onDone: (message: string) => void }) {
   const [days, setDays] = useState(30);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string>();
@@ -283,9 +283,9 @@ function GrantForm({ userId, onDone }: { userId: string; onDone: (message: strin
         setBusy(true);
         setError(undefined);
         try {
-          const r = await admin.grant(userId, days, reason);
+          const r = await admin.grant(userId, days, reason, plan);
           setReason("");
-          onDone(`«Базовый» действует до ${fmtDateTime(r.period_end)}`);
+          onDone(`«ТестМатика Plus» действует до ${fmtDateTime(r.period_end)}`);
         } catch (err) {
           setError(errorText(err));
         } finally {
@@ -294,7 +294,7 @@ function GrantForm({ userId, onDone }: { userId: string; onDone: (message: strin
       }}
     >
       <h2 className="font-semibold">Подписка без оплаты</h2>
-      <p className="text-sm text-fg-soft">Компенсация, сбой оплаты, акция — продлит «Базовый» на выбранный срок.</p>
+      <p className="text-sm text-fg-soft">Компенсация, сбой оплаты, акция — продлит «ТестМатика Plus» на выбранный срок.</p>
       {error && <Alert>{error}</Alert>}
       <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
         <Field label="Дней" type="number" min={1} max={366} value={days} onChange={(e) => setDays(Number(e.target.value))} />

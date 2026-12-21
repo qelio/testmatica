@@ -144,12 +144,11 @@ function Artwork({
     <>
       <canvas aria-hidden ref={ref} className="absolute inset-0 size-full" />
       {effect === "pet" && (
-        <span className={mini ? "relative w-16" : "relative w-36"}>
-          <PetArt
-            kind={pet?.kind ?? "cat"}
-            accessory={pet?.accessory ?? "none"}
-            mood={mini ? "idle" : "happy"}
-          />
+        <span
+          title={pet?.name}
+          className={mini ? "relative w-16" : "relative w-36"}
+        >
+          <PetArt mood={mini ? "idle" : "happy"} />
         </span>
       )}
     </>
@@ -191,14 +190,54 @@ function Show({
   );
 }
 
+// Разовый показ на витрине. Не меняет настройку ученика и не создаёт попытку.
+export function SolutionDemo({ effect }: { effect: Effect }) {
+  const [run, setRun] = useState<number>();
+  const audio = useRef<AudioContext | null>(null);
+  useEffect(
+    () => () => {
+      void audio.current?.close();
+    },
+    [],
+  );
+  function preview() {
+    if (effect === "sound" && window.AudioContext) {
+      try {
+        audio.current ??= new AudioContext();
+        void audio.current.resume().catch(() => {});
+        chord(audio.current);
+      } catch {
+        /* Визуальный эффект доступен и без аудио. */
+      }
+    }
+    setRun(performance.now());
+  }
+  return (
+    <button
+      type="button"
+      onClick={preview}
+      aria-label={`Посмотреть эффект «${titles[effect]}»`}
+      className="group absolute inset-0 grid cursor-pointer place-items-center pb-4"
+    >
+      <Artwork effect={effect} mini />
+      <span className="relative grid size-9 place-items-center rounded-full border border-(--fx-light)/60 bg-(--fx-night)/75 text-(--fx-light) transition-transform motion-safe:group-hover:scale-110">
+        <Play size={16} fill="currentColor" />
+      </span>
+      {run !== undefined &&
+        createPortal(
+          <Show key={run} preview effect={effect} done={setRun} />,
+          document.body,
+        )}
+    </button>
+  );
+}
+
 export function SolutionStudio() {
   const state = useSolutionEffect();
   if (!state) return null;
   return (
     <section id="effects" className="plus-studio scroll-mt-24 p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 font-semibold">
-        Эффекты решения
-      </h2>
+      <h2 className="flex items-center gap-2 font-semibold">Эффекты решения</h2>
       <p className="mt-1 mb-4 text-sm text-fg-soft">
         Выберите, как отметить верный ответ. Настройка сохранится в этом
         браузере.
@@ -246,7 +285,7 @@ export function SolutionStudio() {
             : state.choice === "rpg"
               ? "Декоративная шкала без начисления опыта"
               : state.choice === "pet" && !state.pet
-                ? "Пока питомец не выбран, появится кот"
+                ? "За верный ответ геккон подпрыгнет"
                 : "Без звука"}
         </span>
       </div>

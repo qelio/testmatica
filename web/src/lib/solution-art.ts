@@ -4,7 +4,7 @@ export const titles = {
   pixel: "Пиксельный взрыв",
   fireworks: "Салют",
   wave: "Неоновая волна",
-  pet: "Питомец",
+  pet: "Геккон",
   sound: "Аккорд",
   rpg: "Опыт RPG",
 };
@@ -23,16 +23,16 @@ export function painter(
 ) {
   const ctx = canvas.getContext("2d")!;
   const style = getComputedStyle(canvas);
-  const [pink, lilac, cyan, gold, mint, light, night] = [
-    "rose",
-    "lilac",
+  const [sky, blue, cyan, gold, mint, light, night] = [
+    "sky",
+    "blue",
     "cyan",
     "gold",
     "mint",
     "light",
     "night",
   ].map((k) => style.getPropertyValue("--fx-" + k).trim());
-  const colors = [pink, cyan, gold, lilac, mint, light];
+  const colors = [sky, cyan, gold, blue, mint, light];
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   const ratio = Math.min(2, devicePixelRatio);
@@ -86,7 +86,7 @@ export function painter(
     if (effect === "wave" || effect === "sound") {
       const sound = effect === "sound";
       for (let i = 0; i < (sound ? 45 : 9); i++) {
-        const color = [cyan, lilac, pink][i % 3];
+        const color = [cyan, blue, sky][i % 3];
         ctx.shadowBlur = mini ? 5 : 13;
         ctx.shadowColor = color;
         if (sound) {
@@ -107,7 +107,7 @@ export function painter(
           );
           gradient.addColorStop(0, cyan);
           gradient.addColorStop(0.5, color);
-          gradient.addColorStop(1, pink);
+          gradient.addColorStop(1, sky);
           ctx.strokeStyle = gradient;
           ctx.lineWidth = i % 3 === 0 ? 2.6 : 1;
           ctx.beginPath();
@@ -132,7 +132,7 @@ export function painter(
       ]) {
         const age = t - delay;
         if (age < 0) continue;
-        const color = [pink, cyan, gold][j];
+        const color = [sky, cyan, gold][j];
         if (age < 0.24) {
           const pos = y + height * 0.65 * (1 - age / 0.24) ** 2;
           line(x, pos, x, pos + 30, color, 2);
@@ -210,7 +210,7 @@ export function painter(
             if (v === "0") return;
             ctx.fillStyle = night;
             ctx.fillRect(i * 15 - 55, j * 15 - 46, 20, 20);
-            ctx.fillStyle = i === 1 && j === 1 ? light : j < 3 ? pink : lilac;
+            ctx.fillStyle = i === 1 && j === 1 ? light : j < 3 ? sky : blue;
             ctx.fillRect(i * 15 - 52, j * 15 - 44, 15, 15);
           });
         });
@@ -227,7 +227,7 @@ export function painter(
         for (let i = 0; i < 14; i++) {
           ctx.fillStyle = night;
           ctx.fillRect(-100 + 14 * i, 24, 16, 22);
-          ctx.fillStyle = i < 14 * clamp(t * 0.94) ? gold : lilac;
+          ctx.fillStyle = i < 14 * clamp(t * 0.94) ? gold : blue;
           ctx.fillRect(-97 + 14 * i, 27, 10, 16);
         }
       }

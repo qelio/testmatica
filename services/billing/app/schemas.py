@@ -21,6 +21,7 @@ class PaymentOut(BaseModel):
 class SubscriptionOut(BaseModel):
     receipt_email: str | None
     payment_mode: Literal["disabled", "fake", "test", "live"]
+    offer_plan: Literal["basic", "student"]
     product: str = "ТестМатика Plus"
     plan: Literal["free", "basic", "student"]
     plus_active: bool

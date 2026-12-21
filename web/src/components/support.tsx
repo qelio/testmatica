@@ -39,7 +39,7 @@ export function TicketRow({ t, staff }: { t: SupportTicket; staff: boolean }) {
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={t.status} staff={staff} />
             {staff && t.priority && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-sun/20 px-2 py-0.5 text-xs font-medium text-sun" title="Подписка «Базовый» — в очереди первым">
+              <span className="inline-flex items-center gap-1 rounded-md bg-sun/20 px-2 py-0.5 text-xs font-medium text-sun" title="Подписка «ТестМатика Plus» — в очереди первым">
                 <Crown size={12} aria-hidden /> подписчик
               </span>
             )}

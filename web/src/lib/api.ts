@@ -2289,7 +2289,10 @@ export type BillingPayment = {
 export type SubscriptionState = {
   receipt_email: string | null;
   payment_mode: "fake" | "test" | "live" | "disabled";
-  plan: "free" | "basic";
+  plan: "free" | "basic" | "student";
+  offer_plan: "basic" | "student";
+  plus_active: boolean;
+  teacher_benefits: boolean;
   period_end: string | null;
   auto_renew: boolean;
   payment_method_title: string | null;
@@ -2457,8 +2460,8 @@ export const admin = {
     api<unknown>(`${CONTENT_PATHS[kind]}/${id}/${kind === "tutor" ? "hide" : "remove"}`, { method: "POST", body: { reason } }),
   restoreContent: (kind: AdminContentKind, id: string) =>
     api<unknown>(`${CONTENT_PATHS[kind]}/${id}/${kind === "tutor" ? "unhide" : "restore"}`, { method: "POST" }),
-  grant: (userId: string, days: number, reason: string) =>
-    api<{ period_end: string }>(`${BL}/admin/subscriptions/${userId}/grant`, { method: "POST", body: { days, reason } }),
+  grant: (userId: string, days: number, reason: string, plan: "basic" | "student") =>
+    api<{ period_end: string }>(`${BL}/admin/subscriptions/${userId}/grant`, { method: "POST", body: { days, reason, plan } }),
 };
 
 // ---- главная страница и новости (администратор) ----
@@ -2548,9 +2551,8 @@ export const plus = {
     api<void>(`${ID}/plus/style`, { method: "PUT", body: { frame, motion_id: motionId } }),
 };
 
-export type PetKind = "cat" | "dragon" | "capybara" | "robot" | "frog" | "penguin";
 export type Ornament = "none" | "sprout" | "crown" | "bow" | "star";
-export type PetChoice = { kind: PetKind; name: string; visible: boolean; accessory: Ornament };
+export type PetChoice = { kind: "gecko"; name: string; visible: boolean; accessory: Ornament };
 export type Pet = PetChoice & { days: number };
 export const pets = {
   visit: () => api<Pet | null>(`${ID}/plus/pet/visit`, { method: "POST" }),

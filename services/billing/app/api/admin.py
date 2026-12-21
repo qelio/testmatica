@@ -1,6 +1,7 @@
 """Админ-панель: настройки платформы, платежи и выручка, ручное продление подписки."""
 
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -65,6 +66,7 @@ class BillingStats(BaseModel):
 
 
 class GrantIn(BaseModel):
+    plan: Literal["basic", "student"] = "basic"
     days: int = Field(ge=1, le=366)
     reason: str = Field(min_length=3, max_length=500)
 
@@ -184,14 +186,19 @@ async def grant(user_id: UUID, body: GrantIn, principal: Principal = Depends(adm
     now = datetime.now(UTC)
     sub = await session.get(Subscription, user_id, with_for_update=True)
     if sub is None:
-        sub = Subscription(user_id=user_id, plan=subscriptions.BASIC, period_start=now, period_end=now, auto_renew=False)
+        sub = Subscription(user_id=user_id, plan=body.plan, period_start=now, period_end=now, auto_renew=False)
         session.add(sub)
+    if sub.period_end > now and sub.plan != body.plan:
+        raise ApiError(409, "plan_changed", "Действующая подписка оформлена для другой роли")
     if sub.period_end <= now:
+        if sub.plan != body.plan:
+            sub.auto_renew = False
+        sub.plan = body.plan
         sub.period_start = now
     sub.period_end = max(now, sub.period_end) + timedelta(days=body.days)
     sub.expired_at = sub.reminded_at = None
     await session.flush()
-    await outbox.event(session, "billing.subscription.granted", {"user_id": str(user_id), "days": body.days, "reason": body.reason.strip()},
+    await outbox.event(session, "billing.subscription.granted", {"user_id": str(user_id), "days": body.days, "plan": sub.plan, "reason": body.reason.strip()},
                        actor_id=principal.user_id)
     await subscriptions.changed(session, sub, "granted")
     await session.commit()

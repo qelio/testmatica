@@ -63,7 +63,7 @@ html:root[data-skin] {
   --tint:color-mix(in srgb,var(--brand) 10%,var(--surface));
   --elevation:0 6px 20px color-mix(in srgb,var(--hero) 7%,transparent);
 }
-.theme-option[aria-pressed=true] { border-color:var(--plus-edge); box-shadow:0 0 0 2px var(--plus-lilac) }
+.theme-option[aria-pressed=true] { border-color:var(--plus-edge); box-shadow:0 0 0 2px var(--plus-blue) }
 [data-skin] .workspace {
   background:var(--pattern),var(--bg);
   background-attachment:fixed;

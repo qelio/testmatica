@@ -10,6 +10,7 @@ import { HeaderRoleSwitch, MessagesButton, NotificationBell, UserMenu } from "@/
 import { HeaderSearch } from "@/components/header-search";
 import { useDashboardTheme, useSkin } from "@/lib/theme";
 import { usePlusStyle } from "@/components/person-avatar";
+import { PlusPromo } from "@/components/plus-offer";
 import { PetProvider } from "@/components/pets";
 import { HeaderSnow } from "@/components/header-snow";
 import { PromoBanner } from "@/components/promo-banner";
@@ -83,7 +84,16 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           >
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.8} /> : <PanelLeftClose size={20} strokeWidth={1.8} />}
           </button>
-          <Logo compact className="ml-0.5 sm:ml-4" />
+          <div className="ml-0.5 flex shrink-0 items-center gap-1.5 sm:ml-4">
+            <Logo compact />
+            {plus && (
+              <Link href="/dashboard/plus" aria-label="Настроить Plus" title="Настроить Plus"
+                onClick={() => setMenuOpen(false)}
+                className="hidden min-h-6 translate-y-[3px] items-center hover:brightness-105 sm:inline-flex">
+                <span className="plus-label rounded-full px-1.5 text-[11px] leading-[14px]">Plus</span>
+              </Link>
+            )}
+          </div>
           <div className={hasRoleSwitch ? "contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3 md:justify-center md:max-lg:[&_kbd]:hidden" : "contents"}>
             <HeaderSearch key={role} roles={roles} className={hasRoleSwitch ? "md:max-w-md" : ""} />
             <HeaderRoleSwitch variant="inline" />
@@ -247,14 +257,20 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
               );
             })}
           </nav>
-          {plus && <Link href="/dashboard/plus" title="ТестМатика Plus" onClick={()=>setMenuOpen(false)}
-            aria-current={pathname === "/dashboard/plus" ? "page" : undefined}
-            className={`mt-3 flex items-center gap-2 rounded-xl py-3 text-sm font-medium hover:bg-muted aria-[current=page]:bg-(--plus-panel) ${collapsed?"justify-center":"px-3.5"}`}>
-            <Sparkle size={19} className="shrink-0 text-(--plus-text)"/>
-            {!collapsed && <>ТестМатика<span className="plus-label ml-auto rounded-full px-2 py-0.5 text-[11px]">Plus</span></>}
-          </Link>}
           {skin && !collapsed && <div className="skin-scenery" aria-hidden />}
-          <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
+          <div className="mt-auto" />
+          {plus && (
+            <Link href="/dashboard/plus" title="Моя подписка Plus" aria-label="Моя подписка Plus"
+              onClick={() => setMenuOpen(false)}
+              aria-current={pathname === "/dashboard/plus" ? "page" : undefined}
+              className={`plus-label mt-3 inline-flex shrink-0 items-center justify-center gap-2 self-stretch rounded-full px-3 py-2 text-xs transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--plus-edge) ${collapsed ? "lg:size-10 lg:self-center lg:p-0" : ""}`}>
+              <Sparkle size={16} aria-hidden />
+              <span className={collapsed ? "lg:hidden" : ""}>Моя подписка Plus</span>
+            </Link>
+          )}
+          {plus === null && !collapsed && (role === "student" || role === "teacher") && pathname !== "/dashboard/subscription" &&
+            <div className="shrink-0 pt-5"><PlusPromo close={() => setMenuOpen(false)} /></div>}
+          <div className={`px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
             <p>© 2026 Тестматика</p>
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>

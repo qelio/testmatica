@@ -44,16 +44,10 @@ def _offer(principal: Principal) -> str:
     return subscriptions.BASIC if principal.has_any(ROLE_TEACHER) else subscriptions.STUDENT
 
 
-def _payment_mode(offer: str) -> str:
-    # До запуска персонализации ученические покупки доступны только в локальных тестах.
-    current = mode()
-    return "disabled" if offer == subscriptions.STUDENT and current == "live" else current
-
-
 async def _state(session: AsyncSession, principal: Principal) -> SubscriptionOut:
     user_id = principal.user_id
     offer = _offer(principal)
-    provider = _payment_mode(offer)
+    provider = mode()
     sub = await session.get(Subscription, user_id)
     active = subscriptions.plan_of(sub)
     pending = await _pending(session, user_id) if provider != "disabled" else None
@@ -62,7 +56,7 @@ async def _state(session: AsyncSession, principal: Principal) -> SubscriptionOut
         email = await receipts.address(user_id)
     return SubscriptionOut(
         receipt_email=email,
-        payment_mode=provider, plan=active, period_end=sub.period_end if sub else None,
+        payment_mode=provider, offer_plan=offer, plan=active, period_end=sub.period_end if sub else None,
         plus_active=active != subscriptions.FREE,
         teacher_benefits=active == subscriptions.BASIC and principal.has_any(ROLE_TEACHER),
         auto_renew=bool(provider == "fake" and sub and sub.auto_renew),
@@ -78,14 +72,14 @@ async def my_subscription(principal: Principal = Depends(subscriber), session: A
 
 
 # Редакция оферты (web/src/lib/legal.ts, «offer»).
-OFFER_VERSION = "2026-09-30"
+OFFER_VERSION = "2026-12-21"
 
 
 @router.post("/subscription/checkout", response_model=PaymentOut, status_code=201)
 async def checkout(body: CheckoutIn, principal: Principal = Depends(subscriber), session: AsyncSession = Depends(db.session)) -> PaymentOut:
     """Оплатить месяц «ТестМатика Plus» (или продлить досрочно): платёж у провайдера и ссылка на страницу оплаты."""
     offer = _offer(principal)
-    if _payment_mode(offer) == "disabled":
+    if mode() == "disabled":
         raise ApiError(503, "payments_unavailable", "Оплата пока недоступна")
     # Параллельные вкладки должны получить один и тот же заказ.
     await session.execute(select(func.pg_advisory_xact_lock(principal.user_id.int % (2**63 - 1))))

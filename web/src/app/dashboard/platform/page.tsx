@@ -9,7 +9,7 @@ import { errorText, useLoad } from "@/lib/hooks";
 type Item = { key: string; title: string; unit: string; hint?: string };
 
 const GROUPS: { title: string; note?: string; items: Item[] }[] = [
-  { title: "Тариф «Базовый»", items: [{ key: "basic_price_rub", title: "Цена в месяц", unit: "₽", hint: "Новая цена — для новых оплат и продлений" }] },
+  { title: "ТестМатика Plus", items: [{ key: "student_price_rub", title: "Ученик за месяц", unit: "₽" }, { key: "basic_price_rub", title: "Педагог за месяц", unit: "₽", hint: "Новая цена — для новых оплат и продлений" }] },
   {
     title: "Лимиты бесплатного тарифа",
     items: [
@@ -19,7 +19,7 @@ const GROUPS: { title: string; note?: string; items: Item[] }[] = [
       { key: "free_recording_days", title: "Срок хранения записи", unit: "дней" },
     ],
   },
-  { title: "Тариф «Базовый»: записи", items: [{ key: "basic_recording_days", title: "Срок хранения записи", unit: "дней" }] },
+  { title: "Тариф «ТестМатика Plus»: записи", items: [{ key: "basic_recording_days", title: "Срок хранения записи", unit: "дней" }] },
   {
     title: "Оплата занятий и escrow",
     note: "Применяются, когда будет подключена оплата занятий.",

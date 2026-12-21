@@ -47,10 +47,22 @@ async def test_plus_teacher_and_student_roles(client):
     assert (await client.get("/subscription", headers=bearer(uuid4(), ("moderator",)))).status_code == 403
 
 
-async def test_no_live_student_orders_before_launch(client, monkeypatch):
+async def test_live_student_offer(client, monkeypatch):
+    # Проверяем только показ предложения. Запрос к платёжному провайдеру не нужен.
     monkeypatch.setattr(subscription, "mode", lambda: "live")
     auth = bearer(uuid4(), ("student",))
-    assert (await client.get("/subscription", headers=auth)).json()["payment_mode"] == "disabled"
-    order = await client.post("/subscription/checkout", headers=auth, json={"accept_offer": True})
-    assert order.status_code == 503
+    state = (await client.get("/subscription", headers=auth)).json()
+    assert state["payment_mode"] == "live" and state["offer_plan"] == "student"
+    assert state["price_rub"] == 149
     assert (await client.get("/payments", headers=auth)).json() == []
+
+
+async def test_student_grant(client):
+    user = uuid4()
+    admin = bearer(uuid4(), ("admin",))
+    url = f"/admin/subscriptions/{user}/grant"
+    data = {"plan": "student", "days": 7, "reason": "Компенсация"}
+    assert (await client.post(url, headers=admin, json=data)).status_code == 200
+    state = (await client.get("/subscription", headers=bearer(user, ("student",)))).json()
+    assert state["plan"] == "student" and not state["teacher_benefits"]
+    assert (await client.post(url, headers=admin, json=data | {"plan": "basic"})).status_code == 409

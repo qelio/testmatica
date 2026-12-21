@@ -1,6 +1,5 @@
 // Передаём только 30 квадратных кадров. Звук и исходный файл остаются на устройстве.
-const size = 128;
-const count = 30;
+import { frameSize as size, frameCount as count, repairFrames } from "./avatar-frames";
 
 function canvas(width: number, height: number) {
   const node = document.createElement("canvas");
@@ -70,6 +69,7 @@ export async function makeMotion(file: File) {
       }
     } finally { URL.revokeObjectURL(src); }
   }
+  if (repairFrames(strip) === null) throw Error("Анимация не содержит видимых кадров");
   const blob = await new Promise<Blob | null>(resolve => strip.canvas.toBlob(resolve, "image/webp", .85));
   if (!blob || blob.size > 2097152) throw Error("Не удалось сжать анимацию. Выберите другой файл.");
   return new File([blob], blob.type === "image/webp" ? "motion.webp" : "motion.png", { type: blob.type });

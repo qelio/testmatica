@@ -77,7 +77,7 @@ function Queue() {
           <LifeBuoy className="text-brand-text" aria-hidden /> Обращения в поддержку
         </h1>
         <p className="mt-1 text-sm text-fg-soft">
-          Сначала — подписчики «Базового», дальше самые давние. Ответ в переписке сам переводит обращение в «Ответили».
+          Сначала — подписчики «ТестМатика Plus», дальше самые давние. Ответ в переписке сам переводит обращение в «Ответили».
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">

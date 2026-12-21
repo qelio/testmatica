@@ -4,45 +4,73 @@ import { Check, Clapperboard, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { plus, uploadFile, type PlusFrame, type PlusStyle, type UserInfo } from "@/lib/api";
 import { errorText } from "@/lib/hooks";
-import { PersonAvatar, updateStyle } from "./person-avatar";
+import { PersonAvatar, refreshStyle, updateStyle } from "./person-avatar";
 
-const frames = [
+export const frames = [
   ["aurora", "Сияние"], ["fire", "Огонь"], ["bolt", "Молния"], ["neon", "Неон"],
   ["space", "Космос"], ["ice", "Лёд"], ["pixel", "Пиксели"],
 ] as const;
 
 export function PlusStudio({ user, saved }: { user: UserInfo; saved: PlusStyle }) {
-  const [choice, choose] = useState<PlusFrame>();
-  const [clip, setClip] = useState<{ file: File; url: string } | null>();
+  const [clip, setClip] = useState<string | null>();
   const [busy, setBusy] = useState("");
-  const [feedback, setFeedback] = useState("");
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const frame = choice ?? saved.frame;
-  const motion = clip === undefined ? saved.motion : clip?.url ?? null;
+  const queue = useRef(Promise.resolve());
+  const confirmed = useRef(saved);
+  const { frame } = saved;
+  const motion = clip === undefined ? saved.motion : clip;
   const preview = { frame, motion };
-  const changed = frame !== saved.frame || clip !== undefined;
-  useEffect(() => () => { if (clip) URL.revokeObjectURL(clip.url); }, [clip]);
+  useEffect(() => () => { if (clip) URL.revokeObjectURL(clip); }, [clip]);
 
-  async function pick(file: File) {
-    setBusy("Готовим кадры…"); setError(""); setFeedback("");
-    try {
-      const { makeMotion } = await import("@/lib/avatar-motion");
-      const strip = await makeMotion(file);
-      setClip({ file: strip, url: URL.createObjectURL(strip) });
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(""); }
+  function choose(next: PlusFrame) {
+    if (frame === next) return;
+    if (!writing) confirmed.current = saved;
+    setError("");
+    setWriting(true);
+    updateStyle(user.id, { ...saved, frame: next });
+    // Промежуточные клики пропускаем, уже начатую запись дожидаемся.
+    const request = queue.current.then(async () => {
+      if (queue.current !== request) return;
+      try {
+        await plus.save(next);
+        confirmed.current = { ...saved, frame: next };
+        if (queue.current === request) updateStyle(user.id, confirmed.current);
+      } catch (e) {
+        if (queue.current === request) {
+          updateStyle(user.id, confirmed.current);
+          setError(errorText(e));
+        }
+      } finally {
+        if (queue.current === request) setWriting(false);
+      }
+    });
+    queue.current = request;
   }
-  async function save() {
+
+  async function changeMotion(file: File | null) {
     setBusy("Сохраняем…"); setError("");
     try {
-      const id = clip ? (await uploadFile(clip.file, "avatar_motion")).id : clip;
+      let id = null;
+      if (file) {
+        setBusy("Готовим кадры…");
+        const { makeMotion } = await import("@/lib/avatar-motion");
+        const strip = await makeMotion(file);
+        setClip(URL.createObjectURL(strip));
+        setBusy("Загружаем…");
+        id = (await uploadFile(strip, "avatar_motion")).id;
+      } else setClip(null);
       await plus.save(frame, id);
-      const value = (await plus.styles([user.id]))[user.id];
-      updateStyle(user.id, value ?? null);
-      choose(undefined); setClip(undefined); setFeedback("Сохранено");
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(""); }
+      if (!id) updateStyle(user.id, {frame, motion:null});
+      else {
+        const value = (await plus.styles([user.id]))[user.id];
+        updateStyle(user.id, value ?? null);
+      }
+    } catch (e) {
+      setError(errorText(e));
+      refreshStyle(user.id);
+    } finally { setBusy(""); setClip(undefined); }
   }
   return (
     <section id="personalization" className="plus-studio scroll-mt-20 p-4 sm:p-5">
@@ -54,7 +82,7 @@ export function PlusStudio({ user, saved }: { user: UserInfo; saved: PlusStyle }
           <div className="plus-stage relative flex h-32 items-center justify-center sm:h-40">
             <svg viewBox="0 0 240 160" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
 
-              <path fill="var(--plus-violet)" d="M0 87L45 108 70 95 161 128 191 100 240 74V160H0Z"/>
+              <path fill="var(--plus-depth)" d="M0 87L45 108 70 95 161 128 191 100 240 74V160H0Z"/>
               <path fill="var(--plus-ink)" opacity=".32" d="M0 110Q61 151 130 131T240 121V160H0Z"/>
               <path fill="var(--plus-ink)" opacity=".56" d="M0 125Q55 115 105 145T240 122V160H0Z"/>
               {[[40,39],[65,75],[162,18],[29,84],[111,16],[202,86],[170,96]].map(([x,y],i) =>
@@ -75,31 +103,27 @@ export function PlusStudio({ user, saved }: { user: UserInfo; saved: PlusStyle }
           <h3 className="text-sm font-medium">Рамка аватара</h3>
           <div className="mt-2 grid grid-cols-4 gap-1 lg:grid-cols-7">
             {frames.map(([key,label]) => <button key={key} type="button" className="plus-choice" disabled={!!busy}
-              aria-pressed={frame === key} onClick={() => { choose(key); setFeedback(""); setError(""); }}>
+              aria-pressed={frame === key} onClick={() => choose(key)}>
               <PersonAvatar name={user.full_name} url={user.avatar_url} size={40} preview={{ frame:key, motion }} />
               {label}
             </button>)}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
             <input ref={input} hidden type="file" accept="image/gif,video/mp4,video/webm,video/quicktime" onChange={e=>{
-              const file = e.target.files?.[0]; e.target.value = ""; if (file) void pick(file);
+              const file = e.target.files?.[0]; e.target.value = ""; if (file) void changeMotion(file);
             }} />
-            <button type="button" disabled={!!busy} onClick={()=>input.current?.click()} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium hover:border-(--plus-edge)">
+            <button type="button" disabled={!!busy || writing} onClick={()=>input.current?.click()} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium hover:border-(--plus-edge)">
               <Clapperboard size={15}/>{motion ? "Заменить анимацию" : "Загрузить GIF или видео"}
             </button>
-            {motion && <button type="button" disabled={!!busy} className="inline-flex cursor-pointer items-center gap-1 text-xs hover:text-danger" onClick={()=>{setClip(saved.motion ? null : undefined);setFeedback("");}}><X size={14}/>Убрать</button>}
+            {motion && <button type="button" disabled={!!busy || writing} className="inline-flex cursor-pointer items-center gap-1 text-xs hover:text-danger" onClick={()=>void changeMotion(null)}><X size={14}/>Убрать</button>}
           </div>
           <p className="mt-2 text-xs leading-5 text-fg-soft">До 20 МБ · Первые 3 секунды без звука. {motion ? (user.roles.includes("teacher") ? "Анимация видна и в публичном профиле." : "Анимацию видят пользователи платформы.") : "Рамку и значок видно по всему сайту."}</p>
         </div>
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-        <span className="mr-auto flex items-center gap-1 text-(--plus-text)" role="status">
-          {busy || (changed ? "Предпросмотр" : <><Check size={15}/>{feedback || "Оформление активно"}</>)}
-        </span>
-        {changed && <button disabled={!!busy} className="cursor-pointer hover:underline" onClick={()=>{choose(undefined);setClip(undefined);setError("");setFeedback("");}}>Отменить</button>}
-        <button disabled={!changed || !!busy} className="plus-action" onClick={save}>Сохранить</button>
-      </div>
+      <span className="mt-3 flex items-center gap-1 text-xs text-(--plus-text)" role="status">
+        {busy || (writing ? "Сохраняем…" : !error && <><Check size={15}/>Оформление активно</>)}
+      </span>
     </section>
   );
 }

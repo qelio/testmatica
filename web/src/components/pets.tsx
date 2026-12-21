@@ -9,37 +9,66 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
-import { Check, PawPrint, Sparkle } from "lucide-react";
-import {
-  pets,
-  type Pet,
-  type PetChoice,
-  type PetKind,
-  type Ornament,
-} from "@/lib/api";
+import { PawPrint, Sparkle } from "lucide-react";
+import { pets, type PetChoice } from "@/lib/api";
 import { errorText, useLoad } from "@/lib/hooks";
 import { SolutionProvider } from "./solution-effects";
 import { PET_EVENT } from "@/lib/pet-events";
-import { PetArt, type Mood } from "./pet-art";
+import { PetArt, geckoMoods, type Mood } from "./pet-art";
 
-const species = {
-  cat: ["Кот", "Персик"],
-  dragon: ["Дракон", "Искра"],
-  capybara: ["Капибара", "Булочка"],
-  robot: ["Робот", "Байт"],
-  frog: ["Лягушка", "Киви"],
-  penguin: ["Пингвин", "Пломбир"],
-};
-const ornaments = {
-  none: "Без украшений",
-  sprout: "Росток",
-  crown: "Корона",
-  bow: "Бант",
-  star: "Звезда",
-};
-const context = createContext<ReturnType<
-  typeof useLoad<{ pet: Pet | null } | null>
-> | null>(null);
+function usePetSettings(id?: string) {
+  const state = useLoad(
+    async () => (id ? { pet: await pets.visit() } : null),
+    [id],
+  );
+  const [draft, setDraft] = useState<PetChoice>();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queue = useRef(Promise.resolve());
+  const revision = useRef(0);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  function edit(next: PetChoice, delay = 0) {
+    clearTimeout(timer.current);
+    const version = ++revision.current;
+    setDraft(next);
+    setFailure("");
+    setSaving(false);
+    const name = next.name.trim();
+    if (!name) return;
+    function write() {
+      timer.current = undefined;
+      setSaving(true);
+      queue.current = queue.current.then(async () => {
+        if (version !== revision.current) return;
+        try {
+          const pet = await pets.save({
+            kind: "gecko",
+            name,
+            visible: next.visible,
+            accessory: next.accessory,
+          });
+          state.setData({ pet });
+          if (version === revision.current) setDraft(undefined);
+        } catch (e) {
+          if (version === revision.current) setFailure(errorText(e));
+        } finally {
+          if (version === revision.current) setSaving(false);
+        }
+      });
+    }
+    if (delay) timer.current = setTimeout(write, delay);
+    else write();
+  }
+  function flush() {
+    if (timer.current !== undefined && draft) edit(draft);
+  }
+  return { ...state, draft, edit, flush, saving, failure };
+}
+
+const context = createContext<ReturnType<typeof usePetSettings> | null>(null);
 
 export function PetProvider({
   id,
@@ -49,16 +78,16 @@ export function PetProvider({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const state = useLoad(
-    async () => id ? { pet: await pets.visit() } : null,
-    [id],
-  );
+  const state = usePetSettings(id);
   return (
     <context.Provider value={id ? state : null}>
-      <SolutionProvider id={id} pet={state.data?.pet}>{children}</SolutionProvider>
-      {id && pathname !== "/dashboard/account" && pathname !== "/dashboard/plus" && state.data?.pet?.visible && (
-        <Walker pet={state.data.pet} />
-      )}
+      <SolutionProvider id={id} pet={state.data?.pet}>
+        {children}
+      </SolutionProvider>
+      {id &&
+        pathname !== "/dashboard/account" &&
+        pathname !== "/dashboard/plus" &&
+        (state.draft?.visible ?? state.data?.pet?.visible) && <Walker />}
     </context.Provider>
   );
 }
@@ -69,71 +98,42 @@ export function PetStudio() {
   if (state.error)
     return <button onClick={state.reload}>Загрузить питомца ещё раз</button>;
   if (!state.data) return null;
-  return (
-    <Studio saved={state.data.pet} update={(pet) => state.setData({ pet })} />
-  );
+  return <Studio settings={state} />;
 }
 
-function Studio({
-  saved,
-  update,
-}: {
-  saved: Pet | null;
-  update: (p: Pet) => void;
-}) {
-  const [draft, setDraft] = useState<PetChoice>(
-    saved ?? { kind: "cat", name: "Персик", accessory: "none", visible: true },
-  );
+function Studio({ settings }: { settings: ReturnType<typeof usePetSettings> }) {
+  const { edit, flush, saving, failure } = settings;
+  const saved = settings.data?.pet;
+  const draft: PetChoice = settings.draft ??
+    saved ?? {
+      kind: "gecko",
+      name: "Гекко",
+      accessory: "none",
+      visible: true,
+    };
   useEffect(() => {
     if (location.hash === "#pet")
       document.getElementById("pet")?.scrollIntoView();
   }, []);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [mood, setMood] = useState<Mood>("idle");
   const days = saved?.days ?? 1;
-  const changed =
-    !saved ||
-    draft.name.trim() !== saved.name ||
-    draft.kind !== saved.kind ||
-    draft.accessory !== saved.accessory ||
-    draft.visible !== saved.visible;
   useEffect(() => {
     if (mood === "idle") return;
     const t = setTimeout(() => setMood("idle"), 2400);
     return () => clearTimeout(t);
   }, [mood]);
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
-      const pet = await pets.save({
-        kind: draft.kind,
-        name: draft.name.trim(),
-        accessory: draft.accessory,
-        visible: draft.visible,
-      });
-      setDraft(pet);
-      update(pet);
-      setMood("happy");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <section id="pet" className="plus-studio scroll-mt-24 p-4 sm:p-5">
       <h2 className="mb-4 flex items-center gap-2 font-semibold">
         <PawPrint size={18} className="text-(--plus-text)" />
-        Мой питомец
+        Мой геккон
       </h2>
       <div className="grid gap-4 sm:grid-cols-[34%_1fr]">
         <div className="overflow-hidden rounded-2xl border border-line bg-surface">
           <button
             type="button"
             className="pet-stage h-52 w-full cursor-pointer"
-            aria-label="Поиграть с питомцем"
+            aria-label="Поиграть с гекконом"
             onClick={() => setMood("happy")}
           >
             <Sparkle
@@ -144,11 +144,11 @@ function Studio({
               className="absolute right-[10%] bottom-16 fill-white text-white"
               size={20}
             />
-            <PetArt {...draft} mood={mood} />
+            <PetArt mood={mood} />
           </button>
           <div className="space-y-1 px-3 py-3 text-center">
             <p className="truncate font-semibold">
-              {draft.name.trim() || species[draft.kind][0]}
+              {draft.name.trim() || "Гекко"}
             </p>
             <p className="text-xs text-fg-soft">
               Уровень {1 + Math.floor((days - 1) / 5)} · {(days - 1) % 5}/5 дней
@@ -163,57 +163,35 @@ function Studio({
             </div>
           </div>
         </div>
-        <fieldset disabled={busy} className="min-w-0 space-y-3">
-          <div className="grid grid-cols-3 gap-2">
-            {(Object.keys(species) as PetKind[]).map((kind) => (
-              <button
-                type="button"
-                key={kind}
-                aria-pressed={kind === draft.kind}
-                onClick={() => {
-                  setDraft({
-                    ...draft,
-                    kind,
-                    name:
-                      draft.name === species[draft.kind][1]
-                        ? species[kind][1]
-                        : draft.name,
-                  });
-                  setMood("happy");
-                }}
-                className="pet-choice flex cursor-pointer flex-col items-center rounded-xl border border-line bg-surface py-1.5 text-xs font-medium"
-              >
-                <PetArt kind={kind} accessory="none" />
-                {species[kind][0]}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-xs font-medium">
-            <label>
-              Имя питомца
-              <input
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-2 text-sm"
-                maxLength={20}
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </label>
-            <label>
-              Аксессуар
-              <select
-                className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-line bg-surface px-2 text-sm"
-                value={draft.accessory}
-                onChange={(e) =>
-                  setDraft({ ...draft, accessory: e.target.value as Ornament })
-                }
-              >
-                {Object.entries(ornaments).map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <fieldset className="min-w-0 space-y-3">
+          <label className="block text-xs font-medium">
+            Имя геккона
+            <input
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-2 text-sm"
+              maxLength={20}
+              value={draft.name}
+              onChange={(e) => edit({ ...draft, name: e.target.value }, 400)}
+              onBlur={flush}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+            />
+          </label>
+          <div>
+            <p className="mb-2 text-xs font-medium">Реакции геккона</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {geckoMoods.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mood === value}
+                  onClick={() => setMood(value)}
+                  className="h-8 cursor-pointer rounded-lg border border-line bg-surface text-xs font-medium hover:bg-(--plus-panel) aria-pressed:border-(--plus-edge) aria-pressed:bg-(--plus-panel)"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs">
@@ -221,44 +199,46 @@ function Studio({
                 type="checkbox"
                 className="size-4 accent-(--plus-text)"
                 checked={draft.visible}
-                onChange={(e) =>
-                  setDraft({ ...draft, visible: e.target.checked })
-                }
+                onChange={(e) => edit({ ...draft, visible: e.target.checked })}
               />
               Гуляет по экрану
             </label>
-            <button
-              type="button"
-              disabled={!changed || !draft.name.trim()}
-              onClick={save}
-              className="plus-label inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl px-4 text-sm font-semibold disabled:cursor-default"
-            >
-              {!changed && <Check size={15} />}
-              {busy
-                ? "Сохраняю…"
-                : !saved
-                  ? "Забрать домой"
-                  : changed
-                    ? "Сохранить"
-                    : "Сохранено"}
-            </button>
+            {!saved && !settings.draft && (
+              <button
+                type="button"
+                className="plus-action"
+                onClick={() => edit(draft)}
+              >
+                Забрать домой
+              </button>
+            )}
+            <span className="text-xs text-fg-soft" role="status">
+              {saving ? "Сохраняем…" : !draft.name.trim() ? "Введите имя" : ""}
+            </span>
           </div>
-          {error && (
+          {failure && (
             <p role="alert" className="text-sm text-danger">
-              {error}
+              {failure}{" "}
+              <button
+                type="button"
+                className="cursor-pointer underline"
+                onClick={() => edit(draft)}
+              >
+                Повторить
+              </button>
             </p>
           )}
         </fieldset>
       </div>
       <p className="mt-3 text-xs text-fg-soft">
-        Каждые пять дней посещения дают новый уровень. При смене питомца
-        прогресс сохраняется.
+        Геккон получает новый уровень за каждые пять дней посещения. Нажми на
+        него, чтобы поиграть.
       </p>
     </section>
   );
 }
 
-function Walker({ pet }: { pet: Pet }) {
+function Walker() {
   const ref = useRef<HTMLDivElement>(null);
   const [mood, setMood] = useState<Mood>("idle");
   useEffect(() => {
@@ -404,7 +384,7 @@ function Walker({ pet }: { pet: Pet }) {
         x = safe;
       }
       el.style.opacity = "1";
-      el.style.transform = `translate3d(${x}px,${y}px,0) scaleX(${dir})`;
+      el.style.transform = `translate3d(${x}px,${y}px,0)`;
     }
     tick();
     const timer = setInterval(tick, 40);
@@ -416,7 +396,7 @@ function Walker({ pet }: { pet: Pet }) {
   }, []);
   return (
     <div ref={ref} aria-hidden className="pet-walker">
-      <PetArt {...pet} mood={mood} />
+      <PetArt mood={mood} />
     </div>
   );
 }

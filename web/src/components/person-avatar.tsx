@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { plus, type PlusStyle } from "@/lib/api";
+import { frameSize, frameCount, repairFrames } from "@/lib/avatar-frames";
 import { avatarTone } from "@/lib/avatar";
 
 // Один пакет на список, общая подписка на все экземпляры одного пользователя.
@@ -9,7 +10,7 @@ type Entry = { value?: PlusStyle | null; listeners: Set<() => void>; revision: n
 const entries = new Map<string, Entry>();
 const pending = new Set<string>();
 let timer: ReturnType<typeof setInterval> | undefined;
-function queue(id: string) {
+export function refreshStyle(id: string) {
   if (!pending.size) queueMicrotask(flush);
   pending.add(id);
 }
@@ -39,10 +40,10 @@ export function usePlusStyle(id?: string | null) {
     if (!item) {
       item = { listeners: new Set(), revision: 0 };
       entries.set(id, item);
-      queue(id);
+      refreshStyle(id);
     }
     item.listeners.add(fn);
-    timer ??= setInterval(() => entries.forEach((_, key) => queue(key)), 60000);
+    timer ??= setInterval(() => entries.forEach((_, key) => refreshStyle(key)), 60000);
     return () => {
       item.listeners.delete(fn);
       if (!item.listeners.size) entries.delete(id);
@@ -72,6 +73,44 @@ function Ornament({ frame }: { frame: keyof typeof ornaments }) {
   );
 }
 
+// Путь содержит ID файла. При обновлении подписи сохраняем загруженную
+// ленту, а после ошибки разрешаем повторную загрузку по свежей ссылке.
+function AvatarFilm({ src, name }: { src: string; name: string }) {
+  const [loaded, setLoaded] = useState<string>();
+  const [fallback, setFallback] = useState(false);
+  const [empty, setEmpty] = useState(false);
+
+  function ready(img: HTMLImageElement) {
+    if (loaded) return;
+    if (!fallback && img.naturalWidth === frameSize && img.naturalHeight === frameSize * frameCount) {
+      // Для старых загрузок исправляем ленту локально, без повторной загрузки владельцем.
+      const canvas = document.createElement("canvas");
+      canvas.width = frameSize;
+      canvas.height = frameSize * frameCount;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        const repaired = repairFrames(ctx);
+        if (repaired === null) { setEmpty(true); return; }
+        if (repaired) {
+          setLoaded(canvas.toDataURL());
+          return;
+        }
+      }
+    }
+    setLoaded(img.src);
+  }
+
+  if (empty) return <span aria-label={name}>{name.trim().slice(0, 1)}</span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- подписанная ссылка или локальный предпросмотр
+    <img className="avatar-film" data-legacy={fallback || undefined}
+      crossOrigin={fallback ? undefined : "anonymous"} src={loaded ?? src} alt={name}
+      onLoad={e => ready(e.currentTarget)}
+      onError={() => { setLoaded(undefined); setFallback(true); }} />
+  );
+}
+
 type Props = {
   userId?: string | null; name: string; url?: string | null; size?: number;
   preview?: PlusStyle | null;
@@ -86,7 +125,7 @@ export function PersonAvatar({ userId, name, url, size = 64, preview }: Props) {
       {style && <span className="plus-ring" aria-hidden />}
       <span className={`avatar-face ${avatarTone(name)}`}>
         {style?.motion ? (
-          <span className="avatar-film" style={{ backgroundImage: `url("${style.motion}")` }} role="img" aria-label={name} />
+          <AvatarFilm key={style.motion.split("?")[0]} src={style.motion} name={name} />
         ) : url ? (
           // eslint-disable-next-line @next/next/no-img-element -- временная ссылка хранилища
           <img src={url} alt={name} className="size-full object-cover" />

@@ -56,7 +56,7 @@ function Gecko({ santa = true }: { santa?: boolean }) {
       <circle cx="118" cy="74" r="24" fill="#fff" />
       {/* Зрачок и моргание оживают только внутри .tm-live (главная); в остальных местах логотип неподвижен. */}
       <g className="tm-gecko-eye">
-        <circle cx="127" cy="80" r="12" fill="var(--logo-ink)" />
+        <circle cx="127" cy="80" r="12" fill="var(--logo-pupil)" />
         <circle cx="132" cy="75" r="3.5" fill="#fff" />
       </g>
       <circle className="tm-gecko-blink" cx="118" cy="74" r="25" fill="var(--logo-body)" />

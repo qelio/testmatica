@@ -110,7 +110,7 @@ async def check_group_limit(session: AsyncSession, teacher_id: UUID) -> None:
     if await plans.of(teacher_id) == BASIC:
         return
     raise ApiError(403, "plan_limit", f"На бесплатном тарифе — до {limit} активных классов и групп. "
-                   "Отправьте ненужную группу в архив или подключите тариф «Базовый».", {"limit": limit})
+                   "Отправьте ненужную группу в архив или подключите тариф «ТестМатика Plus».", {"limit": limit})
 
 
 @router.post("", response_model=GroupOut, status_code=201)

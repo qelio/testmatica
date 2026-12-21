@@ -424,7 +424,7 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
                   {" "}
                   Доступно на тарифе{" "}
                   <Link href="/dashboard/subscription" className="text-brand-text hover:underline">
-                    «Базовый»
+                    «ТестМатика Plus»
                   </Link>
                   .
                 </>

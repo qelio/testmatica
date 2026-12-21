@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
-import { Alert, Badge, Button, Spinner } from "@/components/ui";
+import { useAuth } from "@/lib/auth";
+import { refreshStyle } from "@/components/person-avatar";
+import { PlusHero, PlusSamples } from "@/components/plus-offer";
+import { Alert, Badge, Button, Modal, Spinner } from "@/components/ui";
 import { billing, type BillingPayment, type SubscriptionState } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/dates";
 import { fmtRub } from "@/lib/format";
@@ -32,23 +35,23 @@ export default function SubscriptionPage() {
 }
 
 function Subscription() {
+  const { user } = useAuth();
   const state = useLoad(() => billing.subscription(), []);
   const payments = useLoad(() => billing.payments(), []);
   const params = useSearchParams();
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const s = state.data;
   const returned = params.get("payment");
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Тариф</h1>
-        <p className="mt-1 text-sm text-fg-soft">Подписка — только для педагогов, оплата помесячно.</p>
-      </div>
       {returned && (
         <PaymentResult
           key={returned}
           id={returned}
           onFinished={() => {
+            if (user) refreshStyle(user.id);
             state.reload();
             payments.reload();
           }}
@@ -56,8 +59,31 @@ function Subscription() {
         />
       )}
       {state.error && <Alert>{state.error}</Alert>}
-      {!state.data ? !state.error && <Spinner /> : <Current s={state.data} onChanged={() => { state.reload(); payments.reload(); }} />}
-      {state.data && <Compare s={state.data} />}
+      {!s && !state.error && <Spinner />}
+      {s && <>
+        <PlusHero teacher={s.offer_plan === "basic"}>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {s.plus_active && <Link href="/dashboard/plus" className="rounded-full bg-(--plus-button) px-5 py-3 text-sm font-semibold text-(--plus-button-text)">Настроить Plus</Link>}
+            <button type="button" onClick={()=>setOpen(true)} className={`cursor-pointer rounded-full px-5 py-3 text-sm font-semibold transition-transform motion-safe:hover:-translate-y-0.5 ${s.plus_active ? "border border-current" : "bg-(--plus-button) text-(--plus-button-text)"}`}>
+              {s.plus_active ? "Управлять подпиской" : s.payment_mode==="disabled" ? "Условия подписки" : s.pending_payment ? "Продолжить оплату" : "Подключить Plus"}
+            </button>
+            {!s.plus_active && <strong className="text-lg">{fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)} <span className="text-sm font-normal">/ месяц</span></strong>}
+          </div>
+          <p className="mt-2 text-xs">
+            {s.plus_active && s.period_end ? (s.auto_renew ? "Продлится " : "Действует до ") + fmtDate(s.period_end,{day:"numeric",month:"long",year:"numeric"}) :
+             s.payment_mode==="disabled" ? "Оплата пока недоступна" : s.payment_mode === "fake" ? "Тестовый режим · деньги не спишутся" : "На один месяц, без автоматических списаний"}
+          </p>
+        </PlusHero>
+        <Modal open={open} onClose={()=>setOpen(false)} title="ТестМатика Plus">
+          <Current s={s} onChanged={() => { state.reload(); payments.reload(); }} />
+        </Modal>
+        {s.offer_plan==="basic" && <details className="rounded-2xl border border-line bg-surface">
+          <summary className="cursor-pointer p-4 text-sm font-semibold">Для педагогов · классы без лимита, прокторинг и расширенная аналитика</summary>
+          <Compare s={s}/>
+        </details>}
+        <PlusSamples/>
+      </>}
+      {payments.error && <Alert>{payments.error}</Alert>}
       {payments.data && payments.data.length > 0 && <History items={payments.data} />}
     </div>
   );
@@ -97,7 +123,7 @@ function PaymentResult({ id, onFinished, onClose }: { id: string; onFinished: ()
   return (
     <Alert kind={p.status === "succeeded" ? "success" : "error"}>
       <span className="flex flex-wrap items-center gap-3">
-        <span className="flex-1">{p.status === "succeeded" ? "Оплата прошла — тариф «Базовый» подключён." : `Оплата не прошла: ${p.error ?? "отменена"}.`}</span>
+        <span className="flex-1">{p.status === "succeeded" ? "Оплата прошла. ТестМатика Plus подключена." : `Оплата не прошла: ${p.error ?? "отменена"}.`}</span>
         <button className="text-sm underline" onClick={onClose}>
           Скрыть
         </button>
@@ -113,7 +139,7 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const fake = s.payment_mode === "fake";
-  const basic = s.plan === "basic";
+  const active = s.plus_active;
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -132,7 +158,7 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
     setBusy(true);
     setError(undefined);
     try {
-      const p = await billing.checkout(fake && ((basic && s.auto_renew) || autoRenew), s.receipt_email ? undefined : email.trim());
+      const p = await billing.checkout(fake && ((active && s.auto_renew) || autoRenew), s.receipt_email ? undefined : email.trim());
       window.location.assign(p.confirmation_url ?? `/dashboard/subscription?payment=${p.id}`);
     } catch (e) {
       setError(errorText(e));
@@ -141,25 +167,25 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
   }
 
   return (
-    <section className={`space-y-4 rounded-2xl border p-5 ${basic ? "border-ok/40 bg-ok/5" : "border-line bg-surface"}`}>
+    <section className="space-y-4">
       {error && <Alert>{error}</Alert>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-fg-soft">Ваш тариф</p>
-          <p className="text-xl font-semibold">{basic ? "Базовый" : "Бесплатный"}</p>
-          {basic && s.period_end && (
+          <p className="text-sm text-fg-soft">{s.offer_plan === "basic" ? "Для педагога" : "Для ученика"}</p>
+          <p className="text-xl font-semibold">{fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)} за месяц</p>
+          {active && s.period_end && (
             <p className="text-sm text-fg-soft">
               {s.auto_renew ? "Продлится автоматически" : "Действует до"} {fmtDate(s.period_end, { day: "numeric", month: "long", year: "numeric" })}
             </p>
           )}
-          {!basic && s.period_end && (
-            <p className="text-sm text-fg-soft">«Базовый» закончился {fmtDate(s.period_end, { day: "numeric", month: "long" })}</p>
+          {!active && s.period_end && (
+            <p className="text-sm text-fg-soft">Подписка закончилась {fmtDate(s.period_end, { day: "numeric", month: "long" })}</p>
           )}
         </div>
-        <Badge tone={basic ? "ok" : "neutral"}>{basic ? "подписка активна" : "без подписки"}</Badge>
+        <Badge tone={active ? "ok" : "neutral"}>{active ? "подписка активна" : "без подписки"}</Badge>
       </div>
 
-      {basic && fake && (
+      {active && fake && (
         <div className="space-y-2 border-t border-line pt-4 text-sm">
           <label className="flex items-center gap-3">
             <input
@@ -182,7 +208,7 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
         </div>
       )}
 
-      {s.payment_mode === "disabled" ? (
+      {s.plus_active && s.plan !== s.offer_plan ? <Alert>Роль изменилась. Для продления обратитесь в поддержку.</Alert> : s.payment_mode === "disabled" ? (
         <p className="border-t border-line pt-3 text-sm text-fg-soft">Онлайн-оплата пока недоступна. Для подключения обратитесь в поддержку.</p>
       ) : (
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
@@ -195,34 +221,34 @@ function Current({ s, onChanged }: { s: SubscriptionState; onChanged: () => void
           ) : (
             <label className="basis-full text-sm font-medium">
               Почта для чека
-              <input className="mt-1 block h-9 w-full max-w-sm rounded-lg border border-line bg-surface px-3" type="email"
+              <input className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface px-3" type="email"
                 required autoComplete="email" placeholder="name@example.com" value={email} maxLength={254}
                 onChange={(e) => setEmail(e.target.value)} />
               <span className="mt-1 block text-xs font-normal text-fg-soft">Только для этой покупки. Почта в профиле не изменится.</span>
             </label>
           )}
-          <Button onClick={pay} loading={busy} disabled={!offer || (!s.receipt_email && !email.trim())}>
-            {s.pending_payment && !fake ? "Продолжить оплату" : basic ? "Продлить на месяц" : "Подключить «Базовый»"} · {fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)}
-          </Button>
-          {fake && !(basic && s.auto_renew) && (
+          {fake && !(active && s.auto_renew) && (
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4 accent-brand" />
+              <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4 accent-(--plus-edge)" />
               Сохранить карту и продлевать автоматически
             </label>
           )}
           <label className="flex basis-full items-start gap-2 text-sm">
-            <input type="checkbox" checked={offer} onChange={(e) => setOffer(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
+            <input type="checkbox" checked={offer} onChange={(e) => setOffer(e.target.checked)} className="mt-0.5 h-4 w-4 accent-(--plus-edge)" />
             <span className="text-fg-soft">
               Принимаю условия{" "}
-              <Link href="/legal/offer" target="_blank" className="text-brand-text underline">
+              <Link href="/legal/offer" target="_blank" className="text-(--plus-text) underline">
                 публичной оферты
               </Link>
-              {autoRenew || (basic && s.auto_renew) ? ", в том числе автоматические списания раз в месяц — отключить можно здесь в любой момент" : ""}
+              {autoRenew || (active && s.auto_renew) ? ", в том числе автоматические списания раз в месяц — отключить можно здесь в любой момент" : ""}
             </span>
           </label>
+          <Button className="plus-action w-full" onClick={pay} loading={busy} disabled={!offer || (!s.receipt_email && !email.trim())}>
+            {s.pending_payment && !fake ? "Продолжить оплату" : active ? "Продлить на месяц" : "Подключить Plus"} · {fmtRub(s.pending_payment?.amount_rub ?? s.price_rub)}
+          </Button>
         </div>
       )}
-      {basic && s.payment_mode !== "disabled" && <p className="text-xs text-fg-soft">Досрочная оплата добавит месяц к текущему сроку.</p>}
+      {active && s.payment_mode !== "disabled" && <p className="text-xs text-fg-soft">Досрочная оплата добавит месяц к текущему сроку.</p>}
     </section>
   );
 }
@@ -234,8 +260,8 @@ function Compare({ s }: { s: SubscriptionState }) {
         <thead>
           <tr className="border-b border-line text-left">
             <th className="px-4 py-3 font-medium text-fg-soft">Возможность</th>
-            <th className={`px-4 py-3 font-semibold ${s.plan === "free" ? "text-brand-text" : ""}`}>Бесплатный</th>
-            <th className={`px-4 py-3 font-semibold ${s.plan === "basic" ? "text-brand-text" : ""}`}>Базовый · {fmtRub(s.price_rub)}/мес</th>
+            <th className={`px-4 py-3 font-semibold ${s.plan === "free" ? "text-(--plus-text)" : ""}`}>Бесплатный</th>
+            <th className={`px-4 py-3 font-semibold ${s.plan === "basic" ? "text-(--plus-text)" : ""}`}>Plus · {fmtRub(s.price_rub)}/мес</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">

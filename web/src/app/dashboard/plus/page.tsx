@@ -15,7 +15,7 @@ import { useAuth } from "@/lib/auth";
 const tabs = [
   { id: "themes", label: "Темы", icon: Palette },
   { id: "personalization", label: "Аватар", icon: CircleUserRound },
-  { id: "pet", label: "Питомец", icon: PawPrint },
+  { id: "pet", label: "Геккон", icon: PawPrint },
   { id: "effects", label: "Эффекты", icon: PartyPopper },
 ];
 

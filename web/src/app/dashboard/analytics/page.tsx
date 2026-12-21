@@ -114,7 +114,7 @@ function Locked() {
       <p className="mt-1 text-fg-soft">
         Доступны на тарифе{" "}
         <Link href="/dashboard/subscription" className="text-brand-text hover:underline">
-          «Базовый»
+          «ТестМатика Plus»
         </Link>
         . Средний балл и посещаемость — на любом тарифе.
       </p>
@@ -354,7 +354,7 @@ function StudentTab({ period }: { period: AnalyticsPeriod }) {
 
 function SummaryTab({ period }: { period: AnalyticsPeriod }) {
   const summary = useLoad(() => analytics.summary(period), [period.from, period.to]);
-  if (summary.error) return summary.error.includes("Базовый") ? <Locked /> : <Alert>{summary.error}</Alert>;
+  if (summary.error) return /Базовый|ТестМатика Plus/.test(summary.error) ? <Locked /> : <Alert>{summary.error}</Alert>;
   if (!summary.data) return <Spinner />;
   const r = summary.data;
   return (

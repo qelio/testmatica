@@ -193,14 +193,24 @@ async def test_plus_pet(client, monkeypatch):
     uid = (await client.get("/me", headers=me)).json()["id"]
     plans = {uid: "free"}
     monkeypatch.setattr(billing, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json=plans)))
-    pet = {"kind": "dragon", "name": "Искра", "visible": True, "accessory": "bow"}
+    pet = {"kind": "gecko", "name": "Искра", "visible": True, "accessory": "bow"}
     assert (await client.put("/plus/pet", headers=me, json=pet)).status_code == 403
     plans[uid] = "student"
     assert (await client.post("/plus/pet/visit", headers=me)).json() is None
-    for extra in ({"days": 100}, {"name": "   "}, {"kind": "bad"}):
+    for extra in ({"days": 100}, {"name": "   "}, {"kind": "bad"}, {"kind": "dragon"}):
         assert (await client.put("/plus/pet", headers=me, json=pet | extra)).status_code == 422
     assert (await client.put("/plus/pet", headers=me, json=pet)).json() == pet | {"days": 1}
     plans[uid] = "free"
     assert (await client.post("/plus/pet/visit", headers=me)).status_code == 403
     plans[uid] = "basic"
     assert (await client.post("/plus/pet/visit", headers=me)).json() == pet | {"days": 1}
+
+    # Ранее выбранный питомец с отключённой прогулкой и накопленным уровнем.
+    async with db.engine.begin() as conn:
+        await conn.execute(text("""
+            UPDATE users SET plus_pet = plus_pet || '{"kind":"dragon","days": 16,"visible": false}'::jsonb
+            WHERE id = :uid
+        """), {"uid": uid})
+    expected = pet | {"visible": False, "days": 16}
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == expected
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == expected

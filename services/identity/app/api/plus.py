@@ -86,7 +86,7 @@ async def save(body: Selection, principal: Principal = Depends(auth.principal),
 class PetChoice(BaseModel):
     model_config = {"str_strip_whitespace": True, "extra": "forbid"}
 
-    kind: Literal["cat", "dragon", "capybara", "robot", "frog", "penguin"]
+    kind: Literal["gecko"]
     name: str = Field(min_length=1, max_length=20, pattern=r"^[^\x00-\x1f]+$")
     accessory: Literal["none", "sprout", "crown", "bow", "star"]
     visible: bool
@@ -105,7 +105,8 @@ async def pet_state(session: AsyncSession, principal: Principal, choice: PetChoi
         return None
     today = datetime.now(UTC).date().isoformat()
     days = old.get("days", 0) + int(old.get("visited") != today)
-    state = {**(choice.model_dump() if choice else old), "days": days, "visited": today}
+    # При первом визите меняем только вид старого питомца, сохраняя его настройки.
+    state = {**(choice.model_dump() if choice else old), "kind": "gecko", "days": days, "visited": today}
     if old != state:
         user.plus_pet = state
         await session.commit()

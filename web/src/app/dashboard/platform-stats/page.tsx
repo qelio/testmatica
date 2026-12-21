@@ -50,7 +50,7 @@ export default function PlatformStatsPage() {
             <Card title="Пользователей" value={users.data.total} sub={Object.entries(users.data.by_role).map(([r, n]) => `${ROLE_LABELS[r] ?? r}: ${n}`).join(" · ")} />
             <Card title="DAU / WAU / MAU" value={`${users.data.dau} / ${users.data.wau} / ${users.data.mau}`}
               sub={users.data.mau ? `вовлечённость DAU/MAU ${Math.round((users.data.dau / users.data.mau) * 100)}%` : undefined} />
-            <Card title="На тарифе «Базовый»" value={billing.data.subscribers}
+            <Card title="На тарифе «ТестМатика Plus»" value={billing.data.subscribers}
               sub={teachers ? `конверсия педагогов ${Math.round((billing.data.subscribers / teachers) * 100)}% · автопродление ${billing.data.auto_renew}` : undefined} />
             <Card title="Оплачено всего" value={fmtRub(billing.data.revenue_rub)} sub={`платили: ${billing.data.ever_paid}`} />
           </div>
