@@ -1,5 +1,7 @@
 "use client";
 
+import { Advertising } from "@/components/rsya";
+
 import { ChevronDown, Sparkle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -275,7 +277,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><PetProvider key={auth.user?.id} id={plus ? auth.user?.id : undefined}><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></PetProvider></main>
+        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><PetProvider key={auth.user?.id} id={plus ? auth.user?.id : undefined}><LessonPath.Provider value={setLessonPath}><Advertising free={plus === null}>{children}</Advertising></LessonPath.Provider></PetProvider></main>
         <ConsentGate />
       </div>
     </div>

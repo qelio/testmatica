@@ -28,7 +28,7 @@ export default function AttemptPage() {
   const lesson = attempt.data.module_session && attempt.data.status === "in_progress" && !teacher;
   // Оформление работы — из теста при назначении (решение №42); педагог видит работу так же, как ученик.
   return (
-    <ThemeScope page theme={attempt.data.settings.theme} className={lesson ? "w-full" : "mx-auto max-w-3xl"}>
+    <ThemeScope page theme={attempt.data.settings.theme} className={lesson ? "w-full" : "tm-test mx-auto max-w-3xl"}>
     <div className="space-y-5">
       {!lesson && <>
       <Link href={`/dashboard/assignments/${attempt.data.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">

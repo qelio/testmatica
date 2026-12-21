@@ -1,5 +1,7 @@
 "use client";
 
+import { AdSlot } from "@/components/rsya";
+
 import { LiveKitRoom, useLocalParticipant, useTracks, VideoTrack } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { useState } from "react";
@@ -43,6 +45,7 @@ export default function BoardCastPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Показать на доске</h1>
       {error && <Alert>{error}</Alert>}
       {!pairing ? (
+        <>
         <div className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <ol className="list-inside list-decimal space-y-1 text-sm text-fg-soft">
             <li>
@@ -66,6 +69,8 @@ export default function BoardCastPage() {
             </Button>
           </form>
         </div>
+        <AdSlot format="strip" />
+        </>
       ) : (
         <LiveKitRoom serverUrl={pairing.url} token={pairing.token} connect audio={false} video={false} onDisconnected={() => setPairing(null)}>
           <Presenter onStop={stop} />

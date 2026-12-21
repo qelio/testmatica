@@ -1,5 +1,7 @@
 "use client";
 
+import { AdList } from "@/components/rsya";
+
 import Link from "next/link";
 import { useState } from "react";
 
@@ -54,7 +56,7 @@ export default function TestsPage() {
       ) : (
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
           {!shown.length && <li className="px-5 py-4 text-sm text-fg-soft">Тестов не найдено.</li>}
-          {shown.map((t) => (
+          <AdList after={3}>{shown.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 hover:bg-muted">
               <Link href={`/dashboard/tests/${t.id}`} className="min-w-0 flex-1">
                 <span className="font-medium">{t.title}</span>
@@ -78,7 +80,7 @@ export default function TestsPage() {
                 </Link>
               )}
             </li>
-          ))}
+          ))}</AdList>
         </ul>
       )}
       {tests.data && (

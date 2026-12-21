@@ -1,5 +1,7 @@
 "use client";
 
+import { AdSlot } from "@/components/rsya";
+
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -150,6 +152,7 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
           <Markdown text={task.explanation} compact/>
         </details>}
       </div>
+      {lesson && active && <AdSlot format="strip" />}
       {active && count>0 && !checking && !resultError && latest &&
         <PreviousRuns key={count} id={attemptId} task={task.id} total={count} setCode={setCode} initial={data}/>}
     </div>
@@ -1180,7 +1183,8 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       )}
       <ol ref={taskList} className="space-y-4">
         {visible.map((item, i) => (
-          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
+          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className="tm-side-row">
+            <div className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
             {item.task.type==="code" && !moduleData && <TaskHead item={item} n={firstNumber+i}/>}
             {item.task.type!=="code" && (
             <div className="min-w-0 space-y-2">
@@ -1201,6 +1205,8 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
               onStateChange={handleStateChange}
               registerFlusher={registerFlusher}
             />
+            </div>
+            {!attempt.proctoring && !paused && (!moduleData || (step === stepFor(item.task.id,i) && item.task.type !== "code")) && <AdSlot format="side" />}
           </li>
         ))}
       </ol>
