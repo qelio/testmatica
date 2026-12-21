@@ -1,7 +1,9 @@
+import hmac
 import io
 import mimetypes
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
+from time import time
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
@@ -14,6 +16,7 @@ from testmatica_common.errors import ApiError
 from testmatica_common.ids import uuid7
 
 from .. import importer, storage
+from ..config import settings
 from ..deps import auth, db, outbox
 from ..models import StoredFile
 from ..policy import DOCUMENTS, MB, PURPOSES, extension, is_inline, safe_filename
@@ -26,6 +29,40 @@ def file_out(f: StoredFile, url: str | None = None) -> FileOut:
     return FileOut(
         id=f.id, filename=f.filename, mime=f.mime, size=f.size, purpose=f.purpose, created_at=f.created_at, url=url
     )
+
+
+def _avatar_signature(file_id: UUID, expires: int) -> str:
+    payload = f"media:avatar:{file_id}:{expires}".encode()
+    return hmac.digest(settings.internal_token.encode(), payload, "sha256").hex()
+
+
+async def download_url(f: StoredFile) -> str:
+    if f.purpose not in ("avatar", "avatar_motion"):
+        return await storage.presigned_url(f.key, f.filename, f.mime)
+    # При повторных запросах профиля сохраняем URL в пределах пятиминутного окна.
+    # Округление вниз не продлевает срок действия выданных ссылок.
+    ttl = settings.url_ttl_seconds
+    window = min(300, max(1, ttl // 10))
+    expires = int(time()) // window * window + ttl
+    signature = _avatar_signature(f.id, expires)
+    return f"{settings.root_path}/files/{f.id}/avatar?expires={expires}&signature={signature}"
+
+
+@router.get("/{file_id}/avatar", response_class=Response)
+async def avatar(file_id: UUID, expires: int, signature: str, session: AsyncSession = Depends(db.session)) -> Response:
+    """Только временная ссылка, выданная после проверки прав сервисом-владельцем."""
+    remaining = expires - int(time())
+    if remaining <= 0 or not hmac.compare_digest(signature.encode(), _avatar_signature(file_id, expires).encode()):
+        raise ApiError(403, "invalid_avatar_url", "Ссылка на фото недействительна")
+    f = await session.get(StoredFile, file_id)
+    if (not f or f.status != "ready" or f.purpose not in ("avatar", "avatar_motion")
+            or f.mime not in ("image/jpeg", "image/png", "image/webp", "image/heic")):
+        raise ApiError(404, "file_not_found", "Фото не найдено")
+    return Response(await storage.read_avatar(f.key), media_type=f.mime, headers={
+        "Cache-Control": f"private, max-age={remaining}",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
 
 
 @router.post("", response_model=FileOut, status_code=201)
@@ -158,7 +195,7 @@ async def get_own(
 ) -> FileOut:
     """Свой файл (например, только что загруженный). Чужие файлы выдаёт сервис, к которому они прикреплены."""
     stored = await _own(session, file_id, principal)
-    return file_out(stored, await storage.presigned_url(stored.key, stored.filename, stored.mime))
+    return file_out(stored, await download_url(stored))
 
 
 @router.delete("/{file_id}", status_code=204)

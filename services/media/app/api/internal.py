@@ -8,12 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
-from .. import storage
 from ..config import settings
 from ..deps import db
 from ..models import StoredFile
 from ..schemas import ClaimRequest, FileOut, UrlsRequest
-from .files import file_out
+from .files import download_url, file_out
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(internal_guard(settings.internal_token))])
 
@@ -53,4 +52,4 @@ async def urls(body: UrlsRequest, session: AsyncSession = Depends(db.session)) -
             select(StoredFile).where(StoredFile.id.in_(body.file_ids), StoredFile.status == "ready")
         )
     ).scalars()
-    return {str(f.id): file_out(f, await storage.presigned_url(f.key, f.filename, f.mime)) for f in rows}
+    return {str(f.id): file_out(f, await download_url(f)) for f in rows}

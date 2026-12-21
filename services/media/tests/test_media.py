@@ -166,3 +166,26 @@ async def test_animation_needs_plus_workflow(client):
                            ("a.webp", b"RIFF0000WEBPVP8X0000\x02")]:
         result = await upload(client, uuid4(), filename, data, purpose="avatar")
         assert result.status_code == 422
+
+
+async def test_avatar_links(client, monkeypatch):
+    from app.api import files
+
+    user = uuid4()
+    monkeypatch.setattr(files, "time", lambda: 1800000000)
+    for purpose in ("avatar", "avatar_motion"):
+        f = (await upload(client, user, "face.png", b"test-image", purpose)).json()
+        result = await client.post("/internal/files/urls", json={"file_ids": [f["id"]]}, headers=INTERNAL)
+        link = result.json()[f["id"]]["url"]
+        assert link.startswith(f"{settings.root_path}/files/{f['id']}/avatar?")
+        path = link.removeprefix(settings.root_path)
+        photo = await client.get(path)
+        assert photo.content == b"test-image" and photo.headers["content-type"] == "image/png"
+        assert photo.headers["cache-control"].startswith("private, max-age=")
+        monkeypatch.setattr(files, "time", lambda: 1800000005)
+        own = await client.get(f"/files/{f['id']}", headers=bearer(user))
+        assert own.json()["url"] == link
+        assert (await client.get(path + "0")).status_code == 403
+        assert (await client.get(path.replace(f["id"], str(uuid4())))).status_code == 403
+    monkeypatch.setattr(files, "time", lambda: 10**10)
+    assert (await client.get(path)).status_code == 403

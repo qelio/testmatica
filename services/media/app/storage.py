@@ -80,3 +80,11 @@ async def stream_content(key: str):
         async with result["Body"] as stream:
             async for chunk in stream.content.iter_chunked(64 * 1024):
                 yield chunk
+
+
+async def read_avatar(key: str) -> bytes:
+    """Аватары ограничены при загрузке, браузеру не нужен доступ к домену S3."""
+    async with _client(settings.s3_endpoint) as s3:
+        result = await s3.get_object(Bucket=settings.s3_bucket, Key=key)
+        async with result["Body"] as stream:
+            return await stream.read()

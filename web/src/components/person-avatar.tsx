@@ -107,7 +107,7 @@ function AvatarFilm({ src, name }: { src: string; name: string }) {
     <img className="avatar-film" data-legacy={fallback || undefined}
       crossOrigin={fallback ? undefined : "anonymous"} src={loaded ?? src} alt={name}
       onLoad={e => ready(e.currentTarget)}
-      onError={() => { setLoaded(undefined); setFallback(true); }} />
+      onError={() => { setLoaded(undefined); if (fallback) setEmpty(true); else setFallback(true); }} />
   );
 }
 
@@ -117,6 +117,7 @@ type Props = {
 };
 
 export function PersonAvatar({ userId, name, url, size = 64, preview }: Props) {
+  const [failedUrl, setFailedUrl] = useState<string>();
   const saved = usePlusStyle(preview === undefined ? userId : null);
   const style = preview === undefined ? saved : preview;
   const initials = name.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
@@ -126,9 +127,9 @@ export function PersonAvatar({ userId, name, url, size = 64, preview }: Props) {
       <span className={`avatar-face ${avatarTone(name)}`}>
         {style?.motion ? (
           <AvatarFilm key={style.motion.split("?")[0]} src={style.motion} name={name} />
-        ) : url ? (
+        ) : url && url !== failedUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- временная ссылка хранилища
-          <img src={url} alt={name} className="size-full object-cover" />
+          <img src={url} onError={() => setFailedUrl(url)} alt={name} className="size-full object-cover" />
         ) : <span aria-hidden>{initials}</span>}
       </span>
       {style && size >= 40 && style.frame !== "aurora" && <Ornament frame={style.frame} />}
