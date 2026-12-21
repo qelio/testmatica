@@ -1,7 +1,8 @@
 "use client";
 
-import { avatarTone } from "@/lib/avatar";
-import { useState } from "react";
+import { PersonAvatar } from "@/components/person-avatar";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { AvatarUploadButton } from "@/components/avatar-cropper";
 import { ClaudeConnect } from "@/components/claude-connect";
@@ -16,6 +17,19 @@ import { zonesWith } from "@/lib/timezones";
 /** Личный кабинет: фото, имя и часовой пояс, email, пароль, вход с кодом. Есть у всех ролей. */
 export default function AccountPage() {
   const { user, setUser } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    // Старые закладки на разделы Plus.
+    function forward() {
+      const tab = location.hash.slice(1);
+      if (["themes", "personalization", "pet", "effects"].includes(tab)) {
+        router.replace(`/dashboard/plus?tab=${tab}`);
+      }
+    }
+    forward();
+    window.addEventListener("hashchange", forward);
+    return () => window.removeEventListener("hashchange", forward);
+  }, [router]);
   if (!user) return <Spinner />;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -73,12 +87,6 @@ function useAction() {
 
 function AvatarBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserInfo) => void }) {
   const { run, busy, feedback } = useAction();
-  const initials = user.full_name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
   return (
     <Block
       title="Фото профиля"
@@ -90,14 +98,7 @@ function AvatarBlock({ user, onChanged }: { user: UserInfo; onChanged: (u: UserI
     >
       {feedback}
       <div className="flex flex-wrap items-center gap-4">
-        <span className={`grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full text-2xl font-semibold ${avatarTone(user.full_name)}`}>
-          {user.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initials
-          )}
-        </span>
+        <PersonAvatar userId={user.id} name={user.full_name} url={user.avatar_url} size={80} />
         <AvatarUploadButton
           label={busy ? "Загружаем…" : user.avatar_url ? "Заменить фото" : "Загрузить фото"}
           disabled={busy}

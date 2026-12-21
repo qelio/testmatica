@@ -47,7 +47,7 @@ export function OfferCard({ offer, showTutor = true }: { offer: GroupOffer; show
       </div>
       {showTutor && (
         <div className="flex items-center gap-2 border-t border-line pt-3 text-sm">
-          <Avatar url={offer.tutor.photo_url} name={offer.tutor.full_name} size={28} />
+          <Avatar userId={offer.tutor.id} url={offer.tutor.photo_url} name={offer.tutor.full_name} size={28} />
           <span className="font-medium">{offer.tutor.full_name}</span>
           <Rating rating={offer.tutor.rating} count={offer.tutor.reviews_count} />
         </div>

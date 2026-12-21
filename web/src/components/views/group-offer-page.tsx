@@ -58,7 +58,7 @@ export function GroupOfferPage() {
       </div>
 
       <Link href={links.tutor(o.tutor.id)} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 hover:border-brand/50">
-        <Avatar url={o.tutor.photo_url} name={o.tutor.full_name} size={48} />
+        <Avatar userId={o.tutor.id} url={o.tutor.photo_url} name={o.tutor.full_name} size={48} />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{o.tutor.full_name}</span>
           <Rating rating={o.tutor.rating} count={o.tutor.reviews_count} />

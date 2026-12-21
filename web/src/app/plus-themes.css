@@ -1,0 +1,236 @@
+/* Каждый набор задаёт палитру интерфейса, рисунок рабочего поля и обложку. */
+html:root[data-skin=cyberpunk] {
+  --bg:#0e0920; --surface:#1a1230; --muted:#2a1e47; --line:#493063;
+  --fg:#f9f2ff; --fg-soft:#ccbfdf; --brand:#49f4fa; --on-brand:#071e2b;
+  --extra:#ff60c9; --third:#fae065; --corner:6px; --display:var(--font-unbounded);
+  --art:url(/plus/cyberpunk.svg); --landscape:url(/plus/cyberpunk-nav.svg); --hero:#1d123d;
+  --pattern:repeating-linear-gradient(90deg,#ac61ff14 0 1px,transparent 1px 48px),repeating-linear-gradient(#ac61ff14 0 1px,transparent 1px 48px);
+}
+html:root[data-skin=matrix] {
+  --bg:#030e0b; --surface:#071a14; --muted:#0d2b20; --line:#1e4b36;
+  --fg:#dcfff0; --fg-soft:#a3d4bc; --brand:#58fa99; --on-brand:#03190f;
+  --extra:#bbff76; --third:#45dec4; --corner:2px; --display:"Menlo","DejaVu Sans Mono","Courier New",monospace;
+  --art:url(/plus/matrix.svg); --landscape:url(/plus/matrix-nav.svg); --hero:#02130e;
+  --pattern:repeating-linear-gradient(#3cff9710 0 1px,transparent 1px 4px);
+}
+html:root[data-skin=sakura] {
+  --bg:#fff1f2; --surface:#fffbfa; --muted:#f9e5e9; --line:#efcfd8;
+  --fg:#4a223a; --fg-soft:#7f5167; --brand:#ad345e; --on-brand:#fff;
+  --extra:#8d549c; --third:#b05138; --corner:24px; --display:Georgia,serif;
+  --art:url(/plus/sakura.svg); --landscape:url(/plus/sakura-nav.svg); --hero:#632440;
+  --pattern:radial-gradient(ellipse at 2% 5%,#f6b6cf80,transparent 35%),radial-gradient(ellipse at 100% 80%,#ffcdb080,transparent 40%);
+}
+html:root[data-skin=space] {
+  --bg:#090c2b; --surface:#14183e; --muted:#202650; --line:#34396d;
+  --fg:#fcfaff; --fg-soft:#c2c6e8; --brand:#c6a9ff; --on-brand:#22173d;
+  --extra:#ff9bd1; --third:#81ebff; --corner:24px; --display:var(--font-unbounded);
+  --art:url(/plus/space.svg); --landscape:url(/plus/space-nav.svg); --hero:#211854;
+  --pattern:radial-gradient(1px 1px at 15px 25px,#edceff,transparent) 0 0/58px 73px,radial-gradient(1.5px 1.5px at 40px 12px,#b7d7ff,transparent) 0 0/115px 83px,radial-gradient(ellipse at 80% 10%,#502d8399,transparent 68%);
+}
+html:root[data-skin=pixel] {
+  --bg:#d5eeff; --surface:#fffdf0; --muted:#e5efee; --line:#adbdcc;
+  --fg:#233453; --fg-soft:#445577; --brand:#2c51ac; --on-brand:#fff;
+  --extra:#b33859; --third:#107253; --corner:3px; --display:"Menlo","DejaVu Sans Mono","Courier New",monospace;
+  --art:url(/plus/pixel.svg); --landscape:url(/plus/pixel-nav.svg); --hero:#29478a;
+  --pattern:repeating-conic-gradient(#5885c213 0 25%,transparent 0 50%) 0 0/32px 32px;
+}
+html:root[data-skin=midnight] {
+  --bg:#070d19; --surface:#101b2e; --muted:#1c2a43; --line:#2c3b54;
+  --fg:#f7f1e7; --fg-soft:#adbdd8; --brand:#ffda91; --on-brand:#332509;
+  --extra:#a7c7ff; --third:#e4b4f8; --corner:14px; --display:Georgia,serif;
+  --art:url(/plus/midnight.svg); --landscape:url(/plus/midnight-nav.svg); --hero:#0b152d;
+  --pattern:radial-gradient(ellipse at 48% -15%,#26457690,transparent 70%);
+}
+html:root[data-skin=ice] {
+  --bg:#dff5fe; --surface:#f9fdff; --muted:#dcf1fa; --line:#abd7ed;
+  --fg:#113354; --fg-soft:#3c627c; --brand:#036895; --on-brand:#fff;
+  --extra:#4856ae; --third:#007578; --corner:16px; --display:var(--font-inter);
+  --art:url(/plus/ice.svg); --landscape:url(/plus/ice-nav.svg); --hero:#11426d;
+  --pattern:linear-gradient(143deg,#acfaff80 20%,transparent 20%),linear-gradient(38deg,#fff9 25%, transparent 25% 63%,#b4d7ff88 63% 75%,transparent 75%),linear-gradient(70deg,#d7eaff,transparent);
+}
+html:root[data-skin=cat] {
+  --bg:#fff1d8; --surface:#fffaf0; --muted:#f9e9d1; --line:#e6c6a4;
+  --fg:#492e34; --fg-soft:#79504b; --brand:#ad4125; --on-brand:#fff;
+  --extra:#9d4968; --third:#286958; --corner:26px; --display:var(--font-inter);
+  --art:url(/plus/cat.svg); --landscape:url(/plus/cat-nav.svg); --hero:#71393b;
+  --pattern:radial-gradient(#dd9a6644 1.3px,transparent 1.6px) 0 0/17px 17px;
+}
+
+html:root[data-skin] {
+  --brand-text:var(--brand); --brand-strong:color-mix(in srgb,var(--brand),var(--fg) 25%);
+  --leaf:var(--brand); --logo-body:var(--brand); --logo-ink:var(--on-brand);
+  --stroke:color-mix(in srgb,var(--brand) 24%,var(--line));
+  --tint:color-mix(in srgb,var(--brand) 10%,var(--surface));
+  --elevation:0 6px 20px color-mix(in srgb,var(--hero) 7%,transparent);
+}
+.theme-option[aria-pressed=true] { border-color:var(--plus-edge); box-shadow:0 0 0 2px var(--plus-blue) }
+[data-skin] .workspace {
+  background:var(--pattern),var(--bg);
+  background-attachment:fixed;
+}
+[data-skin] .workspace > header { background:var(--surface); box-shadow:0 2px 16px #0001 }
+[data-skin] .workspace aside > nav [aria-current] { background:var(--tint); color:var(--brand); box-shadow:inset 3px 0 var(--brand) }
+[data-skin] .workspace aside > nav :is(a,button):hover { color:var(--brand-text) }
+[data-skin] .workspace > div > main > div > :is(section,.bg-surface):not(.tm-card),
+[data-skin] .student-home section, [data-skin] .teacher-day {
+  border-radius:var(--corner); box-shadow:var(--elevation);
+}
+[data-skin] .workspace main :is(button,a).rounded-xl.bg-brand { border-radius:min(var(--corner),18px) }
+[data-skin] .student-home :is(h1,h2), [data-skin] .teacher-day h1 { font-family:var(--display),sans-serif }
+[data-skin] .student-home > nav { container-type:inline-size; grid-auto-rows:1fr }
+[data-skin] .student-home > nav a {
+  min-width:0; padding:16px; gap:16px; line-height:1.3;
+  --tile:var(--brand);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tile) 12%,var(--surface)),var(--surface));
+  color:var(--fg); border:1px solid color-mix(in srgb,var(--tile) 24%,var(--line));
+  box-shadow:var(--elevation); border-radius:var(--corner); position:relative;
+}
+[data-skin] .student-home > nav a:nth-child(2n) { --tile:var(--extra) }
+[data-skin] .student-home > nav a:nth-child(3n) { --tile:var(--third) }
+[data-skin] .student-home > nav a:nth-child(5) { --tile:var(--third) }
+[data-skin] .student-home > nav a svg { color:var(--tile) }
+[data-skin] .student-home > nav a:hover { border-color:var(--tile); box-shadow:0 4px 15px color-mix(in srgb,var(--tile) 18%,transparent) }
+[data-skin] .student-home :is(li.border,ol span.grid) { border-radius:min(var(--corner),16px) }
+[data-skin] .student-home li.border:not(.border-dashed) { background:var(--tint); border-color:var(--stroke) }
+[data-skin] .student-home li .bg-grape\/70 { background-color:var(--extra) }
+[data-skin] .student-home ol .text-white { background:var(--brand); color:var(--on-brand) }
+[data-skin] .student-home .level-card {
+  container-type:inline-size; background:var(--hero); border:1px solid var(--stroke); display:flex; flex-direction:column; justify-content:center;
+}
+[data-skin] .level-card > [aria-hidden] { display:none }
+[data-skin] .level-card::before {
+  content:""; position:absolute; inset:0 0 0 auto; width:65%; background:var(--art) 70% center/cover no-repeat;
+  mask-image:linear-gradient(90deg,transparent 18%,#0002 27%,#000 55%);
+}
+[data-skin] .level-card .relative { width:51%; gap:14px }
+[data-skin] .level-card .level-badge { border-width:2px; font-family:var(--font-inter),sans-serif; padding-bottom:3px }
+[data-skin] .level-card .relative.mt-6 { margin-top:1.75rem; font-size:13px }
+[data-skin] .level-card .relative.mt-6 :is(p,.flex) { font-size:13px }
+[data-skin] .level-card [role=progressbar] { height:9px }
+[data-skin] .level-card [role=progressbar] > div { background:linear-gradient(90deg,var(--meter,#79eac8),#fff) }
+[data-skin] .teacher-day { background:linear-gradient(90deg,var(--surface) 34%,transparent 58%,var(--surface) 78%), var(--art) 54% 46% / 56% auto no-repeat,var(--surface) }
+[data-skin] .teacher-day a.border { background:var(--surface) }
+.skin-scenery { margin-top:auto; height:170px; flex:none; margin-inline:-12px; pointer-events:none; position:relative; overflow:hidden }
+.skin-scenery + div { margin-top:0; border-top:1px solid var(--line); padding-top:12px }
+.skin-scenery::before { content:""; position:absolute; inset:0; background:var(--landscape) bottom center/100% auto no-repeat }
+@media (max-width:1100px) {
+  [data-skin] .level-card .relative { width:62% }
+  [data-skin] .level-card::before { width:55% }
+  [data-skin] .teacher-day { background:var(--surface) }
+}
+@media (max-width:640px) { [data-skin] .level-card { padding:18px } }
+@container (max-width:440px) {
+  [data-skin] .level-card .relative { width:100% }
+  [data-skin] .level-card::before { width:65%; opacity:.7; mask-image:linear-gradient(90deg,transparent 15%,#000 95%) }
+  [data-skin] .level-card .relative.mt-6 { background:color-mix(in srgb,var(--hero) 80%,transparent); border-radius:10px; padding:8px; margin-top:16px }
+  [data-skin] .level-card .level-badge { width:74px; height:74px }
+}
+@media (max-height:750px) { .skin-scenery { height:105px } }
+
+/* Ритм меню, форма панелей и индикаторов различаются по темам. */
+[data-skin] .student-home > nav a:nth-child(3) { --tile:color-mix(in srgb,var(--brand),var(--extra) 65%) }
+[data-skin] .student-home > nav a:nth-child(4) { --tile:var(--brand) }
+[data-skin] .student-home > nav a:nth-child(5) { --tile:var(--extra) }
+
+[data-skin] .workspace aside > nav :is(a,button) { border-radius:min(var(--corner),18px) }
+[data-skin] .workspace > header .text-fg-soft\/60 { color:var(--fg-soft) }
+[data-skin] .level-card .relative :is(p,span).text-white\/80 { color:white }
+[data-skin] .student-home .level-card h1 { font-size:clamp(22px,2vw,29px); overflow-wrap:anywhere }
+html:root[data-skin=cyberpunk] {
+  --meter:#ff4eaa; --elevation:inset 0 1px #ff61c030,0 6px 20px #11041a66;
+}
+[data-skin=cyberpunk] .workspace > header { border-image:linear-gradient(90deg,#ff36ac,transparent,#22e2ff) 1 }
+[data-skin=cyberpunk] .student-home > nav a {
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,14px 100%,0 calc(100% - 14px));
+  border-bottom:3px solid var(--tile);
+}
+[data-skin=cyberpunk] .student-home > nav a::after {
+  content:""; position:absolute; top:14px; right:22px; background:repeating-linear-gradient(115deg,var(--tile) 0 3px,transparent 3px 6px); width:29px; height:9px;
+}
+[data-skin=cyberpunk] .level-card h1 { text-shadow:2px 2px #db268a,-1px -1px #21e5ff }
+[data-skin=cyberpunk] .student-home .level-card .level-badge {
+  clip-path:polygon(50% 0,100% 24%,100% 76%,50% 100%,0 76%,0 24%);
+  background:#443266; border-radius:0; border:0; color:var(--brand);
+}
+html:root[data-skin=matrix] { --meter:#38fd90; --elevation:none }
+[data-skin=matrix] .workspace :is(aside nav,.student-home, .teacher-day) { font-family:var(--display) }
+[data-skin=matrix] .student-home :is(h1,h2)::after { content:"_"; color:var(--brand) }
+[data-skin=matrix] .student-home > nav { counter-reset:command }
+[data-skin=matrix] .student-home > nav a::after {
+  counter-increment:command; content:"[0" counter(command) "]"; color:var(--tile); position:absolute; right:12px; top:15px; font-size:12px;
+}
+[data-skin=matrix] .student-home > nav a span::before { content:"> "; color:var(--brand) }
+[data-skin=matrix] .student-home :is(.grid.rounded-full,li span.grid,.flex > span.grid) { border-radius:2px; border-color:var(--line) }
+[data-skin=matrix] .student-home .level-card .level-badge { background:#09261c; color:var(--brand); border:1px solid var(--brand) }
+[data-skin=matrix] .workspace .bg-brand { box-shadow:0 0 12px #00f79035 }
+[data-skin=matrix] .student-home .level-card h1 { color:var(--brand) }
+:is([data-skin=matrix],[data-skin=cyberpunk],[data-skin=pixel]) .student-home [role=progressbar] {
+  border-radius:0; mask:repeating-linear-gradient(90deg,#000 0 7px, transparent 7px 10px);
+}
+html:root[data-skin=sakura] { --meter:#ffa0c9 }
+[data-skin=sakura] .student-home > nav a { border-radius:24px 6px 24px 6px }
+[data-skin=sakura] .student-home > nav a::after {
+  content:"✿"; color:var(--tile); position:absolute; right:9px; top:-7px; font-size:48px; opacity:.17; transform:rotate(18deg);
+}
+[data-skin=sakura] .workspace aside > nav [aria-current] { border-radius:30px; box-shadow:none; background:#f9dae7 }
+[data-skin=sakura] .student-home ol span.grid { border-radius:50% 50% 50% 12% }
+html:root[data-skin=space] { --meter:#fd9fdf; --elevation:0 4px 24px #02061740 }
+[data-skin=space] .student-home > nav a {
+  overflow:hidden; background:radial-gradient(ellipse at 98% 0%,color-mix(in srgb,var(--tile) 32%,var(--surface)),var(--surface) 80%);
+}
+[data-skin=space] .student-home > nav a::after {
+  content:""; position:absolute; right:-24px; top:-13px; width:110px; height:52px; border-radius:50%; transform:rotate(-30deg);
+  border:1px solid color-mix(in srgb,var(--tile) 50%,transparent);
+  box-shadow:0 0 0 9px #fff1,0 0 0 19px #fff1;
+}
+[data-skin=space] .student-home .level-card .level-badge { box-shadow:0 0 0 5px #b191ff33,0 0 28px #bb7efe66; border-color:#cdb4ff }
+[data-skin=space] .student-home ol span.grid { border-radius:50% }
+html:root[data-skin=pixel] { --meter:#c5ff50; --elevation:3px 4px var(--fg) }
+[data-skin=pixel] .student-home :is(section,nav a), [data-skin=pixel] .teacher-day { border:2px solid var(--fg) }
+[data-skin=pixel] .student-home > nav a { background:#fff0aa; font-family:var(--display); font-weight:bold }
+[data-skin=pixel] .student-home > nav a:nth-child(2) { background:#b9f4d0 }
+[data-skin=pixel] .student-home > nav a:nth-child(3) { background:#ffc6b4 }
+[data-skin=pixel] .student-home > nav a:nth-child(4) { background:#e2caff }
+[data-skin=pixel] .student-home > nav a:nth-child(5) { background:#aeeaff }
+[data-skin=pixel] .student-home > nav a:hover { transform:translate(2px,2px); box-shadow:1px 2px var(--fg) }
+[data-skin=pixel] .student-home :is(span.grid,.grid.rounded-full), [data-skin=pixel] .workspace .bg-brand { border-radius:2px; box-shadow:2px 2px var(--fg) }
+[data-skin=pixel] .workspace aside > nav [aria-current] { box-shadow:2px 2px var(--fg); border:2px solid var(--fg); background:#ffdf72; color:var(--fg) }
+[data-skin=pixel] .student-home .level-card h1 { text-shadow:3px 3px #16224c; font-weight:900 }
+html:root[data-skin=midnight] { --meter:#eab96a }
+[data-skin=midnight] .student-home > nav a { container-type:inline-size; align-items:center; background:var(--surface); gap:10px; color:var(--fg); text-align:center; justify-content:center; font-family:Georgia,serif; font-size:17px }
+[data-skin=midnight] .student-home > nav a span {
+  display:grid; place-items:center; min-height:2lh; font-size:min(1em,13cqi);
+}
+[data-skin=midnight] .student-home > nav a svg { color:var(--brand); stroke-width:1.4 }
+[data-skin=midnight] .student-home .level-card .level-badge { border:1px solid var(--brand); color:var(--brand); background:#101a30; outline:1px solid #ffda9155; outline-offset:4px }
+[data-skin=midnight] .student-home :is(h1,h2) { font-weight:normal; color:var(--brand) }
+[data-skin=midnight] .workspace aside > nav [aria-current] { box-shadow:inset 2px 0 var(--brand); border-radius:0 }
+html:root[data-skin=ice] { --meter:#5eeaff; --elevation:inset 0 2px white,0 8px 18px #3a78a91c }
+[data-skin=ice] .student-home :is(section:not(.level-card),nav a) {
+  background:linear-gradient(125deg,#fffffff0,#ffffff88 68%,#eefeffe8 68%); border-color:white; backdrop-filter:blur(10px);
+}
+[data-skin=ice] .student-home .level-card { box-shadow:0 8px 18px #3a78a91c }
+[data-skin=ice] .student-home .level-card .level-badge,[data-skin=ice] .student-home ol span.grid {
+  clip-path:polygon(28% 0,72% 0,100% 28%,100% 72%,72% 100%,28% 100%,0 72%,0 28%); border-radius:0; border:none;
+}
+[data-skin=ice] .student-home > nav a svg { filter:drop-shadow(3px 3px 0 #92edf5) }
+html:root[data-skin=cat] { --meter:#ffd468; --elevation:0 3px #dbc09c }
+[data-skin=cat] .student-home > nav a { background:var(--surface); border-radius:24px; border-color:var(--line) }
+[data-skin=cat] .student-home > nav a::after {
+  content:""; position:absolute; top:16px; right:16px; width:32px; height:30px; opacity:.24; transform:rotate(25deg);
+  background:radial-gradient(ellipse 9px 7px at 50% 69%,var(--tile) 96%,transparent),radial-gradient(circle at 13% 41%,var(--tile) 3px,transparent 4px),radial-gradient(circle at 36% 20%,var(--tile) 3px,transparent 4px),radial-gradient(circle at 64% 20%,var(--tile) 3px,transparent 4px),radial-gradient(circle at 87% 41%,var(--tile) 3px,transparent 4px);
+}
+[data-skin=cat] .student-home .level-card .level-badge { background:#ffcf80; color:#623030; border-radius:34% 34% 50% 50%; border:none; position:relative }
+[data-skin=cat] .student-home .level-card .level-badge::before { content:""; position:absolute; inset:-10% 0 60%; background:#ffcf80; clip-path:polygon(0 100%,3% 0,33% 44%,66% 44%,97% 0,100% 100%); z-index:-1 }
+[data-skin=cat] .student-home .level-card .relative { isolation:isolate }
+[data-skin=cat] .workspace aside > nav [aria-current] { box-shadow:none; border:1px dashed var(--brand); border-radius:30px }
+
+[data-skin] .student-home > nav a span { max-width:100%; text-wrap:balance }
+@container (max-width:900px) {
+  [data-skin] .student-home > nav a { padding:14px; font-size:14px }
+  [data-skin=midnight] .student-home > nav a { font-size:15px }
+}
+@container (max-width:325px) {
+  [data-skin] .student-home > nav a { padding:12px; font-size:13px }
+  [data-skin=matrix] .student-home > nav a span::before { content:none }
+}

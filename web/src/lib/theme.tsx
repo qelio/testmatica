@@ -1,8 +1,9 @@
 "use client";
 
 import { Moon, Sun } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
+import { skins, themes, type Skin } from "./plus-themes";
 import { THEME_KEY as KEY } from "@/lib/theme-script";
 
 // Тема: system — по настройке устройства; light/dark — выбор пользователя (хранится в браузере).
@@ -21,16 +22,57 @@ function read(): Theme {
   }
 }
 
-export function setTheme(theme: Theme): void {
-  try {
-    if (theme === "system") window.localStorage.removeItem(KEY);
-    else window.localStorage.setItem(KEY, theme);
-  } catch {
-    /* хранилище недоступно — тема действует до перезагрузки */
-  }
-  if (theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
+const keyFor = (id: string) => `tm:skin:${id}`;
+
+function apply(theme: Theme, skin?: Skin) {
+  const root = document.documentElement;
+  if (skin) root.dataset.skin = skin;
+  else delete root.dataset.skin;
+  const mode = skin ? themes[skin].mode : theme;
+  if (mode === "system") delete root.dataset.theme;
+  else root.dataset.theme = mode;
   window.dispatchEvent(new Event(EVENT));
+}
+
+export function useSkin() {
+  return useSyncExternalStore(subscribe, () => document.documentElement.dataset.skin as Skin | undefined, () => undefined);
+}
+
+// На общем компьютере темы разных учеников не должны влиять друг на друга.
+export function useDashboardTheme(plusId?: string) {
+  useLayoutEffect(() => {
+    const restore = () => {
+      let value: string | null = null;
+      try { if (plusId) value = localStorage.getItem(keyFor(plusId)); } catch {}
+      apply(read(), skins.find(s => s === value));
+    };
+    restore();
+    function sync(e: StorageEvent) {
+      if (!e.key || e.key === KEY || (plusId && e.key === keyFor(plusId))) restore();
+    }
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      apply(read());
+    };
+  }, [plusId]);
+}
+
+export function setSkin(id: string, skin?: Skin) {
+  try {
+    if (skin) localStorage.setItem(keyFor(id), skin);
+    else localStorage.removeItem(keyFor(id));
+  } catch { /* Выбор сохранится до выхода из кабинета. */ }
+  apply(read(), skin);
+}
+
+export function setTheme(theme: Theme, userId?: string): void {
+  try {
+    if (userId) localStorage.removeItem(keyFor(userId));
+    if (theme === "system") localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, theme);
+  } catch { /* Хранилище недоступно. */ }
+  apply(theme);
 }
 
 function subscribe(cb: () => void): () => void {
@@ -54,7 +96,7 @@ export function useDarkMode(): boolean {
   return useSyncExternalStore(
     subscribe,
     () => {
-      const t = read();
+      const t = document.documentElement.dataset.theme ?? "system";
       return t === "dark" || (t === "system" && window.matchMedia(DARK).matches);
     },
     () => false,
@@ -62,14 +104,14 @@ export function useDarkMode(): boolean {
 }
 
 /** Строка с переключателем в окне профиля. */
-export function ThemeSwitch() {
+export function ThemeSwitch({ userId }: { userId: string }) {
   const dark = useDarkMode();
   return (
     <button
       type="button"
       role="switch"
       aria-checked={dark}
-      onClick={() => setTheme(dark ? "light" : "dark")}
+      onClick={() => setTheme(dark ? "light" : "dark", userId)}
       className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
     >
       Тёмная тема

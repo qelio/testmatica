@@ -43,7 +43,7 @@ export default function ColleaguesPage() {
     const status = p.since ? portraits?.[p.user_id] : undefined;
     return (
       <>
-        <Avatar name={p.full_name} url={status?.url ?? null} size={32} />
+        <Avatar userId={p.user_id} name={p.full_name} url={status?.url ?? null} size={32} />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{p.full_name}</span>
           <span className="flex flex-wrap gap-x-2 text-xs text-fg-soft">

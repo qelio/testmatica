@@ -143,7 +143,7 @@ function GroupsTab({
             </div>
             {g.subject && <p className="mt-1 text-sm text-fg-soft">{g.subject}</p>}
             {g.shared && <p className="mt-1 text-sm text-brand-text">класс коллеги · {g.owner_name}</p>}
-            <div className="mt-auto flex items-center gap-3 pt-4 text-sm"><div className="flex h-7 -space-x-1.5">{g.preview?.map(m=><span title={m.name} key={m.id} className="rounded-full bg-surface ring-2 ring-surface"><Avatar name={m.name} url={m.url} size={28}/></span>)}</div><span className="text-sm text-fg-soft">{pluralStudents(g.student_count)}</span></div>
+            <div className="mt-auto flex items-center gap-3 pt-4 text-sm"><div className="flex h-7 gap-0.5">{g.preview?.map(m=><span title={m.name} key={m.id} className="rounded-full bg-surface ring-2 ring-surface"><Avatar userId={m.id} name={m.name} url={m.url} size={28}/></span>)}</div><span className="text-sm text-fg-soft">{pluralStudents(g.student_count)}</span></div>
           </Link>
         ))}
       </div>

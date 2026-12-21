@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 160" width="256" height="160">
+<defs>
+<linearGradient id="disc2" x2="0" y2="1">
+<stop offset="0" stop-color="#ffb46b"/>
+<stop offset="1" stop-color="#fd3276"/>
+</linearGradient>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+</defs>
+<g >
+<circle cx="140" cy="90" r="53" fill="url(#disc2)" />
+<rect x="76" y="80" width="128" height="1" fill="#1a1230" />
+<rect x="76" y="87" width="128" height="1.65" fill="#1a1230" />
+<rect x="76" y="94" width="128" height="2.3" fill="#1a1230" />
+<rect x="76" y="101" width="128" height="2.95" fill="#1a1230" />
+<rect x="76" y="108" width="128" height="3.6" fill="#1a1230" />
+<rect x="76" y="115" width="128" height="4.25" fill="#1a1230" />
+<rect x="76" y="122" width="128" height="4.9" fill="#1a1230" />
+<rect x="76" y="129" width="128" height="5.55" fill="#1a1230" />
+<path d="M0 160V64H15V43H32V97H60V72H78V118H110V104H122V125H149V83H174V111H186V70H198V31H216V85H230V55H256V160" fill="#341755" />
+<path d="M0 118H46V96H63V132H174V111H186V70H198V31H216V85H230V55H256" fill="none" stroke="#ff52ba" stroke-width="2" />
+<path d="M0 160V81H25V130H62V147H122V135H153V140H212V98H245V75H256V160" fill="#0e0920" />
+<rect x="0" y="148" width="4" height="2" fill="#51ecff" />
+<rect x="16" y="152" width="7" height="2" fill="#ff8bdf" />
+<rect x="32" y="141" width="8" height="2" fill="#51ecff" />
+<rect x="48" y="149" width="6" height="2" fill="#ff8bdf" />
+<rect x="64" y="149" width="4" height="2" fill="#51ecff" />
+<rect x="80" y="145" width="7" height="2" fill="#ff8bdf" />
+<rect x="96" y="140" width="8" height="2" fill="#51ecff" />
+<rect x="112" y="148" width="4" height="2" fill="#ff8bdf" />
+<rect x="128" y="144" width="10" height="2" fill="#51ecff" />
+<rect x="144" y="141" width="8" height="2" fill="#ff8bdf" />
+<rect x="160" y="145" width="2" height="2" fill="#51ecff" />
+<rect x="176" y="146" width="4" height="2" fill="#ff8bdf" />
+<rect x="192" y="154" width="3" height="2" fill="#51ecff" />
+<rect x="208" y="149" width="8" height="2" fill="#ff8bdf" />
+<rect x="224" y="145" width="9" height="2" fill="#51ecff" />
+<rect x="240" y="151" width="7" height="2" fill="#ff8bdf" />
+</g>
+</svg>

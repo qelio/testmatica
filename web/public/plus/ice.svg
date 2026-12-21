@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop offset="0" stop-color="#4083cf"/>
+<stop offset="0.3333333333333333" stop-color="#73e4f6"/>
+<stop offset="0.6666666666666666" stop-color="#bdfafc"/>
+<stop offset="1" stop-color="#eefaff"/>
+</linearGradient>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+<g id="shard">
+<path d="M0 0L-25-94 0-151 29-112 14-17Z" fill="#e3ffff" />
+<path d="M0 0L-25-94-5-86 0-151 29-112 14-17Z" fill="#76e4fd" />
+<path d="M0 0L-5-86 17-106Z" fill="#3096dc" />
+<path d="M-5-86L0-151 17-106Z" fill="#b1ffff" />
+<path d="M0 0L-25-94-5-86Z" fill="#5bbefa" />
+<path d="M0 0L17-106 29-112 14-17Z" fill="#5377d4" />
+<path d="M0-151L-5-86 17-106 29-112M-25-94L-5-86 0 0" fill="none" stroke="#fff" stroke-width="1.8" />
+</g>
+</defs>
+<style>@media (prefers-reduced-motion:no-preference){.float{animation:float 6s ease-in-out infinite alternate}.glint{animation:glint 3s ease-in-out infinite alternate}@keyframes float{to{transform:translateY(-8px)}}@keyframes glint{to{opacity:.42}}}</style>
+<rect x="0" y="0" width="480" height="300" fill="url(#sky)" />
+<use href="#star" transform="translate(397 104) scale(0.7)"/>
+<circle cx="80" cy="10" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="328" cy="14" r="0.5" fill="white" opacity="0.4"/>
+<circle cx="300" cy="91" r="1.3" fill="white" opacity="0.4"/>
+<circle cx="58" cy="82" r="1.3" fill="white" opacity="0.9"/>
+<circle cx="355" cy="128" r="0.9" fill="white" opacity="0.8"/>
+<circle cx="39" cy="106" r="0.9" fill="white" opacity="0.6"/>
+<circle cx="430" cy="13" r="1.3" fill="white" opacity="0.7"/>
+<circle cx="448" cy="80" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="474" cy="40" r="0.9" fill="white" opacity="0.6"/>
+<circle cx="432" cy="32" r="1.3" fill="white" opacity="0.8"/>
+<circle cx="455" cy="17" r="0.9" fill="white" opacity="0.5"/>
+<use href="#star" transform="translate(400 91) scale(0.7)"/>
+<circle cx="259" cy="135" r="0.9" fill="white" opacity="0.9"/>
+<circle cx="21" cy="95" r="0.5" fill="white" opacity="0.5"/>
+<circle cx="73" cy="18" r="0.9" fill="white" opacity="0.5"/>
+<circle cx="124" cy="45" r="0.9" fill="white" opacity="0.9"/>
+<circle cx="183" cy="88" r="0.9" fill="white" opacity="0.7"/>
+<circle cx="252" cy="92" r="0.9" fill="white" opacity="0.9"/>
+<circle cx="397" cy="99" r="0.9" fill="white" opacity="0.6"/>
+<circle cx="358" cy="22" r="0.9" fill="white" opacity="0.7"/>
+<circle cx="417" cy="80" r="0.9" fill="white" opacity="0.8"/>
+<circle cx="431" cy="75" r="0.9" fill="white" opacity="0.6"/>
+<circle cx="285" cy="0" r="1.3" fill="white" opacity="0.9"/>
+<use href="#star" transform="translate(156 143) scale(0.9)"/>
+<circle cx="102" cy="25" r="0.5" fill="white" opacity="0.2"/>
+<circle cx="221" cy="54" r="0.9" fill="white" opacity="0.9"/>
+<circle cx="280" cy="106" r="1.3" fill="white" opacity="0.4"/>
+<circle cx="12" cy="14" r="1.3" fill="white" opacity="0.4"/>
+<circle cx="259" cy="128" r="0.5" fill="white" opacity="0.7"/>
+<circle cx="69" cy="125" r="0.5" fill="white" opacity="0.6"/>
+<circle cx="142" cy="98" r="0.5" fill="white" opacity="0.6"/>
+<circle cx="415" cy="60" r="0.5" fill="white" opacity="0.3"/>
+<circle cx="55" cy="49" r="0.5" fill="white" opacity="0.2"/>
+<circle cx="90" cy="138" r="1.3" fill="white" opacity="0.6"/>
+<circle cx="329" cy="70" r="1.3" fill="white" opacity="0.5"/>
+<use href="#star" transform="translate(394 137) scale(0.6000000000000001)"/>
+<circle cx="244" cy="12" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="348" cy="113" r="1.3" fill="white" opacity="0.3"/>
+<circle cx="95" cy="13" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="249" cy="65" r="1.3" fill="white" opacity="0.6"/>
+<circle cx="408" cy="135" r="0.9" fill="white" opacity="0.6"/>
+<circle cx="462" cy="84" r="1.3" fill="white" opacity="0.7"/>
+<circle cx="186" cy="131" r="0.5" fill="white" opacity="0.4"/>
+<circle cx="75" cy="105" r="0.5" fill="white" opacity="0.4"/>
+<circle cx="165" cy="36" r="0.5" fill="white" opacity="0.5"/>
+<circle cx="147" cy="52" r="0.5" fill="white" opacity="0.6"/>
+<circle cx="300" cy="16" r="0.9" fill="white" opacity="0.9"/>
+<use href="#star" transform="translate(235 20) scale(0.7)"/>
+<circle cx="119" cy="39" r="0.9" fill="white" opacity="0.5"/>
+<circle cx="260" cy="115" r="0.5" fill="white" opacity="0.9"/>
+<circle cx="344" cy="133" r="1.3" fill="white" opacity="0.7"/>
+<circle cx="22" cy="111" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="353" cy="28" r="0.5" fill="white" opacity="0.5"/>
+<circle cx="263" cy="54" r="1.3" fill="white" opacity="0.7"/>
+<circle cx="278" cy="45" r="0.9" fill="white" opacity="0.9"/>
+<circle cx="317" cy="100" r="1.3" fill="white" opacity="0.5"/>
+<circle cx="361" cy="36" r="1.3" fill="white" opacity="0.2"/>
+<path d="M-20 1Q120 129 276 5T530 43Q398 3 274 64T-20 1" fill="#78fff2" opacity=".45" class="float"/>
+<path d="M0 142L91 79 183 170 241 115 330 216 447 80 480 130V300H0" fill="#ebfcff" />
+<path d="M91 79L128 170 183 170ZM241 115L230 180 312 195ZM447 80L371 204 437 144Z" fill="#8cc3ed" />
+<path d="M0 179L279 207 480 188V300H0" fill="#afe5ff" />
+<path d="M0 272L294 210 480 231 403 268 480 288V300H0" fill="#dcf8ff" />
+<g class="float">
+<use href="#shard" transform="translate(317 246) scale(1.34)"/>
+<g transform="rotate(32 323 245)">
+<use href="#shard" transform="translate(323 245) scale(0.94)"/>
+</g>
+<g transform="rotate(-32 289 230)">
+<use href="#shard" transform="translate(289 230) scale(0.8)"/>
+</g>
+<use href="#shard" transform="translate(280 252) scale(0.6)"/>
+<use href="#shard" transform="translate(361 252) scale(0.46)"/>
+</g>
+<path d="M0 269L228 241 321 262 410 228 480 220V300H0" fill="#f0ffff" />
+<g class="glint">
+<use href="#star" transform="translate(465 203) scale(1.55)"/>
+<use href="#star" transform="translate(150 214) scale(0.75)"/>
+<use href="#star" transform="translate(265 232) scale(1.95)"/>
+<use href="#star" transform="translate(232 88) scale(0.65)"/>
+<use href="#star" transform="translate(170 83) scale(1.25)"/>
+<use href="#star" transform="translate(244 228) scale(1.05)"/>
+<use href="#star" transform="translate(88 99) scale(1.05)"/>
+<use href="#star" transform="translate(403 50) scale(1.15)"/>
+<use href="#star" transform="translate(288 41) scale(1.95)"/>
+<use href="#star" transform="translate(415 8) scale(0.9500000000000001)"/>
+<use href="#star" transform="translate(155 11) scale(1.75)"/>
+<use href="#star" transform="translate(419 53) scale(1.55)"/>
+<use href="#star" transform="translate(120 119) scale(1.6500000000000001)"/>
+<use href="#star" transform="translate(9 105) scale(1.25)"/>
+<use href="#star" transform="translate(409 63) scale(0.9500000000000001)"/>
+<use href="#star" transform="translate(479 60) scale(1.85)"/>
+<use href="#star" transform="translate(125 210) scale(1.55)"/>
+<use href="#star" transform="translate(303 135) scale(1.95)"/>
+<use href="#star" transform="translate(54 26) scale(0.65)"/>
+</g>
+</svg>

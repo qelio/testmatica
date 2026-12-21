@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop offset="0" stop-color="#ffc894"/>
+<stop offset="0.5" stop-color="#ffeac2"/>
+<stop offset="1" stop-color="#ffb391"/>
+</linearGradient>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+<g id="ginger">
+<path d="M-61 8Q-65-7-60-65Q-58-79-27-50Q0-59 28-50Q61-81 61-63L64 0Q64 38 0 38T-61 8Z" fill="#ff9952" stroke="#613434" stroke-width="4"/>
+<path d="M-52-43L-51-57-37-45M37-45L52-57 53-40" fill="#ff9983" />
+<g >
+<path d="M15-8Q24-21 34-8" fill="none" stroke="#613434" stroke-width="4" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#613434" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<g transform="scale(-1 1)">
+<path d="M15-8Q24-21 34-8" fill="none" stroke="#613434" stroke-width="4" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#613434" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<path d="M-6-4H6L0 2Z" fill="#e47665" />
+<path d="M-11 5Q-4 11 0 3Q4 11 11 5" fill="none" stroke="#613434" stroke-width="3" />
+<ellipse cx="-36" cy="32" rx="15" ry="12" stroke="#613434" stroke-width="4" fill="#ff9952"/>
+<ellipse cx="36" cy="32" rx="15" ry="12" stroke="#613434" stroke-width="4" fill="#ff9952"/>
+</g>
+<g id="black">
+<path d="M-61 8Q-65-7-60-65Q-58-79-27-50Q0-59 28-50Q61-81 61-63L64 0Q64 38 0 38T-61 8Z" fill="#515065" stroke="#262039" stroke-width="4"/>
+<path d="M-52-43L-51-57-37-45M37-45L52-57 53-40" fill="#ff9983" />
+<g >
+<circle cx="24" cy="-11" r="11" fill="#ffedb9" />
+<circle cx="24" cy="-11" r="6" fill="#262039" />
+<circle cx="22" cy="-14" r="2" fill="white" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#262039" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<g transform="scale(-1 1)">
+<circle cx="24" cy="-11" r="11" fill="#ffedb9" />
+<circle cx="24" cy="-11" r="6" fill="#262039" />
+<circle cx="22" cy="-14" r="2" fill="white" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#262039" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<path d="M-6-4H6L0 2Z" fill="#e47665" />
+<path d="M-11 5Q-4 11 0 3Q4 11 11 5" fill="none" stroke="#262039" stroke-width="3" />
+<ellipse cx="-36" cy="32" rx="15" ry="12" stroke="#262039" stroke-width="4" fill="#515065"/>
+<ellipse cx="36" cy="32" rx="15" ry="12" stroke="#262039" stroke-width="4" fill="#515065"/>
+</g>
+<g id="milk">
+<path d="M-61 8Q-65-7-60-65Q-58-79-27-50Q0-59 28-50Q61-81 61-63L64 0Q64 38 0 38T-61 8Z" fill="#ffeacd" stroke="#593344" stroke-width="4"/>
+<path d="M-52-43L-51-57-37-45M37-45L52-57 53-40" fill="#ff9983" />
+<g >
+<path d="M15-8Q24-21 34-8" fill="none" stroke="#593344" stroke-width="4" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#593344" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<g transform="scale(-1 1)">
+<path d="M15-8Q24-21 34-8" fill="none" stroke="#593344" stroke-width="4" />
+<path d="M33 4l29-5M33 9l30 6" fill="none" stroke="#593344" stroke-width="2" />
+<circle cx="31" cy="1" r="5" fill="#ff8b89" opacity=".6"/>
+</g>
+<path d="M-6-4H6L0 2Z" fill="#e47665" />
+<path d="M-11 5Q-4 11 0 3Q4 11 11 5" fill="none" stroke="#593344" stroke-width="3" />
+<ellipse cx="-36" cy="32" rx="15" ry="12" stroke="#593344" stroke-width="4" fill="#ffeacd"/>
+<ellipse cx="36" cy="32" rx="15" ry="12" stroke="#593344" stroke-width="4" fill="#ffeacd"/>
+</g>
+</defs>
+<style>@media (prefers-reduced-motion:no-preference){.float{animation:float 6s ease-in-out infinite alternate}.glint{animation:glint 3s ease-in-out infinite alternate}@keyframes float{to{transform:translateY(-8px)}}@keyframes glint{to{opacity:.42}}}</style>
+<rect x="0" y="0" width="480" height="300" fill="url(#sky)" />
+<path d="M0 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M44 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M88 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M132 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M176 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M220 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M264 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M308 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M352 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M396 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M440 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<path d="M484 0v300" fill="none" stroke="#fff2c0" stroke-width="9" opacity=".36"/>
+<circle cx="300" cy="144" r="122" fill="#fff3d4" />
+<g class="glint">
+<use href="#star" transform="translate(204 54) scale(1.5)"/>
+<use href="#star" transform="translate(400 99) scale(1.8)"/>
+<use href="#star" transform="translate(372 44) scale(1.4)"/>
+<use href="#star" transform="translate(136 161) scale(2)"/>
+</g>
+<g class="float">
+<use href="#black" transform="translate(300 122) scale(1.15)"/>
+</g>
+<rect x="0" y="164" width="480" height="17" fill="#ac6155" />
+<rect x="0" y="164" width="480" height="5" fill="#74444b" />
+<rect x="115" y="80" width="16" height="84" fill="#75bfa0" rx="3"/>
+<rect x="117" y="131" width="12" height="4" fill="#ffe1a0" />
+<rect x="132" y="100" width="16" height="64" fill="#fa8176" rx="3"/>
+<rect x="134" y="131" width="12" height="4" fill="#ffe1a0" />
+<rect x="149" y="89" width="16" height="75" fill="#674e79" rx="3"/>
+<rect x="151" y="131" width="12" height="4" fill="#ffe1a0" />
+<rect x="166" y="80" width="16" height="84" fill="#75bfa0" rx="3"/>
+<rect x="168" y="131" width="12" height="4" fill="#ffe1a0" />
+<rect x="183" y="100" width="16" height="64" fill="#fa8176" rx="3"/>
+<rect x="185" y="131" width="12" height="4" fill="#ffe1a0" />
+<rect x="200" y="89" width="16" height="75" fill="#674e79" rx="3"/>
+<rect x="202" y="131" width="12" height="4" fill="#ffe1a0" />
+<use href="#ginger" transform="translate(237 228) scale(1.17)"/>
+<use href="#milk" transform="translate(382 231) scale(1.16)"/>
+<rect x="0" y="272" width="480" height="28" fill="#bd6555" />
+<rect x="0" y="269" width="480" height="6" fill="#753d43" />
+<path d="M406 55C428 25 452 52 407 79C361 46 389 26 406 55" fill="#f15b6b" class="float"/>
+</svg>

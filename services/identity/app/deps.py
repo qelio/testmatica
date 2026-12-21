@@ -21,3 +21,4 @@ auth = Auth(
 )
 classroom = InternalClient("http://classroom:8000", settings.internal_token)
 media = InternalClient(settings.media_url, settings.internal_token)
+billing = InternalClient("http://billing:8000", settings.internal_token)

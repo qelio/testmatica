@@ -1,6 +1,7 @@
 """Админ-панель: настройки платформы, платежи и выручка, ручное продление подписки."""
 
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -23,6 +24,7 @@ admin = auth.require(ROLE_ADMIN)
 # Пределы значений: защита от опечаток вроде цены 0 или лимита в 10 000 групп.
 LIMITS = {
     "basic_price_rub": (0, 100_000),
+    "student_price_rub": (1, 100_000),
     "free_max_groups": (1, 100),
     "free_video_minutes": (10, 300),
     "free_recordings_keep": (0, 100),
@@ -56,7 +58,7 @@ class MonthPoint(BaseModel):
 
 
 class BillingStats(BaseModel):
-    subscribers: int = Field(description="Сейчас на «Базовом»")
+    subscribers: int = Field(description="Сейчас на «ТестМатика Plus»")
     auto_renew: int
     ever_paid: int = Field(description="Педагогов, хоть раз оплативших")
     revenue_rub: float = Field(description="Всего оплачено")
@@ -64,6 +66,7 @@ class BillingStats(BaseModel):
 
 
 class GrantIn(BaseModel):
+    plan: Literal["basic", "student"] = "basic"
     days: int = Field(ge=1, le=366)
     reason: str = Field(min_length=3, max_length=500)
 
@@ -179,18 +182,23 @@ async def stats(_: Principal = Depends(admin), session: AsyncSession = Depends(d
 
 @router.post("/subscriptions/{user_id}/grant", response_model=dict[str, datetime])
 async def grant(user_id: UUID, body: GrantIn, principal: Principal = Depends(admin), session: AsyncSession = Depends(db.session)) -> dict[str, datetime]:
-    """Продлить или подключить «Базовый» без оплаты — компенсация, сбой оплаты, акция. Всё в аудите с причиной."""
+    """Продлить или подключить «ТестМатика Plus» без оплаты — компенсация, сбой оплаты, акция. Всё в аудите с причиной."""
     now = datetime.now(UTC)
     sub = await session.get(Subscription, user_id, with_for_update=True)
     if sub is None:
-        sub = Subscription(user_id=user_id, plan=subscriptions.BASIC, period_start=now, period_end=now, auto_renew=False)
+        sub = Subscription(user_id=user_id, plan=body.plan, period_start=now, period_end=now, auto_renew=False)
         session.add(sub)
+    if sub.period_end > now and sub.plan != body.plan:
+        raise ApiError(409, "plan_changed", "Действующая подписка оформлена для другой роли")
     if sub.period_end <= now:
+        if sub.plan != body.plan:
+            sub.auto_renew = False
+        sub.plan = body.plan
         sub.period_start = now
     sub.period_end = max(now, sub.period_end) + timedelta(days=body.days)
     sub.expired_at = sub.reminded_at = None
     await session.flush()
-    await outbox.event(session, "billing.subscription.granted", {"user_id": str(user_id), "days": body.days, "reason": body.reason.strip()},
+    await outbox.event(session, "billing.subscription.granted", {"user_id": str(user_id), "days": body.days, "plan": sub.plan, "reason": body.reason.strip()},
                        actor_id=principal.user_id)
     await subscriptions.changed(session, sub, "granted")
     await session.commit()

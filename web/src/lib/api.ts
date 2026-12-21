@@ -756,7 +756,12 @@ export type Attachment = { kind?: "photo" | "file" | "voice" | null; id: string;
 
 export type ChatPresence = Record<string, { at: string | null; online: boolean }>;
 export type Participant = { id: string; name: string; joined_at: string; read_at: string | null; delivered_at: string | null };
+export type MessageEffect = "hearts" | "stars" | "confetti" | "fire";
+export type Reaction = "❤️" | "👍" | "🔥" | "😂" | "👏" | "🤯";
+export type Reactions = { counts: Partial<Record<Reaction, number>>; mine: Reaction | null; version: number };
 export type ChatMessage = {
+  effect: MessageEffect | null;
+  reactions: Reactions;
   edited_at: string | null;
   reply: { id: string; author_name: string; text: string } | null;
   id: string;
@@ -809,10 +814,12 @@ export const chat = {
   unsubscribe: (endpoint: string) => api<void>(`${CH}/push/subscription`, { method: "DELETE", body: { endpoint } }),
   messages: (id: string, before?: string, q = "") =>
     api<ChatMessage[]>(`${CH}/conversations/${id}/messages?limit=50&q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false, reply_to?: string, attachment_kinds?: Record<string, string>) =>
+  react: (id: string, emoji: Reaction | null) =>
+    api<Reactions>(`${CH}/messages/${id}/reaction`, { method: "PUT", body: { emoji } }),
+  send: (id: string, text: string, attachmentIds: string[] = [], announcement = false, reply_to?: string, attachment_kinds?: Record<string, string>, effect?: MessageEffect) =>
     api<ChatMessage>(`${CH}/conversations/${id}/messages`, {
       method: "POST",
-      body: { text, attachment_ids: attachmentIds, announcement, reply_to, attachment_kinds },
+      body: { text, attachment_ids: attachmentIds, announcement, reply_to, attachment_kinds, effect },
     }),
   attachment: (conversationId: string, fileId: string) =>
     api<Attachment>(`${CH}/conversations/${conversationId}/attachments/${fileId}`),
@@ -860,7 +867,7 @@ export const support = {
 
 // ---- media ----
 
-export type FilePurpose = "chat_attachment" | "answer" | "material" | "avatar" | "document" | "site" | "content";
+export type FilePurpose = "chat_attachment" | "answer" | "material" | "avatar_motion" | "avatar" | "document" | "site" | "content";
 
 /** Постоянная ссылка на картинку или файл внутри текста (назначение «content»): media каждый раз выдаёт свежую. */
 export function contentFileUrl(fileId: string): string {
@@ -2282,7 +2289,10 @@ export type BillingPayment = {
 export type SubscriptionState = {
   receipt_email: string | null;
   payment_mode: "fake" | "test" | "live" | "disabled";
-  plan: "free" | "basic";
+  plan: "free" | "basic" | "student";
+  offer_plan: "basic" | "student";
+  plus_active: boolean;
+  teacher_benefits: boolean;
   period_end: string | null;
   auto_renew: boolean;
   payment_method_title: string | null;
@@ -2450,8 +2460,8 @@ export const admin = {
     api<unknown>(`${CONTENT_PATHS[kind]}/${id}/${kind === "tutor" ? "hide" : "remove"}`, { method: "POST", body: { reason } }),
   restoreContent: (kind: AdminContentKind, id: string) =>
     api<unknown>(`${CONTENT_PATHS[kind]}/${id}/${kind === "tutor" ? "unhide" : "restore"}`, { method: "POST" }),
-  grant: (userId: string, days: number, reason: string) =>
-    api<{ period_end: string }>(`${BL}/admin/subscriptions/${userId}/grant`, { method: "POST", body: { days, reason } }),
+  grant: (userId: string, days: number, reason: string, plan: "basic" | "student") =>
+    api<{ period_end: string }>(`${BL}/admin/subscriptions/${userId}/grant`, { method: "POST", body: { days, reason, plan } }),
 };
 
 // ---- главная страница и новости (администратор) ----
@@ -2531,4 +2541,20 @@ export const whiteboard = {
   lessonBoard: (lessonId: string) => api<BoardSummary>(`${WB}/lessons/${lessonId}/board`),
   ops: (id: string, data: { upsert?: BoardItem[]; delete?: string[] }) =>
     api<void>(`${WB}/boards/${id}/ops`, { method: "POST", body: data }),
+};
+
+export type PlusFrame = "aurora" | "fire" | "bolt" | "neon" | "space" | "ice" | "pixel";
+export type PlusStyle = { frame: PlusFrame; motion: string | null };
+export const plus = {
+  styles: (ids: string[]) => api<Record<string, PlusStyle>>(`${ID}/plus/${accessToken ? "styles" : "public"}`, { method: "POST", body: { ids }, auth: !!accessToken }),
+  save: (frame: PlusFrame, motionId?: string | null) =>
+    api<void>(`${ID}/plus/style`, { method: "PUT", body: { frame, motion_id: motionId } }),
+};
+
+export type Ornament = "none" | "sprout" | "crown" | "bow" | "star";
+export type PetChoice = { kind: "gecko"; name: string; visible: boolean; accessory: Ornament };
+export type Pet = PetChoice & { days: number };
+export const pets = {
+  visit: () => api<Pet | null>(`${ID}/plus/pet/visit`, { method: "POST" }),
+  save: (body: PetChoice) => api<Pet>(`${ID}/plus/pet`, { method: "PUT", body }),
 };

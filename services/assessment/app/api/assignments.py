@@ -165,7 +165,7 @@ async def _issue(test, body, principal, session, module=None):
     if body.deadline and body.deadline <= datetime.now(UTC):
         raise ApiError(422, "deadline_past", "Дедлайн уже прошёл")
     if body.proctoring and await plans.of(principal.user_id) != BASIC:
-        raise ApiError(403, "plan_required", "Прокторинг доступен на тарифе «Базовый»")
+        raise ApiError(403, "plan_required", "Прокторинг доступен на тарифе «ТестМатика Plus»")
 
     if module:
         ids = [m["task_id"] for m in module["materials"] if m["task_id"]]

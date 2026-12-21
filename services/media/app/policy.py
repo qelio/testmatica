@@ -29,7 +29,8 @@ PURPOSES: dict[str, Purpose] = {
     "chat_attachment": Purpose(20 * MB, frozenset(IMAGES | DOCUMENTS | ARCHIVES | CODE | AUDIO | {".weba"}), "вложение в чат"),
     "answer": Purpose(20 * MB, frozenset(IMAGES | DOCUMENTS | ARCHIVES | CODE), "файл с ответом"),
     "material": Purpose(500 * MB, frozenset(IMAGES | DOCUMENTS | VIDEO | AUDIO | ARCHIVES), "учебный материал"),
-    "avatar": Purpose(5 * MB, frozenset(IMAGES), "фото профиля"),
+    "avatar_motion": Purpose(2 * MB, frozenset({".webp", ".png"}), "анимация профиля"),
+    "avatar": Purpose(5 * MB, frozenset(IMAGES - {".gif"}), "фото профиля"),
     # Дипломы, сертификаты, документы для верификации — только модератору и владельцу.
     "document": Purpose(20 * MB, frozenset(IMAGES | {".pdf"}), "документ"),
     # Картинки главной страницы и обложки новостей — загружает администратор, видят все.

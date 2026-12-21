@@ -10,7 +10,22 @@ from .config import settings
 AttachmentKind = Literal["file", "photo", "voice"]
 
 
+Effect = Literal["hearts", "stars", "confetti", "fire"]
+Emoji = Literal["❤️", "👍", "🔥", "😂", "👏", "🤯"]
+
+
+class ReactionChoice(BaseModel):
+    emoji: Emoji | None
+
+
+class Reactions(BaseModel):
+    counts: dict[Emoji, int] = Field(default_factory=dict)
+    mine: Emoji | None = None
+    version: int = 0
+
+
 class MessageCreate(BaseModel):
+    effect: Effect | None = None
     reply_to: UUID | None = None
     text: str = Field("", max_length=settings.message_max_length)
     attachment_kinds: dict[UUID, AttachmentKind] = Field(default_factory=dict, max_length=settings.max_attachments)
@@ -51,6 +66,8 @@ class MessageEdit(BaseModel):
 
 
 class MessageOut(BaseModel):
+    effect: Effect | None = None
+    reactions: Reactions = Field(default_factory=Reactions)
     reply: Quote | None = None
     edited_at: datetime | None = None
     id: UUID

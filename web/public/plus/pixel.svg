@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop offset="0" stop-color="#469bfa"/>
+<stop offset="0.5" stop-color="#75e4ff"/>
+<stop offset="1" stop-color="#ffdb97"/>
+</linearGradient>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+<g id="tower">
+<rect x="-14" y="-58" width="28" height="58" fill="#ffe5ac" />
+<rect x="2" y="-58" width="12" height="58" fill="#eaa393" />
+<path d="M-20-58v-6h5v-8h5v-8h5v-8h10v8h5v8h5v8h5v6Z" fill="#e74361" />
+<rect x="-2" y="-102" width="3" height="14" fill="#713c70" />
+<path d="M1-105h19v9H1" fill="#fc4765" />
+<rect x="-4" y="-49" width="7" height="13" fill="#604389" />
+<rect x="-5" y="-24" width="8" height="14" fill="#604389" />
+</g>
+<path d="M0 0h12v-8h14v-8h20v8h14v8h10v6H0Z" fill="#fff6ca" id="cloud"/>
+<g id="fir">
+<path d="M-4 0v-8h-12v-8h5v-9h5v-8h4v-9h4v9h4v8h5v9h5v8H4V0Z" fill="#207567" />
+<rect x="-4" y="-8" width="8" height="8" fill="#753151" />
+</g>
+</defs>
+<style>@media (prefers-reduced-motion:no-preference){.float{animation:float 6s ease-in-out infinite alternate}.glint{animation:glint 3s ease-in-out infinite alternate}@keyframes float{to{transform:translateY(-8px)}}@keyframes glint{to{opacity:.42}}}</style>
+<rect x="0" y="0" width="480" height="300" fill="url(#sky)" />
+<g shape-rendering="crispEdges">
+<rect x="346" y="41" width="38" height="38" fill="#ffec76" />
+<rect x="340" y="48" width="50" height="24" fill="#ffec76" />
+<rect x="353" y="35" width="24" height="50" fill="#ffec76" />
+<g class="float">
+<use href="#cloud" transform="translate(108 67) scale(1.3)"/>
+<use href="#cloud" transform="translate(213 109) scale(0.9)"/>
+<use href="#cloud" transform="translate(390 93) scale(1.6)"/>
+<use href="#cloud" transform="translate(280 42) scale(0.6)"/>
+</g>
+<path d="M0 320V145h12v0h12v4h12v7h12v10h12v10h12v9h12v6h12v2h12v-2h12v-6h12v-9h12v-10h12v-9h12v-7h12v-4h12v0h12v4h12v8h12v10h12v10h12v9h12v6h12v2h12v-2h12v-6h12v-9h12v-10h12v-9h12v-7h12v-4h12v0h12v4h12v8h12v10h12v10h12v8h12v6h12v2h12v-2h12v-6V320Z" fill="#7fb4da" />
+<path d="M0 320V179h12v-8h12v-10h12v-10h12v-9h12v-6h12v-2h12v2h12v6h12v9h12v10h12v9h12v7h12v4h12v0h12v-4h12v-8h12v-10h12v-10h12v-8h12v-6h12v-2h12v3h12v6h12v9h12v10h12v9h12v7h12v4h12v-1h12v-5h12v-8h12v-10h12v-10h12v-8h12v-5h12v-1h12v3h12v6h12v9h12v10V320Z" fill="#6469b0" />
+<path d="M0 320V213h12v10h12v8h12v6h12v2h12v-3h12v-6h12v-9h12v-10h12v-9h12v-7h12v-4h12v1h12v5h12v8h12v10h12v10h12v8h12v5h12v1h12v-3h12v-6h12v-9h12v-10h12v-9h12v-7h12v-3h12v1h12v5h12v8h12v10h12v10h12v8h12v5h12v1h12v-3h12v-7h12v-9h12v-10h12v-9h12v-7V320Z" fill="#3a5487" />
+<use href="#tower" transform="translate(315 187) scale(1.35)"/>
+<rect x="268" y="143" width="89" height="55" fill="#efc097" />
+<use href="#tower" transform="translate(270 189) scale(0.84)"/>
+<use href="#tower" transform="translate(359 189) scale(1)"/>
+<path d="M302 197v-24h6v-8h14v8h6v24Z" fill="#562e63" />
+<path d="M157 308v-53h46v-20h35v-34h23v-13h112v17h26v29h58v25h30v60Z" fill="#744666" />
+<path d="M157 255h46v-20h35v-34h23v-13h112v17h26v29h58v25h30v10h-38v-24h-60v-29h-27v-16h-95v12h-20v33h-35v20h-55Z" fill="#bde954" />
+<path d="M316 201h31v13h10v66h13v30h-68v-27h15Z" fill="#48d4fa" />
+<rect x="334" y="209" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="330" y="222" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="339" y="235" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="324" y="248" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="322" y="261" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="327" y="274" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<rect x="322" y="287" width="4" height="9" fill="#b3f6ff" class="glint"/>
+<use href="#fir" transform="translate(0 255) scale(1)"/>
+<use href="#fir" transform="translate(37 255) scale(1.4)"/>
+<use href="#fir" transform="translate(74 255) scale(1.9)"/>
+<use href="#fir" transform="translate(111 255) scale(1.4)"/>
+<use href="#fir" transform="translate(148 255) scale(1.1)"/>
+<use href="#fir" transform="translate(185 255) scale(1)"/>
+<use href="#fir" transform="translate(222 255) scale(1.9)"/>
+<use href="#fir" transform="translate(411 234) scale(1.7000000000000002)"/>
+<use href="#fir" transform="translate(435 234) scale(1.9)"/>
+<use href="#fir" transform="translate(463 234) scale(1.3)"/>
+<use href="#fir" transform="translate(444 234) scale(1)"/>
+<path d="M0 267h147v-8h80v14h36v14h43v13H0ZM383 300v-28h29v-8h68v36" fill="#224c50" />
+<rect x="179" y="249" width="5" height="5" fill="#ff668d" />
+<rect x="186" y="264" width="5" height="5" fill="#ffcd53" />
+<rect x="171" y="258" width="5" height="5" fill="#ff668d" />
+<rect x="214" y="253" width="5" height="5" fill="#ffcd53" />
+<rect x="151" y="263" width="5" height="5" fill="#ff668d" />
+<rect x="225" y="262" width="5" height="5" fill="#ffcd53" />
+<rect x="188" y="257" width="5" height="5" fill="#ff668d" />
+<rect x="149" y="256" width="5" height="5" fill="#ffcd53" />
+<rect x="191" y="252" width="5" height="5" fill="#ff668d" />
+</g>
+</svg>

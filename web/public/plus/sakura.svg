@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop offset="0" stop-color="#fba2bf"/>
+<stop offset="0.3333333333333333" stop-color="#ffe2d6"/>
+<stop offset="0.6666666666666666" stop-color="#ffe9d0"/>
+<stop offset="1" stop-color="#faadbc"/>
+</linearGradient>
+<path d="M0-7Q1 -1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#fff" id="star"/>
+<g id="flower">
+<path d="M0 0Q-9-8-4-13L0-11L3-14Q10-11 0 0" fill="#ffe3eb" transform="rotate(0)" stroke="#ff9cbc" stroke-width=".6"/>
+<path d="M0 0Q-9-8-4-13L0-11L3-14Q10-11 0 0" fill="#ffe3eb" transform="rotate(72)" stroke="#ff9cbc" stroke-width=".6"/>
+<path d="M0 0Q-9-8-4-13L0-11L3-14Q10-11 0 0" fill="#ffe3eb" transform="rotate(144)" stroke="#ff9cbc" stroke-width=".6"/>
+<path d="M0 0Q-9-8-4-13L0-11L3-14Q10-11 0 0" fill="#ffe3eb" transform="rotate(216)" stroke="#ff9cbc" stroke-width=".6"/>
+<path d="M0 0Q-9-8-4-13L0-11L3-14Q10-11 0 0" fill="#ffe3eb" transform="rotate(288)" stroke="#ff9cbc" stroke-width=".6"/>
+<circle cx="0" cy="0" r="3" fill="#eb6990" />
+</g>
+</defs>
+<style>@media (prefers-reduced-motion:no-preference){.float{animation:float 6s ease-in-out infinite alternate}.glint{animation:glint 3s ease-in-out infinite alternate}@keyframes float{to{transform:translateY(-8px)}}@keyframes glint{to{opacity:.42}}.petal{animation:drift 8s linear infinite}@keyframes drift{from{transform:translate(45px,-100px)}to{transform:translate(-50px,190px)}}}</style>
+<rect x="0" y="0" width="480" height="300" fill="url(#sky)" />
+<circle cx="306" cy="112" r="58" fill="#ff716e" />
+<path d="M0 199L180 166 232 144 288 98 304 98 339 132 420 166 480 155V220H0" fill="#aa7297" />
+<path d="M244 134L288 98H304L347 136 314 118 322 130 300 116 296 125 288 114 270 130 275 118" fill="#fff6eb" />
+<path d="M0 162Q194 138 308 187Q388 151 480 144V202H0" fill="#d4889d" />
+<rect x="0" y="196" width="480" height="104" fill="#ffccd1" />
+<rect x="388" y="241" width="53" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="143" y="286" width="73" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="350" y="282" width="87" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="327" y="299" width="28" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="308" y="226" width="55" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="122" y="263" width="45" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="177" y="292" width="47" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="233" y="231" width="16" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="185" y="277" width="48" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="166" y="293" width="51" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="76" y="296" width="49" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="350" y="218" width="44" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="301" y="274" width="72" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="94" y="229" width="83" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="250" y="287" width="67" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="400" y="219" width="8" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="80" y="265" width="33" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="72" y="203" width="13" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="122" y="210" width="34" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="135" y="225" width="67" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="154" y="233" width="54" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="187" y="285" width="15" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="237" y="208" width="56" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="95" y="217" width="87" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="298" y="230" width="45" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="350" y="244" width="58" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="143" y="284" width="8" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="385" y="231" width="77" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="388" y="300" width="23" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="60" y="248" width="71" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="159" y="278" width="45" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="273" y="215" width="38" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="142" y="208" width="83" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="194" y="276" width="15" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="250" y="217" width="49" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="101" y="274" width="63" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="441" y="213" width="25" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="298" y="287" width="16" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="292" y="204" width="13" height="2" fill="#fff3da" opacity=".6"/>
+<rect x="386" y="205" width="50" height="2" fill="#fff3da" opacity=".6"/>
+<path d="M0 290Q175 262 246 276L398 224 480 207V300H0" fill="#954768" />
+<path d="M360 234L365 137H375L372 234M420 230L415 137H405L408 230M342 142H438V150H342M350 164H430V171H350M386 149H394V165" fill="#b83150" />
+<path d="M333 127Q390 142 447 127L441 140Q390 150 339 140" fill="#592a52" />
+<path d="M480 65Q416 9 287 38L192 80 282 27 225 0H254L304 21 398 16 373 0H404L480 26M480 218L456 118 464 43 480 31" fill="#652c50" />
+<use href="#flower" transform="translate(306 34) scale(0.7)"/>
+<use href="#flower" transform="translate(194 68) scale(1.2)"/>
+<use href="#flower" transform="translate(383 39) scale(1.2)"/>
+<use href="#flower" transform="translate(364 95) scale(0.6)"/>
+<use href="#flower" transform="translate(427 132) scale(0.4)"/>
+<use href="#flower" transform="translate(275 117) scale(1.1)"/>
+<use href="#flower" transform="translate(375 29) scale(0.4)"/>
+<use href="#flower" transform="translate(180 170) scale(1.2)"/>
+<use href="#flower" transform="translate(265 39) scale(1)"/>
+<use href="#flower" transform="translate(412 162) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(264 119) scale(0.4)"/>
+<use href="#flower" transform="translate(219 109) scale(0.5)"/>
+<use href="#flower" transform="translate(269 19) scale(0.4)"/>
+<use href="#flower" transform="translate(389 39) scale(1)"/>
+<use href="#flower" transform="translate(206 16) scale(0.6)"/>
+<use href="#flower" transform="translate(276 48) scale(0.5)"/>
+<use href="#flower" transform="translate(178 72) scale(0.4)"/>
+<use href="#flower" transform="translate(313 40) scale(0.3)"/>
+<use href="#flower" transform="translate(245 47) scale(0.4)"/>
+<use href="#flower" transform="translate(261 21) scale(0.7)"/>
+<use href="#flower" transform="translate(296 31) scale(0.7)"/>
+<use href="#flower" transform="translate(165 54) scale(1)"/>
+<use href="#flower" transform="translate(274 44) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(400 -2) scale(0.4)"/>
+<use href="#flower" transform="translate(191 41) scale(0.3)"/>
+<use href="#flower" transform="translate(327 41) scale(0.5)"/>
+<use href="#flower" transform="translate(199 61) scale(1)"/>
+<use href="#flower" transform="translate(498 16) scale(0.7)"/>
+<use href="#flower" transform="translate(485 -6) scale(0.6)"/>
+<use href="#flower" transform="translate(175 67) scale(0.5)"/>
+<use href="#flower" transform="translate(453 14) scale(0.4)"/>
+<use href="#flower" transform="translate(431 24) scale(0.8)"/>
+<use href="#flower" transform="translate(453 7) scale(0.8)"/>
+<use href="#flower" transform="translate(326 43) scale(0.6)"/>
+<use href="#flower" transform="translate(409 26) scale(0.8)"/>
+<use href="#flower" transform="translate(462 -4) scale(0.5)"/>
+<use href="#flower" transform="translate(401 39) scale(0.5)"/>
+<use href="#flower" transform="translate(397 -1) scale(0.4)"/>
+<use href="#flower" transform="translate(248 36) scale(1.1)"/>
+<use href="#flower" transform="translate(244 51) scale(1.2)"/>
+<use href="#flower" transform="translate(405 12) scale(1.1)"/>
+<use href="#flower" transform="translate(239 38) scale(0.8)"/>
+<use href="#flower" transform="translate(196 77) scale(1.2)"/>
+<use href="#flower" transform="translate(499 18) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(467 18) scale(0.5)"/>
+<use href="#flower" transform="translate(389 2) scale(0.4)"/>
+<use href="#flower" transform="translate(411 20) scale(1.1)"/>
+<use href="#flower" transform="translate(372 16) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(182 72) scale(0.4)"/>
+<use href="#flower" transform="translate(452 22) scale(0.8)"/>
+<use href="#flower" transform="translate(192 79) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(391 13) scale(0.8)"/>
+<use href="#flower" transform="translate(285 27) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(250 31) scale(0.8)"/>
+<use href="#flower" transform="translate(202 52) scale(1)"/>
+<use href="#flower" transform="translate(300 7) scale(0.8)"/>
+<use href="#flower" transform="translate(207 48) scale(1.2)"/>
+<use href="#flower" transform="translate(415 -6) scale(0.8)"/>
+<use href="#flower" transform="translate(455 28) scale(0.5)"/>
+<use href="#flower" transform="translate(370 48) scale(0.6)"/>
+<use href="#flower" transform="translate(178 100) scale(0.8)"/>
+<use href="#flower" transform="translate(287 19) scale(0.5)"/>
+<use href="#flower" transform="translate(168 72) scale(0.3)"/>
+<use href="#flower" transform="translate(359 -6) scale(1.2)"/>
+<use href="#flower" transform="translate(347 47) scale(0.6)"/>
+<use href="#flower" transform="translate(251 41) scale(0.3)"/>
+<use href="#flower" transform="translate(178 99) scale(0.5)"/>
+<use href="#flower" transform="translate(377 11) scale(0.5)"/>
+<use href="#flower" transform="translate(177 68) scale(1.1)"/>
+<use href="#flower" transform="translate(369 10) scale(0.8)"/>
+<use href="#flower" transform="translate(411 15) scale(0.5)"/>
+<use href="#flower" transform="translate(427 23) scale(0.5)"/>
+<use href="#flower" transform="translate(394 46) scale(0.4)"/>
+<use href="#flower" transform="translate(291 -6) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(351 4) scale(0.6)"/>
+<use href="#flower" transform="translate(298 45) scale(0.5)"/>
+<use href="#flower" transform="translate(463 10) scale(0.5)"/>
+<use href="#flower" transform="translate(239 45) scale(0.3)"/>
+<use href="#flower" transform="translate(389 13) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(301 5) scale(0.8999999999999999)"/>
+<use href="#flower" transform="translate(461 17) scale(0.5)"/>
+<use href="#flower" transform="translate(286 9) scale(1.1)"/>
+<use href="#flower" transform="translate(266 36) scale(0.5)"/>
+<use href="#flower" transform="translate(306 11) scale(0.6)"/>
+<use href="#flower" transform="translate(209 51) scale(0.3)"/>
+<use href="#flower" transform="translate(476 -1) scale(1.1)"/>
+<ellipse cx="144" cy="93" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-0s"/>
+<ellipse cx="119" cy="236" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-0.73s"/>
+<ellipse cx="111" cy="90" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-1.46s"/>
+<ellipse cx="135" cy="61" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-2.19s"/>
+<ellipse cx="297" cy="150" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-2.92s"/>
+<ellipse cx="326" cy="178" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-3.65s"/>
+<ellipse cx="227" cy="138" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-4.38s"/>
+<ellipse cx="411" cy="22" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-5.109999999999999s"/>
+<ellipse cx="106" cy="178" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-5.84s"/>
+<ellipse cx="435" cy="58" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-6.57s"/>
+<ellipse cx="259" cy="220" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-7.3s"/>
+<ellipse cx="144" cy="113" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-8.03s"/>
+<ellipse cx="458" cy="273" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-8.76s"/>
+<ellipse cx="107" cy="97" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-9.49s"/>
+<ellipse cx="98" cy="43" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-10.219999999999999s"/>
+<ellipse cx="466" cy="243" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-10.95s"/>
+<ellipse cx="43" cy="118" rx="4" ry="2.5" fill="#ff83a6" class="petal" style="animation-delay:-11.68s"/>
+</svg>

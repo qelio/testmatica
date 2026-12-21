@@ -21,13 +21,12 @@ def test_add_month():
 async def test_checkout_with_fake_provider(client):
     maria, student = uuid4(), uuid4()
     state = (await client.get("/subscription", headers=bearer(maria))).json()
-    assert state["plan"] == "free" and state["price_rub"] == 490 and state["pending_payment"] is None
-    assert (await client.post("/subscription/checkout", json={"accept_offer": True}, headers=bearer(student, ("student",)))).status_code == 403
+    assert state["plan"] == "free" and state["price_rub"] == 390 and state["pending_payment"] is None
 
     no_offer = await client.post("/subscription/checkout", json={"auto_renew": True, "accept_offer": False}, headers=bearer(maria))
     assert no_offer.status_code == 422
     pay = (await client.post("/subscription/checkout", json={"auto_renew": True, "accept_offer": True}, headers=bearer(maria))).json()
-    assert pay["amount_rub"] == 490 and pay["status"] == "pending" and pay["confirmation_url"].endswith(f"/dashboard/pay/{pay['id']}")
+    assert pay["amount_rub"] == 390 and pay["status"] == "pending" and pay["confirmation_url"].endswith(f"/dashboard/pay/{pay['id']}")
     again = (await client.post("/subscription/checkout", json={"auto_renew": True, "accept_offer": True}, headers=bearer(maria))).json()
     assert again["id"] == pay["id"]  # незавершённый платёж продолжается, а не дублируется
     assert (await client.get("/subscription", headers=bearer(maria))).json()["pending_payment"]["id"] == pay["id"]

@@ -1,5 +1,5 @@
 """Аналитика и отчёты педагога (ТЗ, раздел 8). Средний балл и посещаемость — всем; динамика, сравнение с классом,
-тепловая карта пропусков, сводная ведомость и выгрузка в Excel/PDF — на тарифе «Базовый»."""
+тепловая карта пропусков, сводная ведомость и выгрузка в Excel/PDF — на тарифе «ТестМатика Plus»."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import quote
@@ -56,7 +56,7 @@ async def _extended(teacher_id: UUID) -> bool:
 
 async def _require_extended(teacher_id: UUID) -> None:
     if not await _extended(teacher_id):
-        raise ApiError(403, "plan_required", "Сводная ведомость и выгрузка — на тарифе «Базовый»")
+        raise ApiError(403, "plan_required", "Сводная ведомость и выгрузка — на тарифе «ТестМатика Plus»")
 
 
 async def _load(session: AsyncSession, teacher_id: UUID, p: Period, *conds) -> tuple[list[Grade], list[Attendance]]:

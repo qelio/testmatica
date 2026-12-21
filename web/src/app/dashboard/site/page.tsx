@@ -355,7 +355,7 @@ function TeachersEditor({ value, onChange }: { value: Landing["teachers"]; onCha
             const t = byId.get(item.user_id);
             return (
               <li key={item.user_id} className="flex flex-wrap items-center gap-3 rounded-xl bg-muted p-3">
-                <Avatar url={t?.photo_url ?? null} name={t?.full_name ?? "?"} size={40} />
+                <Avatar userId={t?.user_id} url={t?.photo_url ?? null} name={t?.full_name ?? "?"} size={40} />
                 <span className="min-w-40 flex-1">
                   <span className="block font-medium">{t?.full_name ?? "Профиль скрыт или не найден"}</span>
                   <span className="block text-xs text-fg-soft">{t?.headline}</span>
@@ -405,7 +405,7 @@ function TeachersEditor({ value, onChange }: { value: Landing["teachers"]; onCha
               const added = ids.includes(t.user_id);
               return (
                 <li key={t.user_id} className="flex items-center gap-3 px-3 py-2">
-                  <Avatar url={t.photo_url} name={t.full_name} size={32} />
+                  <Avatar userId={t.user_id} url={t.photo_url} name={t.full_name} size={32} />
                   <span className="min-w-0 flex-1 truncate text-sm">
                     <b>{t.full_name}</b> · {t.headline}
                   </span>

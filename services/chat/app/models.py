@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, false, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, false, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from testmatica_common.ids import uuid7
@@ -112,6 +112,9 @@ class Message(Base):
     text: Mapped[str] = mapped_column(Text)
     # [{"id", "filename", "mime", "size"}] — сами файлы в сервисе media.
     attachments: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default="[]")
+    effect: Mapped[str | None] = mapped_column(String(16))
+    reactions: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
+    reaction_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_announcement: Mapped[bool] = mapped_column(Boolean, default=False)
     # Служебное сообщение переговоров: предложена цена, «Договорились», заявка закрыта.
     is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

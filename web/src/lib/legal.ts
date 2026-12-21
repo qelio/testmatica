@@ -18,7 +18,7 @@ export const SITE = { name: "ТестМатика", url: "https://testmatica.ru"
 export type LegalSlug = "terms" | "privacy" | "consent" | "public-profile" | "offer";
 
 export const LEGAL: Record<LegalSlug, { title: string; short: string; version: string }> = {
-  terms: { title: "Пользовательское соглашение", short: "Пользовательское соглашение", version: "2026-09-30" },
+  terms: { title: "Пользовательское соглашение", short: "Пользовательское соглашение", version: "2026-12-21" },
   privacy: { title: "Политика обработки персональных данных", short: "Политика обработки ПД", version: "2026-09-30" },
   consent: { title: "Согласие на обработку персональных данных", short: "Согласие на обработку ПД", version: "2026-09-30" },
   "public-profile": {
@@ -26,7 +26,7 @@ export const LEGAL: Record<LegalSlug, { title: string; short: string; version: s
     short: "Согласие на распространение ПД (анкета репетитора)",
     version: "2026-09-30",
   },
-  offer: { title: "Публичная оферта на тариф «Базовый»", short: "Оферта", version: "2026-09-30" },
+  offer: { title: "Публичная оферта на тариф «ТестМатика Plus»", short: "Оферта", version: "2026-12-21" },
 };
 
 export const LEGAL_ORDER: LegalSlug[] = ["terms", "privacy", "consent", "public-profile", "offer"];

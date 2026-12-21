@@ -471,14 +471,14 @@ async def on_billing_event(envelope: Envelope, session: AsyncSession) -> None:
     if t == "billing.subscription.changed":
         reason = d.get("reason")
         if reason == "purchased":
-            session.add(Notification(user_id=user, kind="subscription_started", title="Тариф «Базовый» подключён",
-                                     body=f"Действует до {_date(d['period_end'])}. Все ограничения бесплатного тарифа сняты.",
+            session.add(Notification(user_id=user, kind="subscription_started", title="Подписка «ТестМатика Plus» подключена",
+                                     body=f"Действует до {_date(d['period_end'])}.",
                                      payload=link))
         elif reason == "renewed":
             session.add(Notification(user_id=user, kind="subscription_renewed", title="Подписка продлена",
-                                     body=f"Тариф «Базовый» действует до {_date(d['period_end'])}.", payload=link))
+                                     body=f"Подписка «ТестМатика Plus» действует до {_date(d['period_end'])}.", payload=link))
         elif reason == "granted":
-            session.add(Notification(user_id=user, kind="subscription_granted", title="Тариф «Базовый» подключён администратором",
+            session.add(Notification(user_id=user, kind="subscription_granted", title="Подписка «ТестМатика Plus» подключена администратором",
                                      body=f"Действует до {_date(d['period_end'])}.", payload=link))
         elif reason == "expired":
             session.add(Notification(user_id=user, kind="subscription_expired", title="Подписка закончилась",
@@ -486,7 +486,7 @@ async def on_billing_event(envelope: Envelope, session: AsyncSession) -> None:
                                      payload=link))
     elif t == "billing.subscription.expiring":
         session.add(Notification(user_id=user, kind="subscription_expiring", title="Подписка скоро закончится",
-                                 body=f"Тариф «Базовый» действует до {_date(d['period_end'])}, автопродление выключено.",
+                                 body=f"Подписка «ТестМатика Plus» действует до {_date(d['period_end'])}, автопродление выключено.",
                                  payload=link))
     elif t == "billing.payment.failed" and d.get("recurring"):
         session.add(Notification(user_id=user, kind="subscription_renew_failed", title="Не удалось продлить подписку",

@@ -80,3 +80,14 @@ async def test_cancellation(client, gateway, monkeypatch):
     assert len(await outbox("billing.payment.failed")) == 1
     monkeypatch.setattr(settings, "web_base_url", "https://testmatica.ru")
     assert (await client.post(url, json={"accept_offer": True}, headers=auth)).status_code == 503
+
+
+async def test_student_plus_amount(client, gateway):
+    state, _ = gateway
+    auth = bearer(uuid4(), ("student",))
+    request = await client.post("/subscription/checkout", headers=auth, json={"accept_offer": True})
+    assert request.status_code == 201
+    assert state["amount"] == {"value": "149.00", "currency": "RUB"}
+    state.update(status="succeeded", paid=True)
+    await client.get("/payments/" + request.json()["id"], headers=auth)
+    assert (await client.get("/subscription", headers=auth)).json()["plan"] == "student"

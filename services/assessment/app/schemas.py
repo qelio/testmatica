@@ -585,7 +585,7 @@ class AssignIn(BaseModel):
     grade_scale: GradeScale = Field(default_factory=lambda: GradeScale(), description="Критерии оценки: с какого процента 5, 4, 3")
     grade_to_journal: bool = Field(False, description="Оценка в журнал — отдельной колонкой работы, без привязки к уроку")
     grade_type_id: UUID | None = None
-    proctoring: bool = Field(False, description="Прокторинг — тариф «Базовый»; ученик даёт согласие при старте")
+    proctoring: bool = Field(False, description="Прокторинг — тариф «ТестМатика Plus»; ученик даёт согласие при старте")
     result_after_review: bool = Field(False, description="Итог и оценка — ученику только после проверки педагогом")
     variant_test_ids: list[UUID] = Field(
         default_factory=list, max_length=9,

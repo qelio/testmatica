@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronDown, Sparkle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -8,6 +8,10 @@ import { useCallback, useEffect, useState } from "react";
 import { ConsentGate } from "@/components/consent-gate";
 import { HeaderRoleSwitch, MessagesButton, NotificationBell, UserMenu } from "@/components/header-menus";
 import { HeaderSearch } from "@/components/header-search";
+import { useDashboardTheme, useSkin } from "@/lib/theme";
+import { usePlusStyle } from "@/components/person-avatar";
+import { PlusPromo } from "@/components/plus-offer";
+import { PetProvider } from "@/components/pets";
 import { HeaderSnow } from "@/components/header-snow";
 import { PromoBanner } from "@/components/promo-banner";
 import { Logo } from "@/components/ui";
@@ -31,6 +35,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const chats = useConversations(auth.status === "authenticated", pathname);
   const role = auth.activeRole;
+  const plus = usePlusStyle(auth.user?.id);
+  useDashboardTheme(plus ? auth.user?.id : undefined);
+  const skin = useSkin();
   const supportBadge = useSupportBadge(auth.status === "authenticated", role === "admin" || role === "moderator", pathname);
 
   useEffect(() => {
@@ -51,10 +58,10 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
   const badges = { chats: chats.list?.filter((c) => c.unread > 0).length ?? 0, support: supportBadge };
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="workspace flex flex-1 flex-col">
       <PromoBanner enabled={role === "student"} />
       <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
-        <HeaderSnow />
+        {!skin && <HeaderSnow />}
         <div className="relative z-10 flex h-16 items-center gap-1.5 px-3 sm:h-18 sm:gap-3 sm:px-6">
           <button
             className="cursor-pointer rounded-lg p-2 text-fg-soft hover:bg-muted lg:hidden"
@@ -77,7 +84,16 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           >
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.8} /> : <PanelLeftClose size={20} strokeWidth={1.8} />}
           </button>
-          <Logo compact className="ml-0.5 sm:ml-4" />
+          <div className="ml-0.5 flex shrink-0 items-center gap-1.5 sm:ml-4">
+            <Logo compact />
+            {plus && (
+              <Link href="/dashboard/plus" aria-label="Настроить Plus" title="Настроить Plus"
+                onClick={() => setMenuOpen(false)}
+                className="hidden min-h-6 translate-y-[3px] items-center hover:brightness-105 sm:inline-flex">
+                <span className="plus-label rounded-full px-1.5 text-[11px] leading-[14px]">Plus</span>
+              </Link>
+            )}
+          </div>
           <div className={hasRoleSwitch ? "contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3 md:justify-center md:max-lg:[&_kbd]:hidden" : "contents"}>
             <HeaderSearch key={role} roles={roles} className={hasRoleSwitch ? "md:max-w-md" : ""} />
             <HeaderRoleSwitch variant="inline" />
@@ -109,6 +125,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                       return (
                         <Link
                           key={item.href}
+                          aria-current={active ? "page" : undefined}
                           href={item.href}
                           title={tip}
                           onClick={() => setMenuOpen(false)}
@@ -199,6 +216,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
                         return item.ready ? (
                           <Link
                             key={item.href}
+                            aria-current={active ? "page" : undefined}
                             href={item.href}
                             onClick={() => setMenuOpen(false)}
                             className={`flex cursor-pointer items-center gap-3 rounded-xl py-2.5 pr-3 pl-5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
@@ -239,12 +257,25 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
               );
             })}
           </nav>
-          <div className={`mt-auto px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
+          {skin && !collapsed && <div className="skin-scenery" aria-hidden />}
+          <div className="mt-auto" />
+          {plus && (
+            <Link href="/dashboard/plus" title="Моя подписка Plus" aria-label="Моя подписка Plus"
+              onClick={() => setMenuOpen(false)}
+              aria-current={pathname === "/dashboard/plus" ? "page" : undefined}
+              className={`plus-outline mt-3 inline-flex shrink-0 items-center justify-center gap-2 self-stretch rounded-full px-3 py-1.5 text-xs transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--plus-edge) ${collapsed ? "lg:size-10 lg:self-center lg:p-0" : ""}`}>
+              <Sparkle size={16} aria-hidden />
+              <span className={collapsed ? "lg:hidden" : ""}>Моя подписка Plus</span>
+            </Link>
+          )}
+          {plus === null && !collapsed && (role === "student" || role === "teacher") && pathname !== "/dashboard/subscription" &&
+            <div className="shrink-0 pt-5"><PlusPromo close={() => setMenuOpen(false)} /></div>}
+          <div className={`px-3 pt-4 text-xs text-fg-soft uppercase ${collapsed ? "lg:hidden" : ""}`}>
             <p>© 2026 Тестматика</p>
             <p className="mt-0.5">Версия {APP_VERSION || "dev"}</p>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></main>
+        <main className="min-w-0 flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"><PetProvider key={auth.user?.id} id={plus ? auth.user?.id : undefined}><LessonPath.Provider value={setLessonPath}>{children}</LessonPath.Provider></PetProvider></main>
         <ConsentGate />
       </div>
     </div>

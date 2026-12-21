@@ -1,4 +1,4 @@
-import { avatarTone } from "@/lib/avatar";
+import { PersonAvatar } from "./person-avatar";
 import type { Conversation } from "@/lib/api";
 import { fmtDate, fmtTime, sameDay } from "@/lib/dates";
 
@@ -9,7 +9,7 @@ export function shortTime(iso: string): string {
   return sameDay(d, new Date()) ? fmtTime(d) : fmtDate(d, { day: "numeric", month: "short" });
 }
 
-export function Avatar({ name, group, online }: { name: string; group?: boolean; online?: boolean }) {
+export function Avatar({ name, group, online, userId }: { userId?: string | null; name: string; group?: boolean; online?: boolean }) {
   // В названии класса сохраняем номер целиком и букву, год в скобках пропускаем.
   const grade = group && name.trim().match(/^(\d{1,2})\s*[-–]?\s*(\p{L})?(?=$|[\s(.-])/u);
   const initials = (grade
@@ -18,10 +18,10 @@ export function Avatar({ name, group, online }: { name: string; group?: boolean;
   ).toUpperCase();
   return (
     <span
-      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : avatarTone(name)}`}
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${group ? "bg-school/20 text-school" : ""}`}
     >
-      {initials}
-      {online && <span title="В сети" className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-ok" />}
+      {group ? initials : <PersonAvatar userId={userId} name={name} size={40} />}
+      {online && <span title="В сети" className="absolute bottom-[2.5%] left-[2.5%] size-3 rounded-full border-2 border-surface bg-ok" />}
     </span>
   );
 }

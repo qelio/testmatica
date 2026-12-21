@@ -412,7 +412,7 @@ class GroupReport(BaseModel):
     subject: str | None
     period_from: date
     period_to: date
-    extended: bool = Field(description="Тариф «Базовый»: динамика, сравнение, тепловая карта, выгрузка")
+    extended: bool = Field(description="Тариф «ТестМатика Plus»: динамика, сравнение, тепловая карта, выгрузка")
     stats: Stats
     students: list[StudentLine]
     distribution: dict[int, int] | None = Field(None, description="Сколько оценок 1–5")

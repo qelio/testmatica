@@ -769,7 +769,7 @@ function StudentCard({
       className={`group flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${last?.hand_up && last.status==="in_progress" ? "border-sun bg-sun/10" : cardTone}`}
     >
       <div className="flex h-6 min-w-0 items-center gap-1.5">
-        <Avatar url={portrait} name={row.full_name} size={17} />
+        <Avatar userId={row.student_id} url={portrait} name={row.full_name} size={17} />
         <span title={row.full_name} className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 group-hover:text-brand-text">
           {row.full_name}
         </span>

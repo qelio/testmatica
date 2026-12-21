@@ -21,11 +21,15 @@ class PaymentOut(BaseModel):
 class SubscriptionOut(BaseModel):
     receipt_email: str | None
     payment_mode: Literal["disabled", "fake", "test", "live"]
-    plan: Literal["free", "basic"]
-    period_end: datetime | None = Field(description="До какого момента действует «Базовый» (или когда закончился)")
+    offer_plan: Literal["basic", "student"]
+    product: str = "ТестМатика Plus"
+    plan: Literal["free", "basic", "student"]
+    plus_active: bool
+    teacher_benefits: bool
+    period_end: datetime | None = Field(description="До какого момента действует «ТестМатика Plus» (или когда закончился)")
     auto_renew: bool
     payment_method_title: str | None
-    price_rub: int = Field(description="Цена тарифа «Базовый» за месяц")
+    price_rub: int = Field(description="Цена тарифа «ТестМатика Plus» за месяц")
     pending_payment: PaymentOut | None
 
 

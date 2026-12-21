@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./plus-themes.css";
+@import "./pets.css";
 
 :root {
   color-scheme: light;
@@ -31,6 +33,7 @@
   /* Логотип (решение №64): тело геккона и контуры. */
   --logo-body: #1f9d63;
   --logo-ink: #0e3b2a;
+  --logo-pupil: #0e2a1f;
 }
 
 /* Тёмная тема: по настройке системы, если пользователь не выбрал светлую, или по выбору пользователя (lib/theme.ts). */
@@ -930,3 +933,185 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 .tm-messenger button:disabled { cursor: not-allowed; }
+
+/* Общий акцент ТестМатика Plus */
+:root {
+  --pet-blush: #ff968b;
+  --plus-aqua: #86deff;
+  --plus-pearl: #e2f6ff;
+  --plus-blue: #87c6ff;
+  --plus-depth: #6799fa;
+  --plus-ink: #172d5d;
+  --plus-button: #2545ad;
+  --plus-button-text: #fff;
+  --plus-sky: radial-gradient(ellipse at 86% 76%, #a892ff, transparent 43%),
+    radial-gradient(ellipse at 97% 0%, #eefcff, transparent 44%),
+    linear-gradient(115deg, #eff6ff, #c2d9ff 74%);
+  --plus-accent: linear-gradient(135deg, var(--plus-aqua), var(--plus-pearl) 40%, var(--plus-blue) 72%, var(--plus-depth));
+  --plus-edge: light-dark(#3672ca, #85c9ff);
+  --plus-text: light-dark(#1e54a3, #a4daff);
+  --plus-panel: color-mix(in srgb, var(--plus-depth) 9%, var(--surface));
+}
+.person-avatar {
+  position: relative; display: inline-grid; flex: none; vertical-align: middle;
+  border-radius: 50%; isolation: isolate; line-height: 1;
+}
+.avatar-face {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; font-weight: 600; font-size: .38em;
+  background-color: color-mix(in srgb, currentColor 14%, var(--surface));
+}
+.person-avatar[data-frame] .avatar-face {
+  inset: 8%; box-shadow: 0 0 0 clamp(.5px, .04em, 2px) var(--surface);
+}
+/* Прячем стык соседних кадров под круглой маской при дробном размере аватара. */
+.avatar-film {
+  position:absolute; inset:-1px; max-width:none;
+  width:calc(100% + 2px); height:calc(100% + 2px);
+  object-fit:cover; object-position:50% 0%; animation: film-play 3s steps(30, jump-none) infinite;
+}
+/* Если хранилище не разрешило чтение пикселей, пропускаем стартовый кадр. */
+.avatar-film[data-legacy] { object-position:50% calc(100% / 29); animation-timing-function:steps(29, jump-none) }
+@keyframes film-play { to { object-position: 50% 100% } }
+.plus-mark {
+  position:absolute; bottom:2.5%; right:2.5%;
+  width:max(7px,30%); height:max(7px,30%); border-radius:50%;
+  border:clamp(1px,.028em,3px) solid var(--surface);
+  background:var(--plus-accent); color:var(--plus-ink);
+}
+.person-avatar[data-small][data-frame] .avatar-face { inset:10% }
+.person-avatar[data-small] .plus-mark { bottom:0; right:0 }
+.plus-mark svg { position:absolute; inset:10%; width:80%; height:80% }
+.plus-ring {
+  position:absolute; inset:0; border-radius:50%;
+}
+[data-frame=aurora] .plus-ring {
+  /* Узкая линия отражения на округлой кромке и два встречных блика. */
+  background:
+    radial-gradient(closest-side, transparent 83%, #fff9 85%, transparent 90%, #fff9 96%, transparent 100%),
+    conic-gradient(from -42deg, #fff, transparent 18deg 92deg, #fffd 111deg, transparent 124deg 200deg,
+      #fffc 226deg, transparent 243deg 335deg, #fff),
+    linear-gradient(155deg, var(--plus-aqua), var(--plus-pearl) 38%, var(--plus-blue) 65%, var(--plus-depth));
+  opacity:.82;
+  box-shadow:inset 0 0 0 clamp(.5px,.012em,1px) #2457a970, 0 .025em .055em #175bbb40;
+}
+.person-avatar[data-frame=aurora] .avatar-face {
+  box-shadow:0 0 0 clamp(.5px,.012em,1px) #fff9, 0 -.012em .026em #2066ac70;
+}
+[data-frame=fire] .plus-ring { background:repeating-conic-gradient(#ea2243, #ff8822 30deg, #fff799 49deg, #ff5526 64deg, #ea2243 90deg); animation:ring-turn 4s linear infinite, ring-fire 1.2s ease-in-out infinite alternate }
+[data-frame=bolt] .plus-ring { background:repeating-conic-gradient(#5145ff 0deg 21deg,#92faff 27deg,#fff 29deg,#439fff 35deg,#5145ff 60deg); animation:ring-turn 3.2s steps(10) infinite,ring-flash 2.4s infinite }
+[data-frame=neon] .plus-ring { background:conic-gradient(#15efd2,#04bfff,#853bff,#ff28c6,#15efd2); animation:ring-turn 2.6s linear infinite; box-shadow:0 0 .11em #20cdeb88 }
+[data-frame=space] .plus-ring { background:radial-gradient(circle at 50% 4%,white 1%,transparent 3%),radial-gradient(circle at 7% 67%,white 1%,transparent 2.5%),radial-gradient(circle at 94% 69%,white 1%,transparent 3%),repeating-conic-gradient(#211556, #944adb 50deg,#ff9adf 77deg,#5537ad 112deg,#211556 180deg); animation:ring-turn 9s linear infinite }
+[data-frame=ice] .plus-ring { background:repeating-conic-gradient(#4cb0eb 0deg 10deg,#bbfaff 10deg 17deg,#74e2ff 17deg 30deg,#ecffff 30deg 36deg); animation:ring-turn 14s linear infinite }
+[data-frame=pixel] .plus-ring { background:repeating-conic-gradient(#ff507f 0deg 15deg,#ffb943 15deg 30deg,#25d59d 30deg 45deg,#419aff 45deg 60deg,#8852ff 60deg 75deg,#f565d2 75deg 90deg); animation:ring-turn 5s steps(24) infinite }
+.plus-ornament { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:white; stroke:var(--ornament); stroke-width:1.75; stroke-linejoin:round }
+.plus-ornament path { animation: shimmer 2.4s ease-in-out infinite alternate }
+.plus-ornament path:nth-child(2) { animation-delay:-1.6s }
+.plus-ornament path:nth-child(3) { animation-delay:-.8s }
+[data-frame=fire] .plus-ornament { --ornament:#f54a25; fill:#ffe34d }
+[data-frame=bolt] .plus-ornament { --ornament:#4241ed; fill:#b7ffff }
+[data-frame=neon] .plus-ornament { --ornament:#af29fb; fill:#60ffee }
+[data-frame=space] .plus-ornament { --ornament:#7540ab }
+[data-frame=ice] .plus-ornament { --ornament:#31a5dc; fill:#dbffff }
+[data-frame=pixel] .plus-ornament { --ornament:#8f2af4; fill:#ffe373 }
+@keyframes shimmer { 0% { opacity:.45 } 60%,100% { opacity:1 } }
+@keyframes ring-turn { to { transform:rotate(360deg) } }
+@keyframes ring-fire { to { box-shadow:0 0 .12em #ff672990 } }
+@keyframes ring-flash { 10%,15%,45% { filter:brightness(1.5) } 0%,12%,18%,50% { filter:none } }
+.plus-outline {
+  border: 2px solid transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--plus-accent) border-box;
+  color: var(--plus-text);
+  font-weight: 650;
+}
+.plus-label,.plus-action { background:var(--plus-accent); color:var(--plus-ink); font-weight:650 }
+.plus-action { cursor:pointer; padding:7px 16px; border-radius:10px; font-size:13px }
+.plus-action:hover { filter:saturate(1.3) }
+.plus-action:disabled { cursor:default; opacity:.65 }
+.plus-studio { background:var(--plus-panel); border:1px solid color-mix(in srgb,var(--plus-edge) 23%,var(--line)); border-radius:16px; }
+.plus-choice { cursor:pointer; border:1px solid transparent; border-radius:12px; font-size:12px; padding:10px 0 7px; color:var(--fg-soft); display:grid; justify-items:center; gap:9px }
+.plus-choice:hover { background:var(--surface) }
+.plus-choice[aria-pressed=true] { border-color:var(--plus-edge); background:var(--surface); color:var(--plus-text); font-weight:600; box-shadow:0 0 0 2px color-mix(in srgb,var(--plus-blue) 28%,transparent) }
+.plus-stage { background:radial-gradient(ellipse at 42% 100%,var(--plus-aqua),transparent 65%),linear-gradient(160deg,var(--plus-button),var(--plus-depth) 48%,var(--plus-pearl)); color:var(--plus-ink) }
+@media (prefers-reduced-motion: reduce) {
+  .person-avatar .plus-ring,.avatar-film,.plus-ornament path {animation:none}
+}
+
+/* Эффекты сообщений */
+.chat-burst {
+  position:absolute; inset:0; pointer-events:none; z-index:2;
+  --particle:#ff5086; --secondary:#ff9eba; --third:#dc428c;
+}
+.chat-burst[data-effect=stars] { --particle:#ffc033; --secondary:#cf82ff; --third:#ffa02c }
+.chat-burst[data-effect=confetti] { --particle:#45d7be; --secondary:#ff627a; --third:#ae74ff }
+.chat-burst[data-effect=fire] { --particle:#ff6a30; --secondary:#ffd043; --third:#ff9133 }
+.chat-burst i {
+  position:absolute; left:50%; top:45%; font-style:normal; line-height:1;
+  color:var(--particle); animation:chat-rise 1.36s cubic-bezier(.15,.55,.42,1) both;
+  filter:drop-shadow(0 1px 3px color-mix(in srgb,currentColor 30%,transparent));
+}
+.chat-burst i:nth-child(3n+1) { color:var(--secondary) }
+.chat-burst i:nth-child(3n+2) { color:var(--third) }
+.chat-burst[data-effect=confetti] i { width:7px; height:12px; background:currentColor; border-radius:2px; animation-name:chat-arc }
+.chat-burst[data-effect=stars] i { animation-name:chat-star }
+.chat-burst[data-effect=fire] i { animation-duration:.92s }
+@keyframes chat-rise {
+  from {opacity:0;transform:scale(.3)}
+  23% {opacity:1}
+  65% {opacity:1;transform:translate(calc(var(--dx)*.75),calc(var(--dy)*.7)) rotate(var(--spin))}
+  to {opacity:0;transform:translate(var(--dx),var(--dy)) scale(.55)}
+}
+@keyframes chat-star {
+  from {opacity:0;transform:scale(0)}
+  45% {opacity:1;transform:translate(var(--dx),calc(var(--dy)*.6)) rotate(90deg) scale(1.3)}
+  to {opacity:0;transform:translate(var(--dx),var(--dy)) rotate(180deg) scale(0)}
+}
+@keyframes chat-arc {
+  from {opacity:0;transform:scale(.3)}
+  40% {opacity:1;transform:translate(calc(var(--dx)*.7),var(--dy)) rotate(var(--spin))}
+  to {opacity:0;transform:translate(var(--dx),25px) rotate(calc(var(--spin)*2))}
+}
+@media (prefers-reduced-motion:reduce) { .chat-burst {display:none} }
+
+.chat-composer-button {
+  @apply grid size-9 shrink-0 place-items-center rounded-full transition-colors;
+}
+@media (pointer: coarse) {
+  .chat-composer-button { @apply size-10; }
+}
+
+:root {
+  --fx-night: #101d39;
+  --fx-sky: #80caff;
+  --fx-blue: #628aff;
+  --fx-cyan: #3ad9ff;
+  --fx-gold: #ffcc58;
+  --fx-mint: #4af9bc;
+  --fx-light: #fff7ed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .solution-show:not([data-solution="classic"]) {
+    backdrop-filter: blur(4px);
+    background: radial-gradient(ellipse at center, color-mix(in srgb,var(--fx-night) 88%,transparent), color-mix(in srgb,var(--fx-night) 42%,transparent));
+    animation: solution-fade 2.1s both;
+  }
+  .solution-show > span { animation: solution-pop .44s cubic-bezier(.2,1.55,.45,1) both }
+}
+@keyframes solution-fade { 0%,100% { opacity:0 } 12%,76% { opacity:1 } }
+@keyframes solution-pop { from { scale:.6; opacity:0 } }
+
+.plus-sky {
+  color:var(--plus-ink);
+  background:var(--plus-sky);
+}
+.plus-logo {
+  background:var(--plus-button);
+  color:var(--plus-button-text);
+  border-radius:.42em;
+  padding:.03em .27em .09em;
+  transform:rotate(-5deg);
+}
+.plus-orbit span {filter:drop-shadow(0 10px 8px color-mix(in srgb,var(--plus-ink) 24%,transparent))}
+.plus-portrait {
+  background:radial-gradient(ellipse at center,var(--plus-blue),var(--plus-ink) 62%,var(--fx-night));
+}

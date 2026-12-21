@@ -1,4 +1,4 @@
-"""Подписка педагога: тариф, оплата, автопродление, история платежей."""
+"""Подписка ТестМатика Plus: тариф, оплата, автопродление, история платежей."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from testmatica_common.auth import ROLE_TEACHER, Principal
+from testmatica_common.auth import ROLE_STUDENT, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
@@ -19,7 +19,7 @@ from ..schemas import AutoRenewIn, CheckoutIn, FakeResultIn, PaymentOut, PlansIn
 
 router = APIRouter(tags=["subscription"])
 internal = APIRouter(prefix="/internal", dependencies=[Depends(internal_guard(settings.internal_token))], tags=["internal"])
-teacher = auth.require(ROLE_TEACHER)
+subscriber = auth.require(ROLE_TEACHER, ROLE_STUDENT)
 
 PENDING_TTL = timedelta(minutes=30)  # незавершённый платёж можно продолжить, потом создаётся новый
 
@@ -39,38 +39,54 @@ async def _pending(session: AsyncSession, user_id: UUID) -> Payment | None:
     )
 
 
-async def _state(session: AsyncSession, user_id: UUID) -> SubscriptionOut:
+def _offer(principal: Principal) -> str:
+    # Для совмещённых ролей действует цена педагога. Тариф из тела запроса не принимаем.
+    return subscriptions.BASIC if principal.has_any(ROLE_TEACHER) else subscriptions.STUDENT
+
+
+async def _state(session: AsyncSession, principal: Principal) -> SubscriptionOut:
+    user_id = principal.user_id
+    offer = _offer(principal)
+    provider = mode()
     sub = await session.get(Subscription, user_id)
-    pending = await _pending(session, user_id)
+    active = subscriptions.plan_of(sub)
+    pending = await _pending(session, user_id) if provider != "disabled" else None
     email = pending.receipt_email if pending else None
-    if not email and mode() != "disabled":
+    if not email and provider != "disabled":
         email = await receipts.address(user_id)
     return SubscriptionOut(
         receipt_email=email,
-        payment_mode=mode(), plan=subscriptions.plan_of(sub), period_end=sub.period_end if sub else None, auto_renew=bool(mode() == "fake" and sub and sub.auto_renew),
+        payment_mode=provider, offer_plan=offer, plan=active, period_end=sub.period_end if sub else None,
+        plus_active=active != subscriptions.FREE,
+        teacher_benefits=active == subscriptions.BASIC and principal.has_any(ROLE_TEACHER),
+        auto_renew=bool(provider == "fake" and sub and sub.auto_renew),
         payment_method_title=sub.payment_method_title if sub and mode() == "fake" else None,
-        price_rub=(await subscriptions.platform_settings(session))["basic_price_rub"],
+        price_rub=await subscriptions.price_rub(session, offer),
         pending_payment=payment_out(pending) if pending else None,
     )
 
 
 @router.get("/subscription", response_model=SubscriptionOut)
-async def my_subscription(principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
-    return await _state(session, principal.user_id)
+async def my_subscription(principal: Principal = Depends(subscriber), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
+    return await _state(session, principal)
 
 
 # Редакция оферты (web/src/lib/legal.ts, «offer»).
-OFFER_VERSION = "2026-09-30"
+OFFER_VERSION = "2026-12-21"
 
 
 @router.post("/subscription/checkout", response_model=PaymentOut, status_code=201)
-async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)) -> PaymentOut:
-    """Оплатить месяц «Базового» (или продлить досрочно): платёж у провайдера и ссылка на страницу оплаты."""
+async def checkout(body: CheckoutIn, principal: Principal = Depends(subscriber), session: AsyncSession = Depends(db.session)) -> PaymentOut:
+    """Оплатить месяц «ТестМатика Plus» (или продлить досрочно): платёж у провайдера и ссылка на страницу оплаты."""
+    offer = _offer(principal)
     if mode() == "disabled":
         raise ApiError(503, "payments_unavailable", "Оплата пока недоступна")
     # Параллельные вкладки должны получить один и тот же заказ.
     await session.execute(select(func.pg_advisory_xact_lock(principal.user_id.int % (2**63 - 1))))
     pending = await _pending(session, principal.user_id)
+    active = subscriptions.plan_of(await session.get(Subscription, principal.user_id))
+    if active not in (subscriptions.FREE, offer) or (pending and pending.plan != offer):
+        raise ApiError(409, "plan_changed", "Роль изменилась. Обратитесь в поддержку для смены тарифа.")
     email = pending.receipt_email if pending else None
     if not email:
         email = await receipts.address(principal.user_id, body.receipt_email)
@@ -82,7 +98,7 @@ async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), se
         if body.auto_renew:
             raise ApiError(409, "recurring_disabled", "Автопродление пока недоступно")
         if pending is None:
-            pending = await subscriptions.new_payment(session, principal.user_id, recurring=False, save_method=False)
+            pending = await subscriptions.new_payment(session, principal.user_id, plan=offer, recurring=False, save_method=False)
             pending.receipt_email = email
             pending.offer_version = OFFER_VERSION
             pending.shop_id = yookassa.shop()
@@ -98,7 +114,7 @@ async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), se
         return payment_out(pending)
     if pending is not None:  # передумали насчёт автопродления — старый платёж отменяем
         pending.status, pending.error = "canceled", "Заменён новым платежом"
-    payment = await subscriptions.new_payment(session, principal.user_id, recurring=False, save_method=body.auto_renew)
+    payment = await subscriptions.new_payment(session, principal.user_id, plan=offer, recurring=False, save_method=body.auto_renew)
     payment.receipt_email = email
     payment.offer_version = OFFER_VERSION
     session.add(payment)
@@ -110,10 +126,10 @@ async def checkout(body: CheckoutIn, principal: Principal = Depends(teacher), se
 
 
 @router.put("/subscription/auto-renew", response_model=SubscriptionOut)
-async def set_auto_renew(body: AutoRenewIn, principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
+async def set_auto_renew(body: AutoRenewIn, principal: Principal = Depends(subscriber), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
     sub = await session.get(Subscription, principal.user_id, with_for_update=True)
-    if sub is None or subscriptions.plan_of(sub) != subscriptions.BASIC:
-        raise ApiError(409, "no_subscription", "Сначала подключите тариф «Базовый»")
+    if sub is None or subscriptions.plan_of(sub) == subscriptions.FREE:
+        raise ApiError(409, "no_subscription", "Сначала подключите тариф «ТестМатика Plus»")
     if body.enabled and mode() != "fake":
         raise ApiError(409, "recurring_disabled", "Автопродление пока недоступно")
     if body.enabled and not sub.payment_method_id:
@@ -122,11 +138,11 @@ async def set_auto_renew(body: AutoRenewIn, principal: Principal = Depends(teach
         sub.auto_renew, sub.renew_failures, sub.reminded_at = body.enabled, 0, None
         await subscriptions.changed(session, sub, "auto_renew_on" if body.enabled else "auto_renew_off")
     await session.commit()
-    return await _state(session, principal.user_id)
+    return await _state(session, principal)
 
 
 @router.delete("/subscription/payment-method", response_model=SubscriptionOut)
-async def forget_method(principal: Principal = Depends(teacher), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
+async def forget_method(principal: Principal = Depends(subscriber), session: AsyncSession = Depends(db.session)) -> SubscriptionOut:
     """Отвязать карту: автопродление выключается, оплаченный период остаётся."""
     sub = await session.get(Subscription, principal.user_id, with_for_update=True)
     if sub is not None and sub.payment_method_id:
@@ -136,7 +152,7 @@ async def forget_method(principal: Principal = Depends(teacher), session: AsyncS
         if was:
             await subscriptions.changed(session, sub, "auto_renew_off")
     await session.commit()
-    return await _state(session, principal.user_id)
+    return await _state(session, principal)
 
 
 @router.get("/payments", response_model=list[PaymentOut])
@@ -210,6 +226,13 @@ async def platform_settings(session: AsyncSession = Depends(db.session)) -> dict
 @internal.post("/plans", response_model=dict[str, str])
 async def plans(body: PlansIn, session: AsyncSession = Depends(db.session)) -> dict[str, str]:
     """Тариф педагогов для проверки лимитов в других сервисах: free / basic."""
+    active = await plus_plans(body, session)
+    return {user: plan if plan == subscriptions.BASIC else subscriptions.FREE for user, plan in active.items()}
+
+
+@internal.post("/plus", response_model=dict[str, str])
+async def plus_plans(body: PlansIn, session: AsyncSession = Depends(db.session)) -> dict[str, str]:
+    """Доступ к общим функциям Plus для обоих вариантов подписки."""
     if not body.user_ids:
         return {}
     subs = {s.user_id: s for s in (await session.execute(select(Subscription).where(Subscription.user_id.in_(body.user_ids)))).scalars()}

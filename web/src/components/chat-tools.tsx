@@ -5,7 +5,7 @@ import { FileText, ImagePlus, Megaphone, Mic, Paperclip, Pause, Play, Smile, Cod
 import type { Upload } from "./files";
 import { fmtSize } from "@/lib/api";
 
-const icon = "grid size-11 shrink-0 place-items-center rounded-full text-fg-soft transition-colors hover:bg-muted hover:text-brand-text";
+const icon = "chat-composer-button bg-muted text-fg-soft hover:bg-brand/15 hover:text-brand-text aria-expanded:bg-brand/15";
 const emojis = [
   "😀 😄 😅 😂 🤣 😊 😉 😍 🥰 😎 🤓 🧐 🤔 🙃 😌 🥳",
   "😮 😳 😬 🥺 😢 😭 😡 😴 😇 🤗 🫡 😋 😁 😆 😐 🥲",
@@ -43,7 +43,7 @@ export function ToolMenu({ emoji, onPick, onFiles, onAnnouncement, onCode, disab
   const label = emoji ? "Эмодзи" : "Прикрепить";
   return <div ref={root}>
     <button type="button" className={icon} aria-expanded={open} title={label} aria-label={label} onClick={() => setOpen(!open)}>
-      {emoji ? <Smile size={21} /> : <Paperclip size={20} />}
+      {emoji ? <Smile size={20} /> : <Paperclip size={20} />}
     </button>
     {!emoji && (["photo", "file"] as const).map(kind => <input key={kind} hidden multiple type="file"
       ref={kind === "photo" ? photo : file} accept={kind === "photo" ? "image/png,image/jpeg,image/webp,image/gif" : undefined}
@@ -259,12 +259,12 @@ export function Recorder({ done, cancel, error }: {done: (file: File, send: bool
     </div>
     <button type="button" aria-label="Прослушать перед отправкой" title="Прослушать перед отправкой" className={icon}
       disabled={elapsed===undefined} onClick={()=>finish(false)}><Pause size={18} fill="currentColor"/></button>
-    <button type="button" aria-label="Отправить голосовое" title="Отправить голосовое" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand hover:bg-brand-strong"
-      disabled={elapsed===undefined} onClick={()=>finish(true)}><Send size={18}/></button>
+    <button type="button" aria-label="Отправить голосовое" title="Отправить голосовое" className="chat-composer-button bg-brand text-on-brand hover:bg-brand-strong"
+      disabled={elapsed===undefined} onClick={()=>finish(true)}><Send size={20}/></button>
   </div>;
 }
 
 export function RecordButton({ start }: {start: () => void}) {
   return <button type="button" onClick={start} title="Записать голосовое" aria-label="Записать голосовое"
-    className="grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand hover:bg-brand-strong"><Mic size={20} /></button>;
+    className="chat-composer-button bg-brand text-on-brand hover:bg-brand-strong"><Mic size={20} /></button>;
 }

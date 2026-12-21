@@ -14,6 +14,7 @@ import { RobotWorkspace } from "@/components/robot/robot-solver";
 import { CodeHistory, CodeLimits, CodeSubmit, CodeCheckConsole, FailedTestDetails, resultText } from "@/components/task-solver";
 import { Alert, Badge, Button } from "@/components/ui";
 import { ApiError, assessment, type Attempt, type AttemptTask, type Submission } from "@/lib/api";
+import { useSolutionEffect } from "./solution-effects";
 import { celebrateOnce } from "@/lib/confetti";
 import { fmtDateTime } from "@/lib/dates";
 import { TASK_TYPE_LABELS } from "@/lib/format";
@@ -89,11 +90,18 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
   setCode:(v:string)=>void; beforeCheck:()=>Promise<boolean>; lesson?:boolean; active:boolean;
 }) {
   const task = item.task;
+  const effect = useSolutionEffect();
   const live = item.code_check === "live";
   const [check, setCheck] = useState(item.check);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const checking = check?.status === "checking";
+  const requested = useRef(false);
+  useEffect(() => {
+    if (!requested.current || checking) return;
+    requested.current = false;
+    if (check?.status === "correct") effect?.play();
+  }, [check, checking, effect]);
 
   // Пока песочница проверяет — спрашиваем результат.
   useEffect(() => {
@@ -110,12 +118,14 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
   }, [checking, attemptId, item.task.id]);
 
   async function run() {
+    effect?.prepare();
     setBusy(true);
     setError(undefined);
     try {
       if (!await beforeCheck()) return;
       const current = snapshot();
       const res = await assessment.checkCode(attemptId, item.task.id, current.code, current.version);
+      requested.current = true;
       setCheck(res.tasks.find((x) => x.task.id === item.task.id)?.check ?? null);
     } catch (e) {
       setError(errorText(e));
@@ -440,18 +450,23 @@ function AnswerInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote, state]);
 
+  const effect = useSolutionEffect();
   const canCheck = lesson && (task.type === "choice" || task.type === "short" || task.type === "robot");
   const empty = task.type === "choice" ? selected.length === 0 : task.type === "short" ? !text.trim() : !code.trim();
 
   async function checkAnswer() {
     if (!canCheck || empty || evaluating) return;
+    effect?.prepare();
     const rev = latestRevRef.current;
     setEvaluating(true);
     setCheckError(undefined);
     try {
       if (!await flushNow() || latestRevRef.current !== rev) return;
       const correct = await assessment.checkLesson(attemptId, task.id);
-      if (latestRevRef.current === rev) setVerdict(correct);
+      if (latestRevRef.current === rev) {
+        setVerdict(correct);
+        if (correct) effect?.play();
+      }
     } catch (e) {
       if (latestRevRef.current === rev) setCheckError(errorText(e));
     } finally {
@@ -464,7 +479,7 @@ function AnswerInput({
       <Button type="button" className="h-9! px-3! text-sm!" disabled={empty} loading={evaluating} onClick={checkAnswer}>
         Проверить ответ
       </Button>
-      <span role="status" className={checkError || verdict === false ? "text-danger" : "text-ok"}>
+      <span role="status" className={checkError || verdict === false ? "text-danger" : verdict && effect && effect.choice !== "classic" ? "plus-label rounded-full px-3 py-1" : "text-ok"}>
         {checkError ?? (verdict === undefined ? "" : verdict ? "Верно" : "Неверно. Попробуйте ещё раз")}
       </span>
     </div>

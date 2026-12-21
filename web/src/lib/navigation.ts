@@ -113,7 +113,7 @@ export const NAV = {
       title: "Аккаунт",
       icon: CircleUserRound,
       items: [
-        { title: "Тариф", href: "/dashboard/subscription", icon: Sparkles, ready: true },
+        { title: "Подписка", href: "/dashboard/subscription", icon: Sparkles, ready: true },
         soon("Финансы и баланс", "/dashboard/finance", Wallet),
         SUPPORT,
         ACCOUNT,
@@ -145,7 +145,7 @@ export const NAV = {
         { title: "Мои заявки", href: "/dashboard/requests", icon: FileText, ready: true },
       ],
     },
-    { title: "Аккаунт", icon: CircleUserRound, items: [soon("Баланс", "/dashboard/balance", Wallet), SUPPORT, ACCOUNT] },
+    { title: "Аккаунт", icon: CircleUserRound, items: [{ title: "Подписка", href: "/dashboard/subscription", icon: Sparkles, ready: true }, soon("Баланс", "/dashboard/balance", Wallet), SUPPORT, ACCOUNT] },
   ],
   staff: [
     { title: null, items: [DASHBOARD, CHATS] }, // споры по отзывам — чаты поддержки

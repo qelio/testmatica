@@ -34,7 +34,26 @@ function SantaHat() {
 }
 
 /** Геккон из логотипа. Цвета тела и контуров — из токенов: в тёмной теме свои. */
-function Gecko({ santa = true }: { santa?: boolean }) {
+function LogoFace() {
+  return (
+    <>
+      <circle cx="118" cy="74" r="24" fill="#fff" />
+      {/* Зрачок и моргание оживают только внутри .tm-live (главная); в остальных местах логотип неподвижен. */}
+      <g className="tm-gecko-eye">
+        <circle cx="127" cy="80" r="12" fill="var(--logo-pupil)" />
+        <circle cx="132" cy="75" r="3.5" fill="#fff" />
+      </g>
+      <circle className="tm-gecko-blink" cx="118" cy="74" r="25" fill="var(--logo-body)" />
+      {/* веко: сегмент глаза над линией брови */}
+      <path d="M104.11 54.42 A24 24 0 0 1 138.93 62.26 Z" fill="var(--logo-body)" />
+      <path d="M90 53 L150 66" stroke="var(--logo-ink)" strokeWidth="7" strokeLinecap="round" fill="none" />
+      <path d="M140 108 Q166 116 192 103" stroke="var(--logo-ink)" strokeWidth="5" strokeLinecap="round" fill="none" />
+      <path d="M140 108 Q133 106 132 99" stroke="var(--logo-ink)" strokeWidth="5" strokeLinecap="round" fill="none" />
+    </>
+  );
+}
+
+function Gecko({ santa = true, face }: { santa?: boolean; face?: React.ReactNode }) {
   return (
     <>
       <g fill="#157a4c" stroke="#157a4c" strokeWidth="6" strokeLinejoin="round">
@@ -53,30 +72,19 @@ function Gecko({ santa = true }: { santa?: boolean }) {
         <rect x="64" y="116" width="13" height="13" rx="3" />
         <rect x="79" y="101" width="13" height="13" rx="3" />
       </g>
-      <circle cx="118" cy="74" r="24" fill="#fff" />
-      {/* Зрачок и моргание оживают только внутри .tm-live (главная); в остальных местах логотип неподвижен. */}
-      <g className="tm-gecko-eye">
-        <circle cx="127" cy="80" r="12" fill="var(--logo-ink)" />
-        <circle cx="132" cy="75" r="3.5" fill="#fff" />
-      </g>
-      <circle className="tm-gecko-blink" cx="118" cy="74" r="25" fill="var(--logo-body)" />
-      {/* веко: сегмент глаза над линией брови */}
-      <path d="M104.11 54.42 A24 24 0 0 1 138.93 62.26 Z" fill="var(--logo-body)" />
-      <path d="M90 53 L150 66" stroke="var(--logo-ink)" strokeWidth="7" strokeLinecap="round" fill="none" />
       <ellipse cx="182" cy="88" rx="5" ry="3.2" fill="var(--logo-ink)" transform="rotate(-15 182 88)" />
-      <path d="M140 108 Q166 116 192 103" stroke="var(--logo-ink)" strokeWidth="5" strokeLinecap="round" fill="none" />
-      <path d="M140 108 Q133 106 132 99" stroke="var(--logo-ink)" strokeWidth="5" strokeLinecap="round" fill="none" />
+      {face ?? <LogoFace />}
       {santa && <SantaHat />}
     </>
   );
 }
 
 /** Знак ТестМатики — решительный геккон (решение №64). */
-export function LogoMark({ className = "h-9 w-auto", santa = true }: { className?: string; santa?: boolean }) {
+export function LogoMark({ className = "h-9 w-auto", santa = true, face }: { className?: string; santa?: boolean; face?: React.ReactNode }) {
   return (
     <svg viewBox={santa ? "0 -14 210 214" : "0 0 210 200"} className={className} aria-hidden>
       <g className="tm-gecko-hop">
-        <Gecko santa={santa} />
+        <Gecko santa={santa} face={face} />
       </g>
     </svg>
   );

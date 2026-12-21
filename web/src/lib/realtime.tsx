@@ -6,6 +6,7 @@ import { chat, CHAT_READ, currentAccessToken, refreshSession } from "./api";
 import { useAuth } from "./auth";
 
 export type RealtimeEvent =
+  | { type: "reaction"; conversation_id: string; message_id: string; reactions: import("./api").Reactions }
   | { type: "typing"; conversation_id: string; name: string }
   | { type: "receipt"; conversation_id: string; user_id: string; read: boolean; at: string }
   | { type: "edited"; conversation_id: string; message_id: string; text: string; edited_at: string }

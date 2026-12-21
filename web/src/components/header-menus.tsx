@@ -1,6 +1,6 @@
 "use client";
 
-import { avatarTone } from "@/lib/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Bell, BookOpen, ChevronDown, GraduationCap, MessageSquare, ShieldCheck, UserCog } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -101,7 +101,7 @@ export function MessagesButton({
                 onClick={close}
                 className="flex items-start gap-3 border-b border-line/60 px-4 py-3 last:border-b-0 hover:bg-muted"
               >
-                <Avatar name={c.title} group={c.kind === "group"} />
+                <Avatar userId={c.other_user_id} name={c.title} group={c.kind === "group"} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate text-sm font-medium">{c.title}</p>
@@ -277,12 +277,6 @@ export function UserMenu() {
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
   if (!user) return null;
-  const initials = user.full_name
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.full_name;
   const roles = user.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ");
   const activeLabel = activeRole ? ROLE_LABELS[activeRole] : roles;
@@ -296,14 +290,7 @@ export function UserMenu() {
         aria-label={`Профиль: ${name}, ${activeLabel}`}
         aria-expanded={open}
       >
-        <span className={`grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold ${avatarTone(user.full_name)}`}>
-          {user.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initials
-          )}
-        </span>
+        <PersonAvatar userId={user.id} name={user.full_name} url={user.avatar_url} size={40} />
         <span className="ml-1 hidden max-w-56 min-w-0 text-left sm:block">
           <span className="block truncate text-sm leading-[18px] font-medium">{name}</span>
           <span className="block truncate text-xs leading-[15px] font-bold text-fg-soft/60">{activeLabel}</span>
@@ -317,7 +304,7 @@ export function UserMenu() {
             <p className="truncate text-sm text-fg-soft">{user.email ?? user.login}</p>
             <p className="mt-1 text-xs text-fg-soft">{roles}</p>
           </div>
-          <ThemeSwitch />
+          <ThemeSwitch userId={user.id} />
           <Link href="/dashboard/account" onClick={close} className="block rounded-lg px-3 py-2 text-sm hover:bg-muted">
             Личный кабинет
           </Link>

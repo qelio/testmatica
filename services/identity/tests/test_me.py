@@ -152,3 +152,65 @@ async def test_student_name_locked(client, monkeypatch):
     body = {"name": {"last_name": "Петров", "first_name": "Данил"}}
     response = await client.patch("/me", json=body, headers=headers)
     assert response.status_code == 403 and response.json()["error"]["code"] == "name_locked"
+
+
+async def test_plus_style(client, files, monkeypatch):
+    from app.deps import billing
+
+    await register(client, "plus@example.com")
+    me = auth(await login(client, "plus@example.com"))
+    uid = (await client.get("/me", headers=me)).json()["id"]
+    plans = {uid: "free"}
+    monkeypatch.setattr(billing, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json=plans)))
+
+    async def visible():
+        return (await client.post("/plus/styles", headers=me, json={"ids": [uid]})).json()
+
+    assert await visible() == {}
+    assert (await client.put("/plus/style", headers=me, json={"frame": "fire"})).status_code == 403
+    plans[uid] = "student"
+    assert (await client.post("/plus/public", json={"ids": [uid]})).json() == {}
+    assert (await visible())[uid] == {"frame": "aurora", "motion": None}
+    fid = str(uuid4())
+    data = {"frame": "space", "motion_id": fid}
+    assert (await client.put("/plus/style", headers=me, json=data)).status_code == 422
+    files[fid] = uid
+    assert (await client.put("/plus/style", headers=me, json=data)).status_code == 204
+    assert (await client.put("/plus/style", headers=me, json={"frame": "fake"})).status_code == 422
+    plans[uid] = "free"
+    assert await visible() == {}
+    plans[uid] = "basic"
+    assert (await client.put("/plus/style", headers=me, json={"frame": "ice"})).status_code == 204
+    assert (await visible())[uid] == {"frame": "ice", "motion": f"http://s3/{fid}"}
+    assert (await client.put("/plus/style", headers=me, json={"frame": "ice", "motion_id": None})).status_code == 204
+    assert (await visible())[uid]["motion"] is None
+
+
+async def test_plus_pet(client, monkeypatch):
+    from app.deps import billing
+    await register(client, "pet@example.com")
+    me = auth(await login(client, "pet@example.com"))
+    uid = (await client.get("/me", headers=me)).json()["id"]
+    plans = {uid: "free"}
+    monkeypatch.setattr(billing, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json=plans)))
+    pet = {"kind": "gecko", "name": "Искра", "visible": True, "accessory": "bow"}
+    assert (await client.put("/plus/pet", headers=me, json=pet)).status_code == 403
+    plans[uid] = "student"
+    assert (await client.post("/plus/pet/visit", headers=me)).json() is None
+    for extra in ({"days": 100}, {"name": "   "}, {"kind": "bad"}, {"kind": "dragon"}):
+        assert (await client.put("/plus/pet", headers=me, json=pet | extra)).status_code == 422
+    assert (await client.put("/plus/pet", headers=me, json=pet)).json() == pet | {"days": 1}
+    plans[uid] = "free"
+    assert (await client.post("/plus/pet/visit", headers=me)).status_code == 403
+    plans[uid] = "basic"
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == pet | {"days": 1}
+
+    # Ранее выбранный питомец с отключённой прогулкой и накопленным уровнем.
+    async with db.engine.begin() as conn:
+        await conn.execute(text("""
+            UPDATE users SET plus_pet = plus_pet || '{"kind":"dragon","days": 16,"visible": false}'::jsonb
+            WHERE id = :uid
+        """), {"uid": uid})
+    expected = pet | {"visible": False, "days": 16}
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == expected
+    assert (await client.post("/plus/pet/visit", headers=me)).json() == expected

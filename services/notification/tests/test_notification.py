@@ -342,7 +342,7 @@ async def test_subscription_notifications(client):
         "payment_id": str(uuid4()), "user_id": str(tutor), "purpose": "subscription", "recurring": False, "error": "Отменено"}))
     items = (await client.get("/notifications", headers=bearer(tutor, ["teacher"]))).json()["items"]
     assert [(i["title"], i["body"]) for i in items] == [
-        ("Тариф «Базовый» подключён", "Действует до 26 октября. Все ограничения бесплатного тарифа сняты.")]
+        ("Подписка «ТестМатика Plus» подключена", "Действует до 26 октября.")]
     assert items[0]["payload"]["href"] == "/dashboard/subscription"
 
 

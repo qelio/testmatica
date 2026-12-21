@@ -17,11 +17,11 @@ outbox, inbox = messaging_tables(Base.metadata)
 
 
 class Subscription(Base):
-    """Подписка педагога (ТЗ, раздел 12). Тариф «Базовый» действует до period_end; после — бесплатный."""
+    """Подписка «ТестМатика Plus» (basic — педагог, student — ученик) действует до period_end; после — бесплатный."""
 
     __tablename__ = "subscriptions"
     __table_args__ = (
-        CheckConstraint("plan IN ('basic')", name="plan_valid"),
+        CheckConstraint("plan IN ('basic', 'student')", name="plan_valid"),
         Index("ix_subscriptions_period_end", "period_end"),
     )
 

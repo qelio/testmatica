@@ -1,0 +1,261 @@
+.pet-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 210/200;
+}
+.pet-motion {
+  position: relative;
+  display: block;
+  transform-origin: 40% 96%;
+  animation: gecko-float 3s ease-in-out infinite;
+}
+.pet-art[data-mood="idle"] .tm-gecko-eye {
+  animation: pet-look 6s ease-in-out infinite;
+}
+.pet-art[data-mood="idle"] .tm-gecko-blink {
+  visibility: visible;
+  transform-origin: 118px 49px;
+  transform: scaleY(0);
+  animation: tm-gecko-blink 4.5s infinite;
+}
+.pet-art[data-mood="happy"] .pet-motion {
+  animation: gecko-jump 1.2s ease-in-out infinite;
+}
+.pet-art[data-mood="sleep"] .pet-motion {
+  animation: gecko-rest 2.4s ease-in-out infinite;
+}
+.pet-art[data-mood="oops"] .pet-motion {
+  animation: gecko-startle 2.4s ease-in-out infinite;
+}
+.pet-brow {
+  animation: pet-brow 1.2s ease-out infinite;
+}
+.pet-grin {
+  transform-origin: 160px 100px;
+  animation: pet-grin 1.2s ease-in-out infinite;
+}
+.pet-glance {
+  animation: pet-glance 2.4s ease-in-out infinite;
+}
+.pet-drop {
+  animation: pet-drop 2.4s ease-in-out infinite;
+}
+.pet-bubble {
+  transform-origin: 182px 88px;
+  animation: pet-breathe 2.4s ease-in-out infinite;
+}
+.pet-z {
+  animation: pet-drift 2.4s ease-out infinite both;
+}
+.pet-z + .pet-z {
+  animation-delay: 0.45s;
+}
+.pet-spark {
+  animation: pet-spark 1.2s ease-out infinite both;
+}
+.pet-spark,
+.pet-z {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes gecko-float {
+  50% {
+    transform: translateY(-3%);
+  }
+}
+@keyframes pet-look {
+  0%,
+  28%,
+  58%,
+  100% {
+    transform: translate(0);
+  }
+  32%,
+  54% {
+    transform: translate(-14px, -2px);
+  }
+  74%,
+  84% {
+    transform: translate(-4px, 4px);
+  }
+}
+@keyframes gecko-jump {
+  0%,
+  82%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: scale(1.04, 0.93);
+  }
+  34% {
+    transform: translateY(-14%) rotate(-5deg);
+  }
+  54% {
+    transform: scale(1.04, 0.94);
+  }
+  66% {
+    transform: translateY(-3%) rotate(2deg);
+  }
+}
+@keyframes pet-grin {
+  0%,
+  80%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  35%,
+  60% {
+    transform: scaleY(1);
+  }
+}
+@keyframes pet-brow {
+  30% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes pet-spark {
+  0%,
+  12%,
+  85%,
+  100% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  36% {
+    opacity: 1;
+    transform: rotate(35deg) scale(1);
+  }
+  72% {
+    opacity: 0.6;
+    transform: rotate(80deg) scale(0.5);
+  }
+}
+@keyframes gecko-rest {
+  0%,
+  100% {
+    transform: rotate(4deg) scaleY(0.95);
+  }
+  50% {
+    transform: rotate(1deg) scaleY(0.99);
+  }
+}
+@keyframes pet-breathe {
+  0%,
+  100% {
+    transform: scale(0.25);
+  }
+  50% {
+    transform: scale(1);
+  }
+}
+@keyframes pet-drift {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(-6px, 9px) scale(0.55);
+  }
+  30%,
+  55% {
+    opacity: 1;
+  }
+  90%,
+  99% {
+    opacity: 0;
+    transform: translate(6px, -16px) scale(1.08);
+  }
+}
+@keyframes gecko-startle {
+  0%,
+  65%,
+  100% {
+    transform: none;
+  }
+  9% {
+    transform: rotate(-8deg) translateY(-4%);
+  }
+  17% {
+    transform: rotate(2deg);
+  }
+  28%,
+  48% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes pet-glance {
+  0%,
+  95%,
+  100% {
+    transform: none;
+  }
+  10%,
+  32% {
+    transform: translate(6px, -5px);
+  }
+  40%,
+  72% {
+    transform: translate(-12px, 6px);
+  }
+}
+@keyframes pet-drop {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+  20%,
+  52% {
+    opacity: 1;
+  }
+  76%,
+  100% {
+    opacity: 0;
+    transform: translateY(17px);
+  }
+}
+.pet-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--plus-ink);
+  background:
+    radial-gradient(ellipse at 50% 58%, var(--plus-pearl), transparent 58%),
+    var(--plus-sky);
+}
+.pet-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, #fff9 1.5px, transparent 2px) 2px 3px/24px
+    24px;
+  z-index: -1;
+}
+.pet-stage::after {
+  content: "";
+  position: absolute;
+  width: 74%;
+  height: 14%;
+  bottom: 13%;
+  border-radius: 50%;
+  background: linear-gradient(var(--plus-button-text), var(--plus-pearl));
+  box-shadow:
+    0 6px var(--plus-blue),
+    0 10px 20px color-mix(in srgb, var(--plus-button) 30%, transparent);
+  z-index: -1;
+}
+.pet-stage .pet-art {
+  width: 126px;
+  margin-top: 8px;
+  filter: drop-shadow(
+    0 5px 3px color-mix(in srgb, var(--plus-ink) 12%, transparent)
+  );
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-art * {
+    animation: none !important;
+    transition: none;
+  }
+}

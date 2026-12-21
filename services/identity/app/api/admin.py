@@ -309,6 +309,7 @@ async def anonymize_deleted() -> None:
         for u in rows:
             u.last_name, u.first_name, u.middle_name = "", "", ""
             u.full_name, u.email, u.phone = DELETED_NAME, None, None
+            u.plus_motion_id = u.plus_frame = u.plus_pet = None
             u.login = f"deleted-{u.id.hex[:12]}"
             u.password_hash = hash_password(_generate_password())
             u.anonymized_at = datetime.now(UTC)
