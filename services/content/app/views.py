@@ -49,7 +49,7 @@ async def summaries(session: AsyncSession, courses: Sequence[Node]) -> list[Cour
     materials = dict(
         (
             await session.execute(
-                select(Material.course_id, func.count()).where(Material.course_id.in_(ids)).group_by(Material.course_id)
+                select(Material.course_id, func.count()).where(Material.course_id.in_(ids), ~Material.module_wide).group_by(Material.course_id)
             )
         ).all()
     )
@@ -108,7 +108,7 @@ async def course_tree(session: AsyncSession, course: Node, principal: Principal 
         await session.execute(select(Node).where(Node.course_id == course.id, Node.kind != "course").order_by(Node.position, Node.created_at))
     ).scalars().all()
     materials = (
-        await session.execute(select(Material).where(Material.course_id == course.id).order_by(Material.position, Material.created_at))
+        await session.execute(select(Material).where(Material.course_id == course.id, ~Material.module_wide).order_by(Material.position, Material.created_at))
     ).scalars().all()
     progress, favorites = await _marks(session, principal, [m.id for m in materials])
 
@@ -169,6 +169,7 @@ def material_out(m: Material, urls: dict[str, str], progress: dict[UUID, int], f
         else None,
         task_id=m.task_id,
         step_id=m.step_id,
+        module_wide=m.module_wide,
         collapsed_by_default=m.collapsed_by_default,
         position_sec=progress.get(m.id, 0),
         viewed=m.id in progress,

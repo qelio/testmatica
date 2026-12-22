@@ -2,7 +2,7 @@
 
 import { AdSlot } from "@/components/rsya";
 
-import { ArrowRight, Check, Clock, Code2, Copy, Cpu, History, Play, RotateCcw, Terminal } from "lucide-react";
+import { Check, ChevronDown, Clock, Code2, Copy, Cpu, History, Play, RotateCcw, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -172,6 +172,22 @@ export function FailedTestDetails({ test }: { test: FailedTest }) {
   );
 }
 
+function SolutionDetails({ title, children, open = false }: {
+  title: string;
+  children: React.ReactNode;
+  open?: boolean;
+}) {
+  return (
+    <details open={open} className="group/solution min-w-0 text-sm">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-1.5 font-medium text-fg hover:bg-muted focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-fg-soft transition-transform group-open/solution:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="px-3 pb-3 pt-1">{children}</div>
+    </details>
+  );
+}
+
 /** Решение задачи прямо на странице (задача в модуле курса).
  * split — шаг курса, где расположение условия и ответа зависит от типа задачи. */
 export function TaskSolver({
@@ -183,7 +199,6 @@ export function TaskSolver({
   compact = false,
   split = false,
   header,
-  onNextStep,
   beforeStatement,
 }: {
   taskId: string;
@@ -193,7 +208,6 @@ export function TaskSolver({
   compact?: boolean;
   split?: boolean;
   header?: React.ReactNode;
-  onNextStep?: () => void;
   beforeStatement?: React.ReactNode;
   onSolved?: (contextId: string) => void;
 }) {
@@ -215,7 +229,6 @@ export function TaskSolver({
       compact={compact}
       split={split}
       header={header}
-      onNextStep={onNextStep}
       beforeStatement={beforeStatement}
     />
   );
@@ -229,13 +242,11 @@ function Solver({
   compact,
   split,
   header,
-  onNextStep,
   beforeStatement,
 }: {
   compact: boolean;
   split: boolean;
   header?: React.ReactNode;
-  onNextStep?: () => void;
   beforeStatement?: React.ReactNode;
   view: SolveView;
   reload: () => void;
@@ -420,12 +431,9 @@ function Solver({
     );
 
   const explanationBlock = view.explanation && (
-    <details className="tm-expl rounded-xl border border-ok/40 bg-ok/5 px-3.5 py-2.5 text-sm" open={!singleCard && view.solved}>
-      <summary className="cursor-pointer font-medium">Разбор решения</summary>
-      <div className="mt-2">
-        <Markdown text={view.explanation} compact={compact} />
-      </div>
-    </details>
+    <SolutionDetails title="Разбор решения" open={!singleCard && view.solved}>
+      <Markdown text={view.explanation} compact={compact} />
+    </SolutionDetails>
   );
 
   const codeResultBlock =
@@ -470,33 +478,24 @@ function Solver({
         <Markdown text={task.statement} compact />
         {answerForm}
         <div role="status" className="empty:hidden">
-          {last && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {last.status === "correct" ? (
-                <>
-                  {effect && effect.choice !== "classic" ? (
-                    <span className="plus-label flex items-center gap-1 rounded-full px-3 py-1 text-sm"><Check size={16} /> Верно!</span>
-                  ) : (
-                    <span className="flex items-center gap-2 font-semibold text-ok"><Check size={18} /> Верно! Отличная работа.</span>
-                  )}
-                  {onNextStep && (
-                    <button type="button" onClick={onNextStep} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ok px-4 text-sm font-semibold text-surface hover:bg-ok/90">
-                      Следующий шаг <ArrowRight size={16} />
-                    </button>
-                  )}
-                </>
-              ) : (
-                <Badge tone={resultText(last).tone}>{resultText(last).text}</Badge>
-              )}
-            </div>
-          )}
+          {last && (last.status === "correct" ? (
+            <span className={`inline-flex items-center gap-1.5 text-sm font-medium ${effect && effect.choice !== "classic"
+              ? "plus-label rounded-full px-3 py-1" : "text-ok"}`}>
+              <Check size={16} aria-hidden="true" /> Верно
+            </span>
+          ) : (
+            <Badge tone={resultText(last).tone}>{resultText(last).text}</Badge>
+          ))}
         </div>
-        {explanationBlock}
-        {nonCodeSubmissionsBlock && (
-          <details>
-            <summary className="cursor-pointer text-sm font-medium text-fg-soft">Мои попытки ({view.submissions.length})</summary>
-            {nonCodeSubmissionsBlock}
-          </details>
+        {(explanationBlock || nonCodeSubmissionsBlock) && (
+          <div className="min-w-0 divide-y divide-line rounded-lg border border-line">
+            {explanationBlock}
+            {nonCodeSubmissionsBlock && (
+              <SolutionDetails title={`Мои попытки (${view.submissions.length})`}>
+                {nonCodeSubmissionsBlock}
+              </SolutionDetails>
+            )}
+          </div>
         )}
       </section>
       <AdSlot format="side" />

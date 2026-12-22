@@ -3,12 +3,11 @@
 import { AdSlot } from "@/components/rsya";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { rebaseCode } from "@/lib/code-sync";
 import { CodeEditor } from "@/components/code-editor";
 import { AttachButton, AttachmentView, UploadChips, useUploads } from "@/components/files";
-import { MaterialView } from "@/components/material-view";
 import { Markdown } from "@/components/markdown";
 import { ReviewCorrection, ReviewForm } from "@/components/review-form";
 import { defaultRobotConfig } from "@/components/robot/robot-editor";
@@ -87,7 +86,8 @@ function PreviousRuns({id, task, total, setCode, initial}: {
   </>;
 }
 
-function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson, active}: {
+function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson, active, onProgress}: {
+  onProgress: (id: string, done: boolean) => void;
   snapshot:()=>{code:string;version:number}; attemptId:string; item:AttemptTask; code:string;
   setCode:(v:string)=>void; beforeCheck:()=>Promise<boolean>; lesson?:boolean; active:boolean;
 }) {
@@ -97,6 +97,10 @@ function Program({attemptId, item, code, setCode, snapshot, beforeCheck, lesson,
   const [check, setCheck] = useState(item.check);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const passed = !!check?.passed_once || check?.status === "correct";
+  useEffect(() => {
+    if (lesson) onProgress(task.id, passed);
+  }, [lesson, task.id, passed, onProgress]);
   const checking = check?.status === "checking";
   const requested = useRef(false);
   useEffect(() => {
@@ -216,6 +220,7 @@ function AnswerInput({
   attemptId,
   onSave,
   onStateChange,
+  onProgress,
   registerFlusher,
 }: {
   item: AttemptTask;
@@ -224,6 +229,7 @@ function AnswerInput({
   lesson?: boolean;
   remote?: {version:number;code:string};
   onSave: (answer: Answer, fileIds: string[], teacherVersion:number) => Promise<AttemptTask | undefined>;
+  onProgress: (id: string, done: boolean) => void;
   onStateChange: (taskId: string, state: SaveState) => void;
   registerFlusher: (taskId: string, flush: (() => Promise<boolean>) | null) => void;
 }) {
@@ -232,6 +238,9 @@ function AnswerInput({
   const [local] = useState(() => readLocalDraft(attemptId, task.id));
   const restoredDraft = local?.answer;
   const [verdict, setVerdict] = useState<boolean | undefined>(restoredDraft ? undefined : item.practice_correct ?? undefined);
+  useEffect(() => {
+    if (lesson && task.type !== "code") onProgress(task.id, verdict === true);
+  }, [lesson, task.id, task.type, verdict, onProgress]);
   const [checkError, setCheckError] = useState<string>();
   const [evaluating, setEvaluating] = useState(false);
   const [selected, setSelected] = useState<string[]>(restoredDraft?.option_ids ?? item.answer?.option_ids ?? []);
@@ -556,7 +565,7 @@ function AnswerInput({
           />
         </div>
       )}
-      {task.type === "code" && <Program item={item} lesson={lesson} active={active} attemptId={attemptId}
+      {task.type === "code" && <Program onProgress={onProgress} item={item} lesson={lesson} active={active} attemptId={attemptId}
         code={code} setCode={v=>{setCode(v); enqueue({code:v});}}
         snapshot={()=>({code:baseCode.current,version:versionRef.current})} beforeCheck={flushNow}/>}
       {task.type === "robot" && (
@@ -973,12 +982,25 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   const perTask = attempt.settings.time_mode === "per_task";
   const moduleData=attempt.module_session;
   const [step,setStep]=useState(0);
+  // В пошаговом курсе подраздел может содержать только теорию.
   const numbered = moduleData?.layout === "steps";
-  const steps = numbered ? Array.from(new Set(moduleData.materials.map(m => m.step))) : [];
-  const stepCount = steps.length || attempt.tasks.length;
-  const stepFor = (id: string, index: number) => numbered
-    ? steps.indexOf(moduleData.materials.find(m => m.task_id === id)?.step ?? 0)
-    : index;
+  const lessons = moduleData?.materials ?? [];
+  const steps = numbered ? Array.from(new Set(lessons.map(m => m.step))) : [];
+  const stepCount = numbered ? steps.length : attempt.tasks.length;
+  const taskSteps = new Map(lessons.flatMap(m => m.kind === "task" ? [[m.task_id, m.step] as const] : []));
+  const taskIndexes = attempt.tasks.map(({ task }, i) => numbered ? steps.indexOf(taskSteps.get(task.id) ?? 0) : i);
+  const [solved, setSolved] = useState(() => new Set(attempt.tasks
+    .filter(t => t.practice_correct || t.check?.passed_once || t.check?.status === "correct")
+    .map(t => t.task.id)));
+  const onProgress = useCallback((id: string, done: boolean) => {
+    setSolved(prev => {
+      if (prev.has(id) === done) return prev;
+      const next = new Set(prev);
+      if (done) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [live,setLive]=useState<import("@/lib/api").LiveState>({enabled:attempt.hands_enabled,paused:!!attempt.paused_at,hand:attempt.hand_up,edits:{},finished:false});
   const [version,setVersion]=useState(0);
   const paused=live.paused;
@@ -1002,7 +1024,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   },[attempt.id,attempt.self_study,paused,reload,hasCode]);
   const visible = perTask ? attempt.tasks.filter((t) => !t.locked) : attempt.tasks;
   const [focused, setFocused] = useState<string>();
-  const currentTask = moduleData ? visible.find((t, i) => stepFor(t.task.id, i) === step)?.task.id
+  const currentTask = moduleData ? visible[taskIndexes.indexOf(step)]?.task.id
     : perTask ? visible[0]?.task.id : focused ?? visible[0]?.task.id;
   const taskList = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -1139,10 +1161,18 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
             <h1 className="tm-compact-h1 truncate font-semibold">{attempt.title}</h1>
           </div>
           <nav aria-label="Шаги модуля" className="flex flex-wrap items-center gap-1">
-            {Array.from({length: stepCount},(_,i)=>(
-              <button key={i} aria-current={i===step?"step":undefined} onClick={()=>setStep(i)}
-                className={`grid size-8 place-items-center rounded-lg border text-sm font-medium ${i===step?"border-sky bg-sky/15 ring-1 ring-sky":"border-line bg-muted hover:border-sky"}`}>{i+1}</button>
-            ))}
+            {Array.from({length: stepCount}, (_, i) => {
+              const task = attempt.tasks[taskIndexes.indexOf(i)];
+              const done = task && solved.has(task.task.id);
+              return (
+                <button key={i} aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}
+                  aria-label={`Подраздел ${i+1}${done ? ", выполнен" : ""}`}
+                  className={`grid size-8 cursor-pointer place-items-center rounded-lg border text-sm font-medium ${done
+                    ? "border-ok/50 bg-ok/15 text-ok hover:bg-ok/20"
+                    : i === step ? "border-sky bg-sky/15" : "border-line bg-muted hover:border-sky"
+                  } ${i === step ? "ring-2 ring-sky ring-offset-1 ring-offset-surface" : ""}`}>{i+1}</button>
+              );
+            })}
           </nav>
         </div>
       )}
@@ -1178,12 +1208,18 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
         </div>
       )}
       {error && <Alert>{error}</Alert>}
-      {moduleData?.materials.filter(m => m.kind !== "task" && (!numbered || m.step === steps[step])).map((m,i) =>
-        <MaterialView key={m.id ?? `${step}-${i}`} material={m} numbered={numbered} embedded lesson />
-      )}
+      {lessons.map((m, i) => {
+        if (m.kind === "task" || (numbered && m.step !== steps[step])) return null;
+        return (
+          <details key={m.id ?? i} open={!m.collapsed_by_default} className="overflow-hidden rounded-xl border border-brand/30 bg-surface">
+            <summary className="cursor-pointer bg-brand/5 px-3 py-2 text-sm font-semibold">{m.title || "Теория"}</summary>
+            <div className="border-t border-brand/20 px-3.5 py-2.5"><Markdown text={m.body} compact /></div>
+          </details>
+        );
+      })}
       <ol ref={taskList} className="space-y-4">
         {visible.map((item, i) => (
-          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step!==stepFor(item.task.id,i)} className="tm-side-row">
+          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step !== taskIndexes[i]} className="tm-side-row">
             <div className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
             {item.task.type==="code" && !moduleData && <TaskHead item={item} n={firstNumber+i}/>}
             {item.task.type!=="code" && (
@@ -1196,22 +1232,23 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
               </details>}
             </div>)}
             <AnswerInput
-              active={!moduleData || step===stepFor(item.task.id,i)}
+              active={!moduleData || step === taskIndexes[i]}
               lesson={!!moduleData}
               remote={live.edits[item.task.id]}
               item={item}
               attemptId={attempt.id}
               onSave={(answer, fileIds,rev) => saveAnswer(item.task.id, answer, fileIds,rev)}
+              onProgress={onProgress}
               onStateChange={handleStateChange}
               registerFlusher={registerFlusher}
             />
             </div>
-            {!attempt.proctoring && !paused && (!moduleData || (step === stepFor(item.task.id,i) && item.task.type !== "code")) && <AdSlot format="side" />}
+            {!attempt.proctoring && !paused && (!moduleData || (step === taskIndexes[i] && item.task.type !== "code")) && <AdSlot format="side" />}
           </li>
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        {moduleData && step+1<stepCount ? <Button onClick={()=>setStep(step+1)}>Следующий шаг →</Button> : perTask && !last ? (
+        {perTask && !last ? (
           <Button
             loading={busy}
             onClick={() => {

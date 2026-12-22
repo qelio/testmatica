@@ -129,7 +129,8 @@ async def test_consents_on_first_login(client, files):
     # Ученик, созданный педагогом, — окно согласия при первом входе; без галочек дальше нельзя.
     creds = (await client.post("/internal/managed-students", json={"teacher_id": str(uuid4()), "last_name": "Иванов", "first_name": "Петя"}, headers=H)).json()
     pupil = auth((await client.post("/auth/login", json={"identifier": creds["login"], "password": creds["password"]})).json())
-    assert (await client.get("/me", headers=pupil)).json()["consent_required"] is True
+    first = (await client.get("/me", headers=pupil)).json()
+    assert first["consent_required"] and first["previous_by_representative"] is None
     bad = await client.post("/me/consents", json={"accept_terms": True, "consent_pdn": False}, headers=pupil)
     assert bad.status_code == 422
     ok = await client.post("/me/consents", json={"accept_terms": True, "consent_pdn": True, "by_representative": True},
@@ -214,3 +215,20 @@ async def test_plus_pet(client, monkeypatch):
     expected = pet | {"visible": False, "days": 16}
     assert (await client.post("/plus/pet/visit", headers=me)).json() == expected
     assert (await client.post("/plus/pet/visit", headers=me)).json() == expected
+
+
+@pytest.mark.parametrize("parent", [False, True])
+async def test_updated_terms_remember_signer(client, monkeypatch, parent):
+    from app.legal import CURRENT, TERMS
+
+    await register(client, "renew@example.com")
+    headers = auth(await login(client, "renew@example.com"))
+    async with db.engine.begin() as conn:
+        await conn.execute(text("UPDATE consents SET by_representative=:parent"), {"parent": parent})
+    monkeypatch.setitem(CURRENT, TERMS, "2099-01-01")
+    update = (await client.get("/me", headers=headers)).json()
+    assert update["consent_required"] and update["previous_by_representative"] is parent
+    body = {"accept_terms": True, "consent_pdn": True, "by_representative": parent}
+    response = await client.post("/me/consents", json=body, headers=headers)
+    assert response.json()["consent_required"] is False
+    assert (await events("identity.user.consented"))[-1]["data"]["by_representative"] is parent

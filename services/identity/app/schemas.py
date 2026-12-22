@@ -89,6 +89,7 @@ class UserOut(BaseModel):
     managed: bool = Field(False, description="Аккаунт создал педагог — логин и пароль он же и выдаёт")
     two_factor_required: bool = Field(False, description="2FA нельзя выключить (модераторы и администраторы)")
     avatar_url: str | None = None
+    previous_by_representative: bool | None = None
     consent_required: bool = Field(False, description="Нужно принять соглашение и дать согласие на обработку ПД (текущие редакции)")
     email_codes: bool = Field(True, description="Письма с кодами работают; false — вход с кодом, смена email и сброс пароля «скоро»")
 

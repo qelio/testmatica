@@ -89,7 +89,10 @@ async def _out(session: AsyncSession, user: User) -> UserOut:
             url = (found.get(str(user.avatar_file_id)) or {}).get("url")
         except ApiError:
             url = None  # media недоступен — страница откроется без фото
-    return UserOut.of(user, avatar_url=url, consent_required=await legal_consents.required(session, user.id))
+    result = UserOut.of(user, avatar_url=url, consent_required=await legal_consents.required(session, user.id))
+    if result.consent_required:
+        result.previous_by_representative = await legal_consents.previous_signer(session, user.id)
+    return result
 
 
 def _check_password_or_fail(user: User, password: str) -> None:

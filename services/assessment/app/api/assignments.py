@@ -1,7 +1,6 @@
 """Назначение тестов (просто тест, на дом, на уроке) и их прохождение учениками."""
 
 import random
-from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -913,14 +912,23 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
     tasks = {x.id: x for x in (await session.execute(select(Task).where(Task.id.in_([UUID(i) for i in t.task_order])))).scalars()}
     drafts = {d.task_id: d for d in (await session.execute(select(AttemptAnswer).where(AttemptAnswer.attempt_id == t.id))).scalars()}
     subs = await attempts.latest_submissions(session, t.id) if submitted else {}
-    # В снимке хранятся только идентификаторы. Ссылки подписываются заново при открытии урока.
-    lesson = deepcopy(a.module_session)
-    if lesson:
+    # В старых снимках есть файлы и ссылки. В уроке доступны только задания и текстовая теория.
+    lesson = None
+    if a.module_session:
+        lesson = {key: a.module_session.get(key) for key in ("course_title", "section_title", "layout")}
         lesson["practice"] = True
-    attachments = [m["file"] for m in lesson["materials"] if m.get("file")] if lesson else []
-    urls = await _file_urls([*subs.values(), *[_Files(d.files) for d in drafts.values()], _Files(attachments)])
-    for attachment in attachments:
-        attachment["url"] = urls.get(attachment["id"])
+        lesson["materials"] = []
+        for m in a.module_session["materials"]:
+            step = m.get("step", 0)
+            if m.get("task_id"):
+                lesson["materials"].append({"kind": "task", "task_id": m["task_id"], "step": step})
+            elif m.get("kind") in ("card", "text"):
+                lesson["materials"].append({
+                    "id": m.get("id"), "kind": m["kind"], "step": step,
+                    "title": m.get("title", ""), "body": m.get("body", ""),
+                    "collapsed_by_default": m.get("collapsed_by_default", False),
+                })
+    urls = await _file_urls([*subs.values(), *[_Files(d.files) for d in drafts.values()]])
     points = {i["task_id"]: i["points"] for i in attempts.items_for(a, t.student_id)}
     with_file = attempts.solution_tasks(a, t.student_id)
     checks = await _checks(session, t.id)

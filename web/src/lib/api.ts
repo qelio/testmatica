@@ -19,6 +19,7 @@ export type UserInfo = PersonName & {
   avatar_url?: string | null;
   /** Нужно принять соглашение и дать согласие на обработку ПД (текущие редакции) — окно при входе. */
   consent_required?: boolean;
+  previous_by_representative?: boolean | null;
   /** false — почтового сервера пока нет: вход с кодом, смена email и сброс пароля «скоро». */
   email_codes?: boolean;
 };
@@ -972,6 +973,7 @@ export type Material = {
   file: { id: string; filename: string; mime: string; size: number | null; url: string | null } | null;
   task_id: string | null;
   step_id: string | null;
+  module_wide?: boolean;
   collapsed_by_default: boolean;
   solved: boolean;
   position_sec: number;
@@ -1040,7 +1042,7 @@ export const content = {
   deleteModuleStep: (id: string, stepId: string) => api<void>(`${CT}/modules/${id}/steps/${stepId}`, { method: "DELETE" }),
   addMaterial: (
     moduleId: string,
-    data: { kind: MaterialKind; title?: string; body?: string; file_id?: string | null; url?: string | null; task_id?: string | null; step_id?: string | null; collapsed_by_default?: boolean },
+    data: { kind: MaterialKind; module_wide?: boolean; title?: string; body?: string; file_id?: string | null; url?: string | null; task_id?: string | null; step_id?: string | null; collapsed_by_default?: boolean },
   ) =>
     api<Material>(`${CT}/modules/${moduleId}/materials`, { method: "POST", body: data }),
   updateMaterial: (id: string, data: { title?: string; body?: string; url?: string; step_id?: string | null; collapsed_by_default?: boolean }) =>
@@ -1586,7 +1588,16 @@ export type Attempt = {
   paused_at: string | null;
   hands_enabled: boolean;
   hand_up: boolean;
-  module_session?: {practice?:boolean;course_title:string; section_title:string; layout:string; materials:(Material & {step:number})[]} | null;
+  module_session?: {
+    practice?: boolean;
+    course_title: string;
+    section_title: string;
+    layout: string;
+    materials: (
+      | { kind: "task"; task_id: string; step: number }
+      | { kind: "text" | "card"; id: string | null; title: string; body: string; step: number; collapsed_by_default: boolean }
+    )[];
+  } | null;
   id: string;
   assignment_id: string;
   /** Самостоятельное прохождение: без проверки педагогом. */
@@ -1733,6 +1744,8 @@ export const assessment = {
     return api<QuizSummary[]>(`${AS}/tests?${qs}`);
   },
   test: (id: string) => api<Quiz>(`${AS}/tests/${id}`),
+  attachTest: (testId: string, moduleId: string) =>
+    api<void>(`${AS}/tests/${testId}/module/${moduleId}`, { method: "POST" }),
   createTest: (data: QuizInput) => api<Quiz>(`${AS}/tests`, { method: "POST", body: data }),
   updateTest: (id: string, data: QuizInput) => api<Quiz>(`${AS}/tests/${id}`, { method: "PUT", body: data }),
   deleteTest: (id: string) => api<void>(`${AS}/tests/${id}`, { method: "DELETE" }),

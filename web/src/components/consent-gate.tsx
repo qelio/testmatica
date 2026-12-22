@@ -20,13 +20,16 @@ export function ConsentGate() {
   const [error, setError] = useState<string>();
   if (!user?.consent_required) return null;
   const student = user.roles.includes("student") && user.roles.length === 1;
-  const ready = terms && pdn && (!student || age !== null);
+  const first = user.previous_by_representative == null;
+  const askAge = student && first;
+  const parent = first ? age === "parent" : user.previous_by_representative === true;
+  const ready = terms && pdn && (!askAge || age !== null);
 
   async function accept() {
     setBusy(true);
     setError(undefined);
     try {
-      setUser(await identity.giveConsents(age === "parent"));
+      setUser(await identity.giveConsents(parent));
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -52,16 +55,16 @@ export function ConsentGate() {
             <ShieldCheck size={24} aria-hidden />
           </span>
           <h2 id="consent-title" className="text-lg font-semibold">
-            {user.managed ? "Добро пожаловать в ТестМатику!" : "Документы обновились"}
+            {first && user.managed ? "Добро пожаловать в ТестМатику!" : "Документы обновились"}
           </h2>
         </div>
         <p className="text-sm text-fg-soft">
-          {user.managed
+          {first && user.managed
             ? "Аккаунт тебе создал педагог. Прежде чем начать, нужно принять правила платформы и дать согласие на обработку данных — оценок, ответов, сообщений."
             : "Чтобы продолжить, примите пользовательское соглашение и дайте согласие на обработку персональных данных."}
         </p>
         {error && <Alert>{error}</Alert>}
-        {student && (
+        {askAge && (
           <fieldset className="space-y-2 rounded-xl bg-muted/60 p-3 text-sm">
             <legend className="sr-only">Возраст</legend>
             <label className="flex items-start gap-2.5">
@@ -76,12 +79,12 @@ export function ConsentGate() {
         )}
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-brand" />
-          <span>Принимаю {doc("/legal/terms", "пользовательское соглашение")}</span>
+          <span>{parent ? "Как законный представитель принимаю" : "Принимаю"} {doc("/legal/terms", "пользовательское соглашение")}</span>
         </label>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={pdn} onChange={(e) => setPdn(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-brand" />
           <span>
-            Даю {doc("/legal/consent", "согласие на обработку персональных данных")} на условиях {doc("/legal/privacy", "политики")}
+            {parent ? "Как законный представитель даю" : "Даю"} {doc("/legal/consent", "согласие на обработку персональных данных")} на условиях {doc("/legal/privacy", "политики")}
           </span>
         </label>
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

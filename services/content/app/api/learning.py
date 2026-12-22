@@ -121,7 +121,7 @@ async def progress_report(
         await session.execute(
             select(Material, Node.title)
             .join(Node, Node.id == Material.module_id)
-            .where(Material.course_id == course.id)
+            .where(Material.course_id == course.id, ~Material.module_wide)
             .order_by(Node.position, Material.position)
         )
     ).all()
@@ -129,7 +129,7 @@ async def progress_report(
     if students:
         rows = await session.execute(
             select(MaterialProgress.user_id, MaterialProgress.material_id).where(
-                MaterialProgress.course_id == course.id, MaterialProgress.user_id.in_(students)
+                MaterialProgress.material_id.in_([m.id for m, _ in materials]), MaterialProgress.user_id.in_(students)
             )
         )
         for uid, mid in rows.all():

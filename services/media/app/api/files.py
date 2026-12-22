@@ -36,7 +36,16 @@ def _avatar_signature(file_id: UUID, expires: int) -> str:
     return hmac.digest(settings.internal_token.encode(), payload, "sha256").hex()
 
 
+def _document_signature(file_id: UUID, expires: int) -> str:
+    payload = f"media:document:{file_id}:{expires}".encode()
+    return hmac.digest(settings.internal_token.encode(), payload, "sha256").hex()
+
+
 async def download_url(f: StoredFile) -> str:
+    if f.purpose == "material" and extension(f.filename) in DOCUMENTS:
+        expires = int(time()) + settings.url_ttl_seconds
+        signature = _document_signature(f.id, expires)
+        return f"{settings.root_path}/files/{f.id}/document?expires={expires}&signature={signature}"
     if f.purpose not in ("avatar", "avatar_motion"):
         return await storage.presigned_url(f.key, f.filename, f.mime)
     # При повторных запросах профиля сохраняем URL в пределах пятиминутного окна.
@@ -46,6 +55,31 @@ async def download_url(f: StoredFile) -> str:
     expires = int(time()) // window * window + ttl
     signature = _avatar_signature(f.id, expires)
     return f"{settings.root_path}/files/{f.id}/avatar?expires={expires}&signature={signature}"
+
+
+@router.get("/{file_id}/document", response_class=Response)
+async def document(
+    file_id: UUID, expires: int, signature: str, download: bool = False, session: AsyncSession = Depends(db.session)
+) -> Response:
+    """Презентации и документы через домен сайта, включая школьные сети без доступа к S3."""
+    if expires <= int(time()) or not hmac.compare_digest(signature.encode(), _document_signature(file_id, expires).encode()):
+        raise ApiError(403, "invalid_document_url", "Обновите страницу для получения новой ссылки")
+    f = await session.get(StoredFile, file_id)
+    if not f or f.status != "ready" or f.purpose != "material" or extension(f.filename) not in DOCUMENTS:
+        raise ApiError(404, "file_not_found", "Документ не найден")
+    inline = not download and f.mime == "application/pdf"
+    disposition = "inline" if inline else "attachment"
+    return StreamingResponse(
+        storage.stream_content(f.key),
+        media_type="application/pdf" if inline else "application/octet-stream",
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(safe_filename(f.filename))}",
+            "Content-Length": str(f.size),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "frame-ancestors 'self'",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/{file_id}/avatar", response_class=Response)

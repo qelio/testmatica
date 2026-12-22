@@ -189,3 +189,17 @@ async def test_avatar_links(client, monkeypatch):
         assert (await client.get(path.replace(f["id"], str(uuid4())))).status_code == 403
     monkeypatch.setattr(files, "time", lambda: 10**10)
     assert (await client.get(path)).status_code == 403
+
+
+async def test_material_pdf_preview_and_download(client):
+    user = uuid4()
+    data = b"%PDF-1.4 example"
+    f = (await upload(client, user, "Слайды.pdf", data, purpose="material")).json()
+    url = (await client.get(f"/files/{f['id']}", headers=bearer(user))).json()["url"].removeprefix(settings.root_path)
+    preview = await client.get(url)
+    assert preview.content == data and preview.headers["content-type"] == "application/pdf"
+    assert preview.headers["content-disposition"].startswith("inline;")
+    download = await client.get(url + "&download=true")
+    assert download.content == data and download.headers["content-disposition"].startswith("attachment;")
+    assert (await client.get(url + "x")).status_code == 403
+    assert (await client.get(url.replace(f["id"], str(uuid4())))).status_code == 403

@@ -30,3 +30,12 @@ async def required(session: AsyncSession, user_id: UUID) -> bool:
         select(Consent.type, Consent.version).where(Consent.user_id == user_id)
     )).all())
     return any((kind, version) not in rows for kind, version in CURRENT.items())
+
+
+async def previous_signer(session: AsyncSession, user_id: UUID) -> bool | None:
+    """Нет прежнего согласия — при первом входе ученику нужно выбрать, кто его даёт."""
+    return await session.scalar(
+        select(Consent.by_representative)
+        .where(Consent.user_id == user_id, Consent.type.in_(CURRENT))
+        .order_by(Consent.accepted_at.desc(), Consent.id.desc()).limit(1)
+    )
