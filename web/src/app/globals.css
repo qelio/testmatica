@@ -5,6 +5,8 @@
 :root {
   color-scheme: light;
   --bg: #f5f7f0;
+  --kumir-bg: #1e2430;
+  --kumir-fg: #e5e9f0;
   --surface: #ffffff;
   --muted: #eaf0e3;
   --line: #dce4da;
@@ -1134,3 +1136,13 @@ select:not([multiple]):not([size]) {
   }
   .tm-placement-side { display: block; align-self: stretch; }
 }
+
+/* Редактор Робота сохраняет тёмную палитру независимо от темы задания. */
+.tm-kumir .cm-editor { resize: vertical; overflow: hidden; background: var(--kumir-bg); color: var(--kumir-fg); }
+.tm-kumir .cm-editor .cm-scroller { font-family: var(--font-mono); font-size: 0.875rem; line-height: 1.5rem; }
+.tm-kumir .cm-editor .cm-content { padding-block: 0.75rem; }
+.tm-kumir .cm-editor .cm-line { padding-inline: 0.75rem; }
+.tm-kumir .cm-editor .cm-gutters { background: var(--color-code-panel); color: var(--color-code-label); }
+.tm-kumir .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 2.5rem; padding-inline: 0.5rem; }
+.tm-kumir .cm-editor .tm-kumir-step { background: color-mix(in srgb, var(--mint) 22%, transparent); }
+.tm-kumir .cm-editor .tm-kumir-error { background: color-mix(in srgb, var(--danger) 24%, transparent); }

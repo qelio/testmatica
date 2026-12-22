@@ -169,6 +169,8 @@ const COMMANDS: Record<string, "right" | "left" | "up" | "down" | "paint"> = {
   закрасить: "paint",
 };
 
+export const ROBOT_COMMANDS = Object.keys(COMMANDS);
+
 function parseProgram(source: string): StmtNode[] {
   const lines: { line: number; text: string }[] = [];
   source.split(/\r?\n/).forEach((raw, i) => {

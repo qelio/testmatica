@@ -3,9 +3,11 @@
 import { CheckCircle2, Pause, Play, RotateCcw, SkipForward, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { KumirEditor } from "./kumir-editor";
 import { RobotCanvas } from "@/components/robot/robot-canvas";
 import {
   DEFAULT_KUMIR_STARTER,
+  ROBOT_COMMANDS,
   type RobotConfig,
   type RobotField,
   type RobotRunResult,
@@ -18,8 +20,6 @@ const SPEEDS = [
   { label: "2×", ms: 160 },
   { label: "4×", ms: 65 },
 ];
-
-const QUICK_COMMANDS = ["вправо", "влево", "вверх", "вниз", "закрасить"];
 
 /** Интерактивный тренажёр Исполнителя Робот (Кумир): поле, пошаговая отладка, редактор и проверка. */
 export function RobotWorkspace({
@@ -139,7 +139,6 @@ export function RobotWorkspace({
     resetScene();
   }
 
-  const codeLines = code.split("\n");
   const highlightLine = currentStep.line > 0 ? currentStep.line : finished && run?.errorLine ? run.errorLine : 0;
 
   return (
@@ -250,7 +249,7 @@ export function RobotWorkspace({
 
       {/* Правая колонка: редактор Кумира с подсветкой строки + быстрые команды */}
       <div className="flex flex-col space-y-2.5 lg:col-span-6">
-        <div className="overflow-hidden rounded-2xl border border-line bg-[#1e2430] text-[#e5e9f0]">
+        <div className="overflow-hidden rounded-2xl border border-line bg-(--kumir-bg) text-(--kumir-fg) scheme-dark">
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2">
             <span className="font-mono text-xs text-white/75">&lt;/&gt; Кумир · Робот</span>
             {onSubmit && (
@@ -266,45 +265,21 @@ export function RobotWorkspace({
             )}
           </div>
 
-          <div className="relative flex font-mono text-sm leading-6">
-            {/* Номера строк с подсветкой текущей строки при отладке */}
-            <div
-              aria-hidden
-              className="w-10 shrink-0 border-r border-white/10 bg-black/20 py-3 pr-2 text-right text-xs text-white/35 select-none"
-            >
-              {codeLines.map((_, i) => {
-                const ln = i + 1;
-                const active = highlightLine === ln;
-                return (
-                  <div
-                    key={ln}
-                    className={`h-6 leading-6 ${
-                      active ? (crashed || (finished && run && !run.ok) ? "font-bold text-rose-400" : "font-bold text-emerald-400") : ""
-                    }`}
-                  >
-                    {ln}
-                  </div>
-                );
-              })}
-            </div>
-            <textarea
-              value={code}
-              onChange={(e) => {
-                onChange(e.target.value);
-                if (run) resetScene();
-              }}
-              spellCheck={false}
-              rows={Math.max(10, codeLines.length + 1)}
-              className="min-h-[240px] w-full resize-y bg-transparent p-3 font-mono text-sm leading-6 text-[#e5e9f0] outline-none"
-              placeholder={DEFAULT_KUMIR_STARTER}
-            />
-          </div>
+          <KumirEditor
+            code={code}
+            line={highlightLine}
+            failed={!!(finished && run && !run.ok)}
+            onChange={(next) => {
+              onChange(next);
+              if (run) resetScene();
+            }}
+          />
         </div>
 
         {/* Быстрая вставка команд Кумира */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] text-fg-soft">Команды:</span>
-          {QUICK_COMMANDS.map((cmd) => (
+          {ROBOT_COMMANDS.map((cmd) => (
             <button
               key={cmd}
               type="button"
