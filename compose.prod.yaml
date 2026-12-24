@@ -89,7 +89,7 @@ services:
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
       # Русская сортировка (как ru_RU.UTF-8 в Managed PostgreSQL): «Ё» после «Е», строчные вместе с заглавными.
       POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=ru-RU --encoding=UTF8
-      SERVICE_DATABASES: &pg-databases identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
+      SERVICE_DATABASES: &pg-databases proctoring identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
       PG_PASSWORD_IDENTITY: ${PG_PASSWORD_IDENTITY:?}
       PG_PASSWORD_NOTIFICATION: ${PG_PASSWORD_NOTIFICATION:?}
       PG_PASSWORD_AUDIT: ${PG_PASSWORD_AUDIT:?}
@@ -99,6 +99,7 @@ services:
       PG_PASSWORD_CHAT: ${PG_PASSWORD_CHAT:?}
       PG_PASSWORD_MEDIA: ${PG_PASSWORD_MEDIA:?}
       PG_PASSWORD_CONTENT: ${PG_PASSWORD_CONTENT:?}
+      PG_PASSWORD_PROCTORING: ${PG_PASSWORD_PROCTORING:?}
       PG_PASSWORD_MODERATION: ${PG_PASSWORD_MODERATION:?}
       PG_PASSWORD_ASSESSMENT: ${PG_PASSWORD_ASSESSMENT:?}
       PG_PASSWORD_MARKETPLACE: ${PG_PASSWORD_MARKETPLACE:?}
@@ -355,12 +356,118 @@ services:
       - traefik.http.middlewares.moderation-strip.stripprefix.prefixes=/api/moderation
       - traefik.http.services.moderation.loadbalancer.server.port=8000
 
+  proctoring:
+    <<: *python-service
+    image: ${REGISTRY:?}/proctoring:${TAG:-latest}
+    environment: &proctoring-env
+      <<: *python-env
+      ROOT_PATH: /api/proctoring
+      AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
+      DATABASE_URL: postgresql+asyncpg://proctoring:${PG_PASSWORD_PROCTORING:?}@postgres:5432/proctoring
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.proctoring.rule=PathPrefix(`/api/proctoring`) && !PathPrefix(`/api/proctoring/internal`)
+      - traefik.http.routers.proctoring.middlewares=proctoring-strip,api-ratelimit@docker
+      - traefik.http.middlewares.proctoring-strip.stripprefix.prefixes=/api/proctoring
+      - traefik.http.services.proctoring.loadbalancer.server.port=8000
+
+  proctoring-cpu:
+    image: ${REGISTRY:?}/proctoring:${TAG:-latest}
+    command: ["python", "-m", "app.worker"]
+    environment: *proctoring-env
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - proctoring
+      - media
+      - assessment
+      - video
+    volumes:
+      - cpu-scratch:/tmp
+    logging: *logging
+
+  proctoring-analysis:
+    image: ${REGISTRY:?}/proctoring:${TAG:-latest}
+    command: ["python", "-m", "app.analyzer"]
+    environment:
+      <<: *proctoring-env
+      PROCTORING_MODE: "${PROCTORING_MODE:-off}"
+      PROCTORING_VLLM_URL: "${PROCTORING_VLLM_URL:-}"
+      PROCTORING_VLLM_MODEL: "${PROCTORING_VLLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct-AWQ}"
+      PROCTORING_VLLM_KEY: "${PROCTORING_VLLM_KEY:-}"
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - proctoring
+      - media
+      - assessment
+      - video
+    logging: *logging
+
+  proctoring-watchdog:
+    profiles: ["immers"]
+    image: ${REGISTRY:?}/proctoring:${TAG:-latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "app.gpu_guard"]
+    environment: &immers-env
+      IMMERS_PROJECT_ID: "${IMMERS_PROJECT_ID:-}"
+      IMMERS_OWNER: "${IMMERS_OWNER:-}"
+      IMMERS_APP_ID: "${IMMERS_APP_ID:-}"
+      IMMERS_APP_SECRET: "${IMMERS_APP_SECRET:-}"
+      IMMERS_USER: "${IMMERS_USER:-}"
+      IMMERS_PASSWORD: "${IMMERS_PASSWORD:-}"
+      IMMERS_IMAGE_ID: "${IMMERS_IMAGE_ID:-}"
+      IMMERS_FLAVOR_ID: "${IMMERS_FLAVOR_ID:-}"
+      IMMERS_NETWORK_ID: "${IMMERS_NETWORK_ID:-}"
+      IMMERS_KEY_NAME: "${IMMERS_KEY_NAME:-}"
+      IMMERS_HOUR_KOP: "${IMMERS_HOUR_KOP:-0}"
+      IMMERS_EXTRAS_KOP: "${IMMERS_EXTRAS_KOP:-0}"
+      IMMERS_LIMIT_KOP: "${IMMERS_LIMIT_KOP:-0}"
+      IMMERS_MAX_MINUTES: "${IMMERS_MAX_MINUTES:-60}"
+      IMMERS_BUDGET_CONFIRMED: "${IMMERS_BUDGET_CONFIRMED:-false}"
+    volumes:
+      - gpu-watch:/tmp
+
+  proctoring-gpu:
+    profiles: ["immers"]
+    image: ${REGISTRY:?}/proctoring:${TAG:-latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "app.gpu"]
+    environment:
+      <<: [*proctoring-env, *immers-env]
+      PROCTORING_MODE: "${PROCTORING_MODE:-off}"
+      PROCTORING_VLLM_URL: "${PROCTORING_VLLM_URL:-}"
+      PROCTORING_VLLM_MODEL: "${PROCTORING_VLLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct-AWQ}"
+      PROCTORING_VLLM_KEY: "${PROCTORING_VLLM_KEY:-}"
+    depends_on:
+      - proctoring-analysis
+      - proctoring-watchdog
+    volumes:
+      - gpu-watch:/tmp:ro
+
   assessment:
     <<: *python-service
     image: ${REGISTRY:?}/assessment:${TAG:-latest}
     environment:
       <<: *python-env
       ROOT_PATH: /api/assessment
+      AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       DATABASE_URL: postgresql+asyncpg://assessment:${PG_PASSWORD_ASSESSMENT:?}@postgres:5432/assessment
       WEB_BASE_URL: https://${DOMAIN:?}
     networks: [default, sandbox]
@@ -422,7 +529,10 @@ services:
       S3_BUCKET: ${S3_BUCKET_RECORDINGS:?}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    volumes: [recording-spool:/spool]
     depends_on:
+      recording-init:
+        condition: service_completed_successfully
       <<: *python-depends
       livekit:
         condition: service_started
@@ -521,6 +631,13 @@ services:
       - traefik.http.services.livekit.loadbalancer.server.port=7880
 
   # Запись занятий: headless Chrome собирает «сетку» комнаты в MP4 и кладёт в Object Storage.
+  recording-init:
+    image: postgres:17-alpine
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-ec", "mkdir -p /spool/ready && chown 1001:1000 /spool/ready && chmod 2770 /spool/ready"]
+    volumes: [recording-spool:/spool]
+
   egress:
     image: livekit/egress:v1.10
     restart: unless-stopped
@@ -541,16 +658,11 @@ services:
           web_cpu_cost: 1.0
           track_composite_cpu_cost: 0.5
           track_cpu_cost: 0.25
-        storage:
-          s3:
-            access_key: ${S3_ACCESS_KEY:?}
-            secret: ${S3_SECRET_KEY:?}
-            region: ${S3_REGION:?}
-            endpoint: ${S3_ENDPOINT:?}
-            bucket: ${S3_BUCKET_RECORDINGS:?}
-            force_path_style: true
     cap_add: [SYS_ADMIN]  # песочница Chrome
+    volumes: [recording-spool:/spool]
     depends_on:
+      recording-init:
+        condition: service_completed_successfully
       livekit:
         condition: service_started
 
@@ -574,6 +686,9 @@ networks:
     internal: true
 
 volumes:
+  recording-spool:
+  gpu-watch:
+  cpu-scratch:
   pg-data:
   pg-backups:
   letsencrypt:

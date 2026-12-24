@@ -40,7 +40,14 @@ async def url(key: str, filename: str, download: bool) -> str:
     async with _client(settings.s3_public_endpoint) as s3:
         return await s3.generate_presigned_url(
             "get_object",
-            Params={"Bucket": settings.s3_bucket, "Key": key, "ResponseContentType": "video/mp4",
+            Params={"Bucket": settings.s3_bucket, "Key": key, "ResponseContentType": "video/webm" if key.endswith(".webm") else "video/mp4",
                     "ResponseContentDisposition": disposition},
             ExpiresIn=settings.url_ttl_seconds,
         )
+
+
+async def cpu_url(key: str, ttl: int) -> str:
+    """Короткая ссылка только для чтения конкретного фрагмента внутри сети."""
+    async with _client(settings.s3_endpoint) as s3:
+        return await s3.generate_presigned_url(
+            "get_object", Params={"Bucket": settings.s3_bucket, "Key": key}, ExpiresIn=ttl)

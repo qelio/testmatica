@@ -45,7 +45,8 @@ export default function AttemptPage() {
         </Alert>
       )}
       {attempt.data.proctoring && !teacher && attempt.data.status === "in_progress" ? (
-        <ProctorGuard attemptId={attempt.data.id} assignmentId={attempt.data.assignment_id}>
+        <ProctorGuard attemptId={attempt.data.id} assignmentId={attempt.data.assignment_id}
+          aiProctoring={!!attempt.data.ai_proctoring}>
           <AttemptView attempt={attempt.data} teacher={teacher} reload={attempt.reload} />
         </ProctorGuard>
       ) : (

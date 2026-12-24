@@ -1,5 +1,5 @@
 """Работы класса у всех его педагогов (решение №61): владелец класса и коллеги с правом «Работы класса» видят и
-ведут любую работу, выданную классу, — ход вживую, проверка, результаты, — кто бы её ни назначил."""
+ведут любую работу, выданную классу, — ход вживую, проверка, результаты, — кто бы её ни назначил. Исключение — закрытый пилот ИИ-прокторинга."""
 
 import logging
 from uuid import UUID
@@ -26,7 +26,7 @@ async def can_run(a: Assignment, p: Principal) -> bool:
 
 async def runs(a: Assignment, user_id: UUID) -> bool:
     """То же по id пользователя (прокторинг: video знает только его): доступ к классу есть только у педагогов."""
-    if a.target_type != "group" or a.teacher_id == user_id:
+    if a.ai_proctoring or a.target_type != "group" or a.teacher_id == user_id:
         return False
     return await runs_class(a.target_id, user_id)
 
@@ -44,7 +44,7 @@ async def runs_class(group_id: UUID, user_id: UUID) -> bool:
 
 async def watchers(a: Assignment) -> list[str]:
     """Кому ещё показывать ход работы вживую: педагоги класса с этим правом, кроме автора. Ошибка — никому."""
-    if a.target_type != "group":
+    if a.ai_proctoring or a.target_type != "group":
         return []
     try:
         info = await classroom.get(f"/internal/groups/{a.target_id}", params={"teacher_id": str(a.teacher_id)})

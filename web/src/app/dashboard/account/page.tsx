@@ -1,5 +1,6 @@
 "use client";
 
+import { AiConsentPanel } from "@/components/ai-consent";
 import { AdvertisingSettings } from "@/components/rsya";
 
 import { PersonAvatar } from "@/components/person-avatar";
@@ -49,6 +50,7 @@ export default function AccountPage() {
       <div id="email" className="scroll-mt-20"><EmailBlock user={user} onChanged={setUser} /></div>
       <div id="security" className="scroll-mt-20"><TwoFactorBlock user={user} onChanged={setUser} /></div>
       <PasswordBlock />
+      {user.roles.includes("student") && <AiConsentPanel />}
       <AdvertisingSettings />
       {user.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin") && <ClaudeConnect />}
     </div>

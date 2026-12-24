@@ -39,3 +39,17 @@ async def previous_signer(session: AsyncSession, user_id: UUID) -> bool | None:
         .where(Consent.user_id == user_id, Consent.type.in_(CURRENT))
         .order_by(Consent.accepted_at.desc(), Consent.id.desc()).limit(1)
     )
+
+
+# Добровольный документ не входит в CURRENT и не блокирует вход.
+AI_KIND = "ai_proctoring"
+AI_VERSION = "1"
+
+
+async def ai_status(session: AsyncSession, user_id: UUID) -> dict:
+    row = await session.scalar(select(Consent).where(
+        Consent.user_id == user_id, Consent.type == AI_KIND, Consent.version == AI_VERSION,
+        Consent.revoked_at.is_(None),
+    ).order_by(Consent.accepted_at.desc()).limit(1))
+    return {"version": AI_VERSION, "consent_id": row.id if row else None,
+            "accepted_at": row.accepted_at if row else None, "by_representative": row.by_representative if row else None}

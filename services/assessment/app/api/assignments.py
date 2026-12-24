@@ -11,7 +11,7 @@ from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 from testmatica_common.plans import BASIC
 
-from .. import access, attempts, class_access, sharing, views
+from .. import access, activity, attempts, class_access, sharing, views
 from ..deps import identity, content, auth, classroom, db, media, outbox, plans, schedule
 from ..models import (
     CHECKING,
@@ -146,7 +146,14 @@ async def start_module(module_id: UUID, body: AssignIn, principal: Principal = D
     return await _issue(None, body, principal, session, module)
 
 
+@router.get("/ai-pilot")
+async def ai_pilot(principal: Principal = Depends(teacher)):
+    return {"enabled": activity.pilot(principal.user_id)}
+
+
 async def _issue(test, body, principal, session, module=None):
+    if (body.ai_proctoring or body.ai_proctoring_required) and not activity.pilot(principal.user_id):
+        raise ApiError(403, "pilot_closed", "ИИ-прокторинг доступен только участнику закрытого тестирования")
     if test and not test.items:
         raise ApiError(422, "test_empty", "Добавьте в тест хотя бы одну задачу")
     if body.target_type == "group":
@@ -200,7 +207,15 @@ async def _issue(test, body, principal, session, module=None):
             copy = copy_of(vt, theme if vt is test else await test_theme(vt, principal.user_id))
             variants.append({"test_id": str(vt.id), "test_title": vt.title, "items": copy["items"], "settings": copy["settings"]})
 
+    if body.ai_proctoring_required and not body.ai_proctoring:
+        raise ApiError(422, "ai_disabled", "Сначала включите ИИ-прокторинг")
+    if body.ai_proctoring:
+        if not body.proctoring:
+            raise ApiError(422, "screen_required", "Включите прокторинг с показом экрана")
+        await activity.snapshot(session, snapshot["items"], variants)
+
     a = Assignment(
+        ai_proctoring=body.ai_proctoring, ai_proctoring_required=body.ai_proctoring_required,
         **snapshot, teacher_id=principal.user_id, title=body.title or snapshot["test_title"], kind=LIVE if module else body.kind,
         hands_enabled=body.hands_enabled,
         target_type=body.target_type, target_id=body.target_id, target_title=target_title, lesson_id=body.lesson_id,
@@ -365,6 +380,7 @@ async def _sync_open(session: AsyncSession, a: Assignment, rows: list[Attempt]) 
 
 async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, teacher_view: bool) -> AssignmentOut:
     now = datetime.now(UTC)
+    show_ai = activity.enabled(a) and (not teacher_view or a.teacher_id == p.user_id)
     rows = a.students if teacher_view else [r for r in a.students if r.student_id == p.user_id]
     query = select(Attempt).where(Attempt.assignment_id == a.id).order_by(Attempt.number)
     if not teacher_view:
@@ -416,7 +432,8 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
         paused_at=a.paused_at, hands_enabled=a.hands_enabled, is_module=a.module_session is not None,
         id=a.id, test_id=a.test_id, title=a.title, test_title=a.test_title, grade_level=a.grade_level,
         description=a.description, kind=a.kind,
-        proctoring=a.proctoring, target_type=a.target_type,
+        ai_proctoring_required=show_ai and a.ai_proctoring_required,
+        ai_proctoring=show_ai, proctoring=a.proctoring, target_type=a.target_type,
         target_id=a.target_id, teacher_id=a.teacher_id, teacher_view=teacher_view,
         # Ученику — текущее имя из реплики («Фамилия Имя»), а не копия на момент выдачи.
         target_title=names.get(a.target_id, a.target_title) if a.target_type == "student" else a.target_title,
@@ -462,7 +479,10 @@ async def list_assignments(
         if scope == "class":
             if not target_id or not principal.has_any(ROLE_TEACHER) or not await class_access.runs_class(target_id, principal.user_id):
                 raise ApiError(404, "not_found", "Класс не найден")
-            query = select(Assignment).where(Assignment.target_type == "group")
+            query = select(Assignment).where(
+                Assignment.target_type == "group",
+                Assignment.ai_proctoring.is_(False) | (Assignment.teacher_id == principal.user_id),
+            )
         else:
             query = select(Assignment).where(Assignment.teacher_id == principal.user_id)
     else:
@@ -851,6 +871,23 @@ async def start(
             raise ApiError(409, "already_submitted", "Попытки закончились. Пройти ещё раз можно, если педагог переназначит")
         if a.proctoring and not (body and body.consent):
             raise ApiError(409, "consent_required", "Тест с прокторингом: нужно согласие на мониторинг экрана")
+        # Проверяем до запуска таймера. Без подтверждения допустим только добровольный режим.
+        if a.ai_proctoring_required and not activity.enabled(a):
+            raise ApiError(409, "pilot_closed", "ИИ-прокторинг приостановлен. Обратитесь к педагогу")
+        consent_id = body.ai_consent_id if body and activity.enabled(a) else None
+        state = await activity.consent(principal.user_id, optional=not a.ai_proctoring_required) if consent_id else {}
+        data = None
+        if consent_id and state.get("consent_id") == str(consent_id):
+            try:
+                data = await activity.snapshot(session, a.items, a.variants)
+            except ApiError as exc:
+                if a.ai_proctoring_required or exc.code != "ai_exam_only":
+                    raise
+        elif a.ai_proctoring_required:
+            raise ApiError(409, "ai_consent_required", "Для начала работы нужно действующее согласие на ИИ-прокторинг")
+        now = datetime.now(UTC)
+        if deadline and now >= deadline:
+            raise ApiError(409, "overdue", "Срок сдачи прошёл")
         settings = attempts.settings_for(a, principal.user_id)
         order = [i["task_id"] for i in attempts.items_for(a, principal.user_id)]
         rnd = random.SystemRandom()
@@ -870,6 +907,9 @@ async def start(
             task_order=order, option_orders=option_orders,
             current_started_at=now if settings.get("time_mode") == "per_task" else None,
             proctor_consent_at=now if a.proctoring else None,
+            ai_consent_id=consent_id if data else None,
+            ai_consent_version=state["version"] if data else None,
+            ai_snapshot={key: data[key] for key in order} if data else None,
         )
         session.add(current)
         await session.flush()
@@ -971,6 +1011,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
             earned=attempts._earned(sub, points.get(task_id, 1)) if submitted and (t.checked or teacher_view) else None,
         ))
     return AttemptOut(
+        ai_proctoring=bool(activity.enabled(a) and t.ai_consent_id and not submitted and not teacher_view),
         module_session=lesson, paused_at=a.paused_at, hands_enabled=a.hands_enabled, hand_up=t.hand_up,
         id=t.id, assignment_id=a.id, self_study=a.kind == SELF, title=a.title, student_id=t.student_id, number=t.number, status=t.status,
         settings=settings, started_at=t.started_at, ends_at=t.ends_at, current_index=t.current_index,
@@ -1060,6 +1101,8 @@ async def save_answer(
     incoming = body.answer.model_dump(exclude_none=True, mode="json")
     if incoming != draft.answer:
         draft.practice_correct = None
+    if activity.enabled(a):
+        activity.saved(session, t, task_id, draft.answer, incoming)
     draft.answer = incoming
     draft.files = files
     draft.updated_at = datetime.now(UTC)
@@ -1146,6 +1189,9 @@ async def check_code(
     now = datetime.now(UTC)
     draft = await session.get(AttemptAnswer, (t.id, task_id)) or AttemptAnswer(attempt_id=t.id, task_id=task_id, files=[])
     await _student_code(session, t, task_id, body.teacher_version, body.code)
+    if activity.enabled(a):
+        activity.saved(session, t, task_id, draft.answer, {"code": body.code})
+        activity.record(session, t, "code_run", task_id)
     draft.answer, draft.updated_at = {"code": body.code}, now
     session.add(draft)
     sub = Submission(task_id=task_id, student_id=t.student_id, context_type="check", context_id=t.id,
@@ -1528,3 +1574,23 @@ async def test_grants(user_id: UUID, principal: Principal = Depends(teacher), se
     rows = await session.execute(select(Test.id, Test.title).join(TestShare, TestShare.test_id == Test.id).where(
         TestShare.user_id == user_id, (Test.owner_id == principal.user_id) | (TestShare.shared_by == principal.user_id)))
     return [dict(id=tid, title=title) for tid,title in rows]
+
+
+@router.post("/attempts/{attempt_id}/activity")
+async def activity_batch(attempt_id: UUID, body: activity.Batch, principal: Principal = Depends(auth.principal),
+                         session: AsyncSession = Depends(db.session)):
+    t, a, staff = await _attempt(session, attempt_id, principal)
+    if staff or t.student_id != principal.user_id:
+        raise ApiError(403, "forbidden", "События отправляет только ученик")
+    if t.status != IN_PROGRESS or not t.ai_consent_id or not activity.enabled(a):
+        return {"enabled": False}
+    if not await activity.authorized(t):
+        return {"enabled": False}
+    # Не задерживаем сохранение ответа на время обращения к identity.
+    await session.refresh(t, with_for_update=True)
+    if not t.ai_consent_id or t.status != IN_PROGRESS:
+        return {"enabled": False}
+    if t.screen_sharing and not a.paused_at:
+        await activity.append(session, t, body)
+        await session.commit()
+    return {"enabled": True}

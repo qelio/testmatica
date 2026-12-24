@@ -1,0 +1,13 @@
+# Только для изолированного локального стенда. Адрес назначения зафиксирован в s3_link.py.
+services:
+  s3-link:
+    image: testmatica-video
+    entrypoint: ["python", "/link.py"]
+    volumes: ["./infra/load/s3_link.py:/link.py:ro"]
+    depends_on: [s3]
+  video:
+    environment:
+      S3_ENDPOINT: http://s3-link:8333
+    depends_on:
+      s3-link:
+        condition: service_started

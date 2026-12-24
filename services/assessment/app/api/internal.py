@@ -4,12 +4,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
-from .. import attempts, class_access, views
+from .. import activity, attempts, class_access, views
 from ..config import settings
 from ..deps import db
 from ..models import AUTO_TYPES, CORRECT, IN_PROGRESS, PUBLISHED, REMOVED, Assignment, Attempt, Submission, Task
@@ -97,3 +97,89 @@ async def proctoring_access(assignment_id: UUID, user_id: UUID = Query(), sessio
     if any(r.student_id == user_id for r in a.students):
         return ProctorAccess(role="student", attempt_id=open_attempts.get(user_id), **base)
     raise ApiError(404, "assignment_not_found", "Тест с прокторингом не найден")
+
+
+@router.get("/proctoring/{assignment_id}/quality")
+async def pilot_quality(assignment_id: UUID, user_id: UUID, session: AsyncSession = Depends(db.session)):
+    """Время приёма сигналов браузера. Серверные события не подтверждают связь с учеником."""
+    from ..models import ActivityEvent, AssignmentStudent
+
+    a = await session.get(Assignment, assignment_id)
+    if not a or a.teacher_id != user_id or not a.proctoring or not activity.enabled(a):
+        raise ApiError(404, "assignment_not_found", "Назначение не найдено")
+    latest = select(func.max(ActivityEvent.received_at)).where(
+        ActivityEvent.attempt_id == Attempt.id, ActivityEvent.session_id.is_not(None)).scalar_subquery()
+    rows = await session.execute(select(
+        Attempt.student_id, Attempt.id, Attempt.started_at, Attempt.screen_changed_at,
+        Attempt.ai_consent_id.is_not(None), latest,
+    ).join(AssignmentStudent, (AssignmentStudent.assignment_id == Attempt.assignment_id)
+           & (AssignmentStudent.student_id == Attempt.student_id)).where(
+        Attempt.assignment_id == assignment_id, Attempt.status == IN_PROGRESS))
+    return [dict(student_id=sid, attempt_id=tid, started_at=start, screen_changed_at=change,
+                 expected=enabled, required=a.ai_proctoring_required, received_at=last if enabled else None)
+            for sid, tid, start, change, enabled, last in rows]
+
+
+@router.get("/proctoring/pilot-students/{student_id}")
+async def pilot_student(student_id: UUID, session: AsyncSession = Depends(db.session)):
+    from ..models import AssignmentStudent
+
+    if not settings.ai_pilot_teacher_id:
+        return {"enabled": False}
+    try:
+        owner = UUID(settings.ai_pilot_teacher_id)
+    except ValueError:
+        return {"enabled": False}
+    query = select(Assignment.id).join(AssignmentStudent).where(
+        Assignment.teacher_id == owner, AssignmentStudent.student_id == student_id,
+        Assignment.ai_proctoring.is_(True), Assignment.closed_at.is_(None))
+    return {"enabled": activity.pilot(owner) and bool(await session.scalar(select(query.exists())))}
+
+
+@router.get("/proctoring/attempts/{attempt_id}/timeline")
+async def attempt_timeline(attempt_id: UUID, teacher_id: UUID, session: AsyncSession = Depends(db.session)):
+    t = await session.get(Attempt, attempt_id)
+    assignment = await session.get(Assignment, t.assignment_id) if t else None
+    if (not assignment or not activity.enabled(assignment) or t.status == IN_PROGRESS or assignment.teacher_id != teacher_id
+            or not any(m.student_id == t.student_id for m in assignment.students) or not await activity.authorized(t)):
+        raise ApiError(404, "timeline_missing", "Хронология недоступна")
+    return await activity.timeline(session, t)
+
+
+class EligibilityIn(BaseModel):
+    assignment_id: UUID
+    teacher_id: UUID
+
+
+@router.post("/proctoring/eligible-attempts")
+async def eligible_attempts(body: EligibilityIn, session: AsyncSession = Depends(db.session)):
+    """Только автор назначения. Условия и ответы для расчёта не нужны."""
+    from ..models import PROCTOR_ALERTS, ProctorEvent, SUBMITTED
+
+    a = await session.get(Assignment, body.assignment_id)
+    if not a or a.teacher_id != body.teacher_id or not a.proctoring or not activity.enabled(a):
+        raise ApiError(404, "assignment_not_found", "Назначение с ИИ-прокторингом не найдено")
+    members = {student.student_id for student in a.students}
+    alerts = set(await session.scalars(select(ProctorEvent.attempt_id).where(
+        ProctorEvent.assignment_id == a.id, ProctorEvent.kind.in_(PROCTOR_ALERTS))))
+    result = []
+    for t in await session.scalars(select(Attempt).where(
+        Attempt.assignment_id == a.id, Attempt.student_id.in_(members), Attempt.status == SUBMITTED,
+        Attempt.ai_consent_id.is_not(None)).order_by(Attempt.id)):
+        snapshot = t.ai_snapshot or {}
+        if not t.task_order or set(snapshot) != set(t.task_order):
+            continue
+        numbers = [snapshot[key]["number"] for key in t.task_order]
+        if all(1 <= n <= 27 for n in numbers):
+            result.append(dict(attempt_id=t.id, student_id=t.student_id, number=t.number, numbers=numbers,
+                               consent_id=t.ai_consent_id, started_at=t.started_at, has_alerts=t.id in alerts))
+    return result
+
+
+@router.post("/proctoring/report-access")
+async def report_access(body: EligibilityIn, session: AsyncSession = Depends(db.session)):
+    """После удаления телеметрии автор и список участников всё ещё проверяются."""
+    assignment = await session.get(Assignment, body.assignment_id)
+    if not assignment or not activity.enabled(assignment) or assignment.teacher_id != body.teacher_id:
+        raise ApiError(404, "assignment_not_found", "Назначение не найдено")
+    return [member.student_id for member in assignment.students]

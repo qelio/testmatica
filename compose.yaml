@@ -56,7 +56,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      SERVICE_DATABASES: identity notification audit classroom schedule academic chat media content moderation assessment video marketplace billing whiteboard
+      SERVICE_DATABASES: proctoring identity notification audit classroom schedule academic chat media content moderation assessment video marketplace billing whiteboard
     ports:
       - "5433:5432"
     volumes:
@@ -423,6 +423,134 @@ services:
       - traefik.http.middlewares.moderation-strip.stripprefix.prefixes=/api/moderation
       - traefik.http.services.moderation.loadbalancer.server.port=8000
 
+  proctoring:
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: { SERVICE: proctoring, DEV: "1" }
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+             --reload-dir /app/app --reload-dir /libs/platform-common/src
+             --proxy-headers --forwarded-allow-ips='*'"
+    environment: &proctoring-env
+      <<: *python-env
+      ROOT_PATH: /api/proctoring
+      AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
+      DATABASE_URL: postgresql+asyncpg://proctoring:proctoring_dev@postgres:5432/proctoring
+      TEST_DATABASE_URL: postgresql+asyncpg://proctoring:proctoring_dev@postgres:5432/proctoring_test
+    volumes:
+      - ./services/proctoring:/app
+      - *libs-volume
+    depends_on: *python-depends
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.proctoring.rule=PathPrefix(`/api/proctoring`) && !PathPrefix(`/api/proctoring/internal`)
+      - traefik.http.routers.proctoring.middlewares=proctoring-strip,api-ratelimit@docker
+      - traefik.http.middlewares.proctoring-strip.stripprefix.prefixes=/api/proctoring
+      - traefik.http.services.proctoring.loadbalancer.server.port=8000
+
+  proctoring-cpu:
+    image: testmatica-proctoring
+    pull_policy: never
+    command: ["python", "-m", "app.worker"]
+    environment: *proctoring-env
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - proctoring
+      - media
+      - assessment
+      - video
+    volumes:
+      - cpu-scratch:/tmp
+      - ./services/proctoring:/app:ro
+      - ./libs/platform-common:/libs/platform-common:ro
+
+  proctoring-analysis:
+    image: testmatica-proctoring
+    pull_policy: never
+    command: ["python", "-m", "app.analyzer"]
+    environment:
+      <<: *proctoring-env
+      PROCTORING_MODE: "${PROCTORING_MODE:-demo}"
+      PROCTORING_VLLM_URL: "${PROCTORING_VLLM_URL:-}"
+      PROCTORING_VLLM_MODEL: "${PROCTORING_VLLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct-AWQ}"
+      PROCTORING_VLLM_KEY: "${PROCTORING_VLLM_KEY:-}"
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - proctoring
+      - media
+      - assessment
+      - video
+    volumes:
+      - ./services/proctoring:/app:ro
+      - ./libs/platform-common:/libs/platform-common:ro
+
+  proctoring-watchdog:
+    profiles: ["immers"]
+    image: testmatica-proctoring
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "app.gpu_guard"]
+    environment: &immers-env
+      IMMERS_PROJECT_ID: "${IMMERS_PROJECT_ID:-}"
+      IMMERS_OWNER: "${IMMERS_OWNER:-}"
+      IMMERS_APP_ID: "${IMMERS_APP_ID:-}"
+      IMMERS_APP_SECRET: "${IMMERS_APP_SECRET:-}"
+      IMMERS_USER: "${IMMERS_USER:-}"
+      IMMERS_PASSWORD: "${IMMERS_PASSWORD:-}"
+      IMMERS_IMAGE_ID: "${IMMERS_IMAGE_ID:-}"
+      IMMERS_FLAVOR_ID: "${IMMERS_FLAVOR_ID:-}"
+      IMMERS_NETWORK_ID: "${IMMERS_NETWORK_ID:-}"
+      IMMERS_KEY_NAME: "${IMMERS_KEY_NAME:-}"
+      IMMERS_HOUR_KOP: "${IMMERS_HOUR_KOP:-0}"
+      IMMERS_EXTRAS_KOP: "${IMMERS_EXTRAS_KOP:-0}"
+      IMMERS_LIMIT_KOP: "${IMMERS_LIMIT_KOP:-0}"
+      IMMERS_MAX_MINUTES: "${IMMERS_MAX_MINUTES:-60}"
+      IMMERS_BUDGET_CONFIRMED: "${IMMERS_BUDGET_CONFIRMED:-false}"
+    volumes:
+      - gpu-watch:/tmp
+      - ./services/proctoring:/app:ro
+      - ./libs/platform-common:/libs/platform-common:ro
+
+  proctoring-gpu:
+    profiles: ["immers"]
+    image: testmatica-proctoring
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "app.gpu"]
+    environment:
+      <<: [*proctoring-env, *immers-env]
+      PROCTORING_MODE: "${PROCTORING_MODE:-demo}"
+      PROCTORING_VLLM_URL: "${PROCTORING_VLLM_URL:-}"
+      PROCTORING_VLLM_MODEL: "${PROCTORING_VLLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct-AWQ}"
+      PROCTORING_VLLM_KEY: "${PROCTORING_VLLM_KEY:-}"
+    depends_on:
+      - proctoring-analysis
+      - proctoring-watchdog
+    volumes:
+      - gpu-watch:/tmp:ro
+      - ./services/proctoring:/app:ro
+      - ./libs/platform-common:/libs/platform-common:ro
+
   assessment:
     build:
       context: .
@@ -436,6 +564,7 @@ services:
     environment:
       <<: *python-env
       ROOT_PATH: /api/assessment
+      AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment
       TEST_DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment_test
       CODE_RUNNER_URL: http://code-runner:8000
@@ -553,14 +682,24 @@ services:
         condition: service_started
 
   # Запись занятий: headless Chrome собирает «сетку» комнаты в MP4 и кладёт в S3.
+  recording-init:
+    image: postgres:17-alpine
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-ec", "mkdir -p /spool/ready && chown 1001:1000 /spool/ready && chmod 2770 /spool/ready"]
+    volumes: [recording-spool:/spool]
+
   egress:
     image: livekit/egress:v1.10
     environment:
       EGRESS_CONFIG_FILE: /etc/egress.yaml
     volumes:
+      - recording-spool:/spool
       - ./infra/livekit/egress.yaml:/etc/egress.yaml:ro
     cap_add: [SYS_ADMIN]  # песочница Chrome
     depends_on:
+      recording-init:
+        condition: service_completed_successfully
       livekit:
         condition: service_started
       s3:
@@ -589,9 +728,12 @@ services:
       S3_ENDPOINT: http://s3:8333
       S3_PUBLIC_ENDPOINT: http://localhost:8333
     volumes:
+      - recording-spool:/spool
       - ./services/video:/app
       - *libs-volume
     depends_on:
+      recording-init:
+        condition: service_completed_successfully
       <<: *python-depends
       livekit:
         condition: service_started
@@ -660,6 +802,9 @@ networks:
     internal: true
 
 volumes:
+  recording-spool:
+  gpu-watch:
+  cpu-scratch:
   postgres-data:
   rabbitmq-data:
   redis-data:

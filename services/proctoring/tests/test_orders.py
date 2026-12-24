@@ -1,0 +1,360 @@
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app import catalog, deps, orders
+from app.config import settings
+from app.models import Estimate, Job, Order
+from .conftest import apply, bearer, outbox
+
+
+@pytest.fixture
+def case(monkeypatch):
+    uid, aid, sid, cid = [str(uuid4()) for _ in range(4)]
+    monkeypatch.setattr(settings, "ai_pilot_teacher_id", uid)
+    now = datetime.now(UTC)
+    attempts = [dict(student_id=sid, attempt_id=str(uuid4()), consent_id=cid, started_at=now.isoformat(),
+                     numbers=[17, 18], number=n, has_alerts=n == 2) for n in (1, 2)]
+    parts = [dict(id=str(uuid4()), attempt_id=a["attempt_id"], student_id=sid, duration_s=2700,
+                  size=1000, status="ready", expires_at=(now + timedelta(days=14)).isoformat()) for a in attempts]
+    state = dict(user=uid, assignment=aid, parts=parts, attempts=attempts, plans={uid: "basic"}, consents={cid: sid})
+
+    def handle(req):
+        data = json.loads(req.content)
+        if req.url.path == "/internal/plans":
+            return httpx.Response(200, json=state["plans"])
+        if req.url.path == "/internal/ai-consents/active":
+            return httpx.Response(200, json=state["consents"])
+        if data["teacher_id"] != uid or data["assignment_id"] != aid:
+            return httpx.Response(404, json={"error": {"code": "missing", "message": "Нет доступа"}})
+        if req.url.path == "/internal/proctoring/eligible-attempts":
+            return httpx.Response(200, json=attempts)
+        assert req.url.path == "/internal/proctoring/recordings"
+        return httpx.Response(200, json=parts)
+
+    for client in (deps.assessment, deps.video, deps.identity, deps.billing):
+        monkeypatch.setattr(client, "transport", httpx.MockTransport(handle))
+    return state
+
+
+async def quote(client, case):
+    resp = await client.post("/estimates", headers=bearer(case["user"]), json={
+        "assignment_id": case["assignment"], "attempt_ids": [a["attempt_id"] for a in case["attempts"]]})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def create(client, case):
+    q = await quote(client, case)
+    r = await client.post("/orders", json={"estimate_id": q["estimate_id"], "idempotency_key": str(uuid4())},
+                          headers=bearer(case["user"]))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_order_and_duplicates(client, case):
+    q = await quote(client, case)
+    assert (q["students_count"], q["attempts_count"], q["recording_seconds"], q["amount_kop"]) == (1, 2, 5400, 18900)
+    headers = bearer(case["user"])
+    payload = dict(estimate_id=q["estimate_id"], idempotency_key=str(uuid4()))
+    first, second = await asyncio.gather(*(client.post("/orders", json=payload, headers=headers) for _ in range(2)))
+    assert first.status_code == 200 and first.json() == second.json()
+    assert len(await outbox("proctoring.order.created")) == 1
+    path = "/orders/" + first.json()["order_id"]
+    assert (await client.get(path, headers=bearer(uuid4(), ("teacher", "admin")))).status_code == 403
+    assert (await client.get(path, headers=bearer(uuid4(), ("admin",)))).status_code == 403
+    for _ in range(2):
+        r = await client.post(path + "/test-payment", headers=headers, json={"success": True})
+        assert r.json()["status"] == "paying"
+    commands = await outbox("billing.proctoring")
+    assert len(commands) == 1
+    data = commands[0]["data"] | dict(purpose="proctoring", provider="fake")
+    for field in ("payment_id", "amount_kop", "user_id", "purpose", "provider"):
+        await apply(orders.payment, "billing.payment.succeeded", **(data | {field: "wrong"}))
+    assert not await outbox("proctoring.prepare")
+    for _ in range(2):
+        await apply(orders.payment, "billing.payment.succeeded", **data)
+    assert len(await outbox("proctoring.prepare")) == 1
+    for _ in range(2):
+        await apply(orders.prepare, "proctoring.prepare", order_id=data["order_id"])
+    assert (await client.get(path, headers=headers)).json()["status"] == "queued"
+    async with deps.db.sessionmaker() as s:
+        assert len(list(await s.scalars(select(Job)))) == 2
+    await apply(orders.invalidate, "identity.consent.revoked", consent_id=case["attempts"][0]["consent_id"],
+                kind="ai_proctoring")
+    assert (await client.get(path, headers=headers)).json()["status"] == "canceled"
+    async with deps.db.sessionmaker() as s:
+        assert not await s.scalar(select(Job))
+
+
+async def test_access_and_recordings(client, case):
+    path = f"/assignments/{case['assignment']}/eligibility"
+    headers = bearer(case["user"])
+    assert (await client.get(path, headers=bearer(uuid4()))).status_code == 403
+    other = uuid4()
+    case["plans"][str(other)] = "basic"
+    assert (await client.get(path, headers=bearer(other))).status_code == 403
+    rows = (await client.get(path, headers=headers)).json()
+    assert len(rows) == 2 and "consent_id" not in rows[0] and "recordings" not in rows[0]
+    case["parts"][0]["expires_at"] = datetime.now(UTC).isoformat()
+    case["parts"].append(case["parts"][1] | {"status": "recording"})
+    assert not (await client.get(path, headers=headers)).json()
+    case["parts"].pop()
+    assert len((await client.get(path, headers=headers)).json()) == 1
+    case["consents"].clear()
+    assert not (await client.get(path, headers=headers)).json()
+
+
+async def test_recheck_before_payment(client, case):
+    order = await create(client, case)
+    case["consents"].clear()
+    result = await client.post("/orders/" + order["order_id"] + "/test-payment",
+                               headers=bearer(case["user"]), json={"success": True})
+    assert result.status_code == 409 and not await outbox("billing.proctoring")
+
+
+async def test_expiry_and_failure(client, case):
+    order = await create(client, case)
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Order, UUID(order["order_id"]))).expires_at = datetime.now(UTC)
+    await orders.expire()
+    order = await create(client, case)
+    path = "/orders/" + order["order_id"]
+    headers = bearer(case["user"])
+    await client.post(path + "/test-payment", headers=headers, json={"success": False})
+    data = (await outbox("billing.proctoring"))[0]["data"]
+    await apply(orders.payment, "billing.payment.failed", **data, provider="fake", purpose="proctoring")
+    assert (await client.get(path, headers=headers)).json()["status"] == "failed"
+    assert not await outbox("proctoring.prepare")
+    await create(client, case)
+
+
+async def test_racing_reservations(client, case):
+    quotes = [await quote(client, case), await quote(client, case)]
+    results = await asyncio.gather(*(client.post("/orders", headers=bearer(case["user"]),
+        json=dict(estimate_id=q["estimate_id"], idempotency_key=str(uuid4()))) for q in quotes))
+    assert sorted(r.status_code for r in results) == [200, 409]
+
+
+async def test_admin_and_price_lock(client, case, monkeypatch):
+    admin = bearer(case["user"], ("admin",))
+    assert (await client.get("/admin/rules", headers=bearer(case["user"]))).status_code == 403
+    rules = (await client.get("/admin/rules", headers=admin)).json()["profiles"]
+    assert len(rules) == 27 and "табличный" in rules[21]["instruction"]
+    q = await quote(client, case)
+    rule = dict(number=22, version=1, instruction="Только таблицы")
+    assert (await client.patch("/admin/rules", json=rule, headers=admin)).json()["version"] == 2
+    assert (await client.patch("/admin/rules", json=rule, headers=admin)).status_code == 409
+    price = (await client.get("/admin/pricing", headers=admin)).json()
+    price["parameters"]["minimum_kop"] = 25000
+    assert (await client.patch("/admin/pricing", json=price, headers=admin)).json()["version"] == 2
+    assert (await quote(client, case))["amount_kop"] == 25000
+    async with deps.db.sessionmaker() as s:
+        old = await s.get(Estimate, UUID(q["estimate_id"]))
+        assert old.rules["22"] == 1 and old.totals["amount_kop"] == 18900
+    monkeypatch.setattr(settings, "environment", "prod")
+    assert (await client.post("/orders", headers=bearer(case["user"]),
+        json=dict(estimate_id=q["estimate_id"], idempotency_key=str(uuid4())))).status_code == 503
+
+
+def test_pricing():
+    tariff = catalog.Pricing()
+    for count, amount in [(1, 18900), (25, 18900), (40, 36960)]:
+        assert tariff.calculate([dict(student_id="1", duration_s=2700)] * count)["amount_kop"] == amount
+
+
+@pytest.mark.parametrize("event", ["assessment.assignment.deleted", "assessment.assignment.students_removed"])
+async def test_removal_cancels_pending_order(client, case, event):
+    order = await create(client, case)
+    await apply(orders.invalidate, event, assignment_id=case["assignment"],
+                student_ids=[case["attempts"][0]["student_id"]])
+    status = (await client.get("/orders/" + order["order_id"], headers=bearer(case["user"]))).json()
+    assert status["status"] == "canceled"
+    async with deps.db.sessionmaker() as s:
+        assert (await s.scalar(select(Estimate))).items == []
+    assert not await outbox("billing.proctoring")
+
+
+async def test_changed_files_and_expired_quote(client, case):
+    headers = bearer(case["user"])
+    q = await quote(client, case)
+    request = dict(estimate_id=q["estimate_id"], idempotency_key=str(uuid4()))
+    case["parts"].append(case["parts"][0] | {"id": str(uuid4())})
+    assert (await client.post("/orders", json=request, headers=headers)).status_code == 409
+    case["parts"].pop()
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Estimate, UUID(q["estimate_id"]))).expires_at = datetime.now(UTC)
+    assert (await client.post("/orders", json=request, headers=headers)).status_code == 409
+    assert not await outbox("proctoring.order.created")
+
+
+async def queued(client, case):
+    order = await create(client, case)
+    oid = order["order_id"]
+    await client.post(f"/orders/{oid}/test-payment", json={"success": True}, headers=bearer(case["user"]))
+    data = (await outbox("billing.proctoring"))[0]["data"]
+    await apply(orders.payment, "billing.payment.succeeded", **data, purpose="proctoring", provider="fake")
+    await apply(orders.prepare, "proctoring.prepare", order_id=oid)
+    return oid
+
+
+async def test_worker_access_and_cancellation(client, case, monkeypatch):
+    from app import worker
+
+    oid = await queued(client, case)
+    first, second = await asyncio.gather(worker.claim(), worker.claim())
+    assert first[1] != second[1]
+    assert not await worker.claim()
+    fid = str(uuid4())
+    manifest = dict(expires_at=first[3]["item"]["expires_at"], tasks={"a": {"frames": [{"media_id": fid}]}})
+    await worker.finish(*first[:3], manifest)
+    await worker.finish(*first[:3], manifest)
+    assert len(await outbox("proctoring.attempt.prepared")) == 1
+    url = f"/orders/{oid}/attempts/{first[1]}"
+    teacher = bearer(case["user"])
+    assert (await client.get(f"/orders/{oid}", headers=teacher)).json()["prepared"] == 1
+    assert (await client.get(url + "/preparation", headers=teacher)).json() == manifest
+    assert (await client.get(url + "/frames/" + fid, headers=bearer(uuid4(), ("teacher", "admin")))).status_code == 403
+    assert (await client.get(url + "/frames/" + str(uuid4()), headers=teacher)).status_code == 404
+    monkeypatch.setattr(deps.media, "transport", httpx.MockTransport(lambda req: httpx.Response(200, json={"jpeg": "/9j/2Q=="})))
+    img = await client.get(url + "/frames/" + fid, headers=teacher)
+    assert img.content == b"\xff\xd8\xff\xd9" and "no-store" in img.headers["cache-control"]
+    case["consents"].clear()
+    assert (await client.get(url + "/frames/" + fid, headers=teacher)).status_code == 404
+    await apply(orders.invalidate, "identity.consent.revoked", consent_id=case["attempts"][0]["consent_id"],
+                kind="ai_proctoring")
+    await worker.finish(*second[:3], manifest)
+    assert len(await outbox("proctoring.attempt.prepared")) == 1
+    assert {m["data"]["run_id"] for m in await outbox("media.frames")} == {str(first[2]), str(second[2])}
+
+
+async def test_worker_lease_and_retries(client, case):
+    from app import worker
+
+    case["attempts"].pop()
+    oid = await queued(client, case)
+    first = await worker.claim()
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Job, first[:2])).available_at = datetime.now(UTC)
+    second = await worker.claim()
+    assert first[2] != second[2]
+    await worker.finish(*first[:3], {"stale": True})
+    assert not await outbox("proctoring.attempt.prepared")
+    await worker.finish(*second[:3])
+    assert not await worker.claim()
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Job, first[:2])).available_at = datetime.now(UTC)
+    third = await worker.claim()
+    await worker.finish(*third[:3])
+    assert (await client.get(f"/orders/{oid}", headers=bearer(case["user"]))).json()["status"] == "failed"
+    assert len(await outbox("media.frames")) == 3
+
+
+async def test_resume_publish_feedback_and_expiry(client, case, monkeypatch):
+    from app import analyzer, worker
+    from app.models import TaskReport
+
+    monkeypatch.setattr(settings, "proctoring_mode", "demo")
+    case["attempts"].pop()
+    oid = await queued(client, case)
+    work = await worker.claim()
+    aid = str(work[1])
+    ids = [str(uuid4()), str(uuid4())]
+    manifest = dict(tasks={tid: dict(number=n, duration_ms=10000, rule_version=1, frames=[])
+                           for n, tid in enumerate(ids, 17)}, parts=[], expires_at=case["parts"][0]["expires_at"])
+    await worker.finish(*work[:3], manifest)
+    headers = bearer(case["user"])
+    other = bearer(uuid4(), ("teacher", "admin"))
+    url = f"/attempts/{aid}/report"
+    now = datetime.now(UTC)
+    timeline = dict(started_at=now.isoformat(), submitted_at=(now + timedelta(seconds=20)).isoformat(),
+                    events=[], intervals=[], tasks={tid: {"statement": "Задача"} for tid in ids})
+
+    def handle(req):
+        if req.url.path.endswith("report-access"):
+            return httpx.Response(200, json=[case["attempts"][0]["student_id"]])
+        assert req.url.path.endswith("/timeline")
+        return httpx.Response(200, json=timeline)
+
+    monkeypatch.setattr(deps.assessment, "transport", httpx.MockTransport(handle))
+    assert await analyzer.once()
+    assert (await client.get(url, headers=headers)).status_code == 404
+    lost = await analyzer.claim()
+    assert not await analyzer.claim()
+    async with deps.db.sessionmaker() as s, s.begin():
+        assert str((await s.scalar(select(TaskReport))).task_id) != lost["tid"]
+        (await s.get(Job, work[:2])).available_at = now
+    assert await analyzer.once()
+    await analyzer.save(lost, ("high", {}))
+    assert len(await outbox("proctoring.order.completed")) == 1
+    assert (await client.get(url, headers=other)).status_code == 403
+    report = (await client.get(url, headers=headers)).json()
+    assert report["repeated_pauses"] is None
+    assert all(t["analysis_version"] == 2 and not t["behavior"]["answer_only"] for t in report["tasks"])
+    assert report["demo"] and report["risk"] == "insufficient" and len(report["tasks"]) == 2
+    assert (await client.get(f"/orders/{oid}", headers=headers)).json()["checked"] == 1
+    path = "/task-reports/" + report["tasks"][0]["id"] + "/feedback"
+    payload = dict(verdict="false_positive", comment="Комментарий")
+    assert (await client.put(path, headers=other, json=payload)).status_code == 403
+    for _ in range(2):
+        assert (await client.put(path, headers=headers, json=payload)).status_code == 200
+    events = await outbox("proctoring.feedback.created")
+    assert len(events) == 1 and "comment" not in events[0]["data"]
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Job, work[:2])).manifest = dict(expires_at=now.isoformat())
+    await orders.expire()
+    task = (await client.get(url, headers=headers)).json()["tasks"][0]
+    assert not task["evidence_available"] and task["feedback"] == "false_positive"
+    case["consents"].clear()
+    assert (await client.get(url, headers=headers)).status_code == 404
+    async with deps.db.sessionmaker() as s, s.begin():
+        (await s.get(Order, UUID(oid))).expires_at = now
+    await orders.expire()
+    async with deps.db.sessionmaker() as s:
+        assert not await s.scalar(select(TaskReport))
+
+
+async def test_class_publication_and_individual_revocation(client, case, monkeypatch):
+    from app import analyzer, worker
+    from app.models import TaskReport
+
+    monkeypatch.setattr(settings, "proctoring_mode", "demo")
+    other = case["attempts"][1]
+    other["student_id"], other["consent_id"] = str(uuid4()), str(uuid4())
+    case["parts"][1]["student_id"] = other["student_id"]
+    case["consents"][other["consent_id"]] = other["student_id"]
+    oid = await queued(client, case)
+    for _ in range(2):
+        work = await worker.claim()
+        await worker.finish(*work[:3], dict(tasks={str(uuid4()): dict(number=17, rule_version=1)},
+                                           expires_at=case["parts"][0]["expires_at"]))
+    monkeypatch.setattr(deps.assessment, "transport", httpx.MockTransport(
+        lambda req: httpx.Response(200, json=[a["student_id"] for a in case["attempts"]])))
+    headers = bearer(case["user"])
+    path = f"/assignments/{case['assignment']}/reports"
+    for i in range(2):
+        work = await analyzer.claim()
+        await analyzer.save(work, ("insufficient", {"evidence_expires_at": case["parts"][0]["expires_at"]}))
+        rows = (await client.get(path, headers=headers)).json()
+        assert len(rows) == (0 if i == 0 else 2)
+    assert (await client.get(path, headers=bearer(uuid4()))).status_code == 403
+    await apply(orders.invalidate, "identity.consent.revoked", consent_id=other["consent_id"], kind="ai_proctoring")
+    rows = (await client.get(path, headers=headers)).json()
+    assert [r["attempt_id"] for r in rows] == [case["attempts"][0]["attempt_id"]]
+    async with deps.db.sessionmaker() as s:
+        assert len(list(await s.scalars(select(TaskReport)))) == 1
+        assert (await s.get(Order, UUID(oid))).status == "completed"
+
+
+async def test_pilot_closed_even_for_admin(client, case, monkeypatch):
+    for owner in ("", "invalid", str(uuid4())):
+        monkeypatch.setattr(settings, "ai_pilot_teacher_id", owner)
+        headers = bearer(case["user"], ("admin", "teacher"))
+        for path in ("/admin/rules", "/admin/pricing", "/orders/" + str(uuid4())):
+            r = await client.get(path, headers=headers)
+            assert r.status_code == 403 and r.json()["error"]["code"] == "pilot_closed"

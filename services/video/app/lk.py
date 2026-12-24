@@ -3,9 +3,10 @@
 Вся работа с SDK — здесь, чтобы в тестах подменить один объект (FakeLiveKit в conftest).
 """
 
+import asyncio
 import json
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from livekit import api
 
@@ -38,6 +39,7 @@ class WebhookEvent:
     egress_status: str | None = None
     egress_error: str | None = None
     file_size: int | None = None
+    file_started_at: datetime | None = None
     file_duration_s: int | None = None
     metadata: dict | None = None  # метаданные участника из токена (роль, попытка)
     track_sid: str | None = None
@@ -47,6 +49,7 @@ class WebhookEvent:
 
 class LiveKit:
     def __init__(self, settings: Settings) -> None:
+        self.settings = settings
         self.url = settings.livekit_url
         self.public_url = settings.livekit_public_url
         self.key = settings.livekit_api_key
@@ -105,13 +108,29 @@ class LiveKit:
             .to_jwt()
         )
 
+    async def screen_status(self, room: str):
+        """Две проверки на весь класс. Недоступность LiveKit не равна остановке всех записей."""
+        async with asyncio.timeout(3), self._api() as lk:
+            try:
+                participants = await lk.room.list_participants(api.ListParticipantsRequest(room=room))
+            except api.TwirpError as exc:
+                if exc.code == "not_found":
+                    return {}, {}
+                raise
+            screens = {p.identity: (t.sid, t.width, t.height) for p in participants.participants
+                       for t in p.tracks if t.source == api.TrackSource.SCREEN_SHARE and not t.muted}
+            if not screens:
+                return {}, {}
+            jobs = await lk.egress.list_egress(api.ListEgressRequest(room_name=room, active=True))
+            return screens, {j.egress_id: api.EgressStatus.Name(j.status) for j in jobs.items}
+
     async def start_track_recording(self, room: str, track_sid: str, filepath: str) -> str:
-        """Запись одной дорожки (экран ученика) как есть, без перекодирования; S3 — из конфига egress.
+        """Запись одной дорожки (экран ученика) как есть, без перекодирования; загрузкой в S3 занимается video.
         Путь — без расширения: egress сам добавит .webm (VP8) или .mp4 (H.264)."""
         async with self._api() as lk:
             try:
                 info = await lk.egress.start_track_egress(api.TrackEgressRequest(
-                    room_name=room, track_id=track_sid, file=api.DirectFileOutput(filepath=filepath),
+                    room_name=room, track_id=track_sid, file=api.DirectFileOutput(filepath="/spool/ready/" + filepath.rsplit("/", 1)[-1], disable_manifest=True),
                 ))
             except api.TwirpError as e:
                 raise LiveKitError(e.message) from e
@@ -150,7 +169,8 @@ class LiveKit:
                     raise
 
     async def start_recording(self, room: str, filepath: str) -> str:
-        """Запись всей комнаты (сетка участников) в MP4; S3 берётся из конфига egress."""
+        """Запись всей комнаты (сетка участников) в MP4; сразу в S3."""
+        cfg = self.settings
         async with self._api() as lk:
             try:
                 info = await lk.egress.start_room_composite_egress(api.RoomCompositeEgressRequest(
@@ -158,7 +178,10 @@ class LiveKit:
                     # Облегчённая запись для ВМ на 2 vCPU: 720p, 15 кадров/с (доска и презентации читаются,
                     # Chrome в egress не задыхается), битрейт ниже — файлы меньше.
                     advanced=api.EncodingOptions(width=1280, height=720, framerate=15, video_bitrate=1500, audio_bitrate=96),
-                    file_outputs=[api.EncodedFileOutput(file_type=api.EncodedFileType.MP4, filepath=filepath)],
+                    file_outputs=[api.EncodedFileOutput(file_type=api.EncodedFileType.MP4, filepath=filepath,
+                        s3=api.S3Upload(access_key=cfg.s3_access_key, secret=cfg.s3_secret_key,
+                                        endpoint=cfg.s3_endpoint, region=cfg.s3_region,
+                                        bucket=cfg.s3_bucket, force_path_style=True))],
                 ))
             except api.TwirpError as e:
                 raise LiveKitError(e.message) from e
@@ -185,19 +208,69 @@ class LiveKit:
         if event.HasField("track"):
             out.track_sid, out.track_source = event.track.sid, api.TrackSource.Name(event.track.source)
         if event.HasField("egress_info"):
-            info = event.egress_info
-            out.room = out.room or info.room_name
-            out.egress_id, out.egress_status, out.egress_error = info.egress_id, api.EgressStatus.Name(info.status), info.error or None
-            if info.file_results:
-                f = info.file_results[0]
-            elif info.HasField("file"):  # запись дорожки: итог — в устаревшем поле file
-                f = info.file
-            else:
-                f = None
-            if f is not None:
-                out.file_size, out.file_name = int(f.size), f.filename or None
-                out.file_duration_s = _duration_s(f.duration, info.started_at, info.ended_at)
+            _egress_fields(out, event.egress_info)
         return out
+
+    async def has_screen(self, room: str, identity: str, track_sid: str) -> bool:
+        async with asyncio.timeout(3), self._api() as lk:
+            try:
+                person = await lk.room.get_participant(api.RoomParticipantIdentity(room=room, identity=identity))
+            except api.TwirpError as exc:
+                if exc.code == "not_found":
+                    return False
+                raise
+            return any(t.sid == track_sid and t.source == api.TrackSource.SCREEN_SHARE and not t.muted
+                       for t in person.tracks)
+
+    async def published_rooms(self, prefix: str) -> set[str]:
+        async with asyncio.timeout(4), self._api() as lk:
+            rooms = await lk.room.list_rooms(api.ListRoomsRequest())
+            return {r.name for r in rooms.rooms if r.name.startswith(prefix) and r.num_publishers}
+
+    async def recording_snapshot(self, room: str, connected: bool):
+        """Сверяем дорожки и завершённые задания даже после выхода последнего ученика."""
+        async with asyncio.timeout(5), self._api() as lk:
+            screens = {}
+            if connected:
+                people = await lk.room.list_participants(api.ListParticipantsRequest(room=room))
+                for person in people.participants:
+                    try:
+                        meta = json.loads(person.metadata or "{}")
+                    except ValueError:
+                        continue
+                    if not isinstance(meta, dict) or meta.get("role") != "student" or not meta.get("attempt_id"):
+                        continue
+                    for track in person.tracks:
+                        if track.source == api.TrackSource.SCREEN_SHARE and not track.muted:
+                            screens[track.sid] = (person.identity, meta["attempt_id"])
+            response = await lk.egress.list_egress(api.ListEgressRequest(room_name=room))
+            jobs = {}
+            for info in response.items:
+                if info.room_name != room or not info.HasField("track"):
+                    continue
+                ev = WebhookEvent(event="egress_ended", room=room, track_sid=info.track.track_id)
+                _egress_fields(ev, info)
+                if ev.egress_status in ("EGRESS_ACTIVE", "EGRESS_STARTING", "EGRESS_ENDING"):
+                    ev.event = "egress_updated"
+                    ev.file_name = info.track.file.filepath
+                jobs[info.egress_id] = ev
+            return screens, jobs
+
+
+def _egress_fields(out: WebhookEvent, info: api.EgressInfo) -> None:
+    out.room = out.room or info.room_name
+    out.egress_id, out.egress_status, out.egress_error = info.egress_id, api.EgressStatus.Name(info.status), info.error or None
+    if info.file_results:
+        f = info.file_results[0]
+    elif info.HasField("file"):  # запись дорожки: итог — в устаревшем поле file
+        f = info.file
+    else:
+        f = None
+    if f is not None:
+        out.file_size, out.file_name = int(f.size), f.filename or None
+        if f.started_at:
+            out.file_started_at = datetime.fromtimestamp(f.started_at / 1e9, UTC)
+        out.file_duration_s = _duration_s(f.duration, info.started_at, info.ended_at)
 
 
 def _duration_s(duration_ns: int, started_ns: int, ended_ns: int) -> int | None:

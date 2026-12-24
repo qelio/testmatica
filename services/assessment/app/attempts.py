@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import checker, class_access, kumir
+from . import activity
 from .deps import db, outbox
 from .models import (
     CHECKING,
@@ -243,6 +244,9 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
     for sub in code_subs:
         await outbox.command(session, queue="assessment.code", type="assessment.code.check",
                              data={"submission_id": str(sub.id)}, actor_id=attempt.student_id)
+    if activity.enabled(a):
+        for task_id in drafts:
+            activity.record(session, attempt, "answer_submitted", task_id, at=now)
     attempt.status, attempt.submitted_at, attempt.auto_submitted = SUBMITTED, now, auto
     attempt.finished_by_teacher = by_teacher is not None
     await outbox.event(

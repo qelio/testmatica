@@ -1,5 +1,7 @@
 "use client";
 
+import { AiModeSelect, type AiMode } from "./ai-consent";
+
 import Link from "next/link";
 import { useState } from "react";
 
@@ -168,6 +170,8 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
   const [closeTime, setCloseTime] = useState("20:00");
   const [attempts, setAttempts] = useState("1");
   const [toJournal, setToJournal] = useState(false);
+  const pilot = useLoad(assessment.aiPilot).data?.enabled === true;
+  const [ai, setAi] = useState<AiMode>("off");
   const [proctoring, setProctoring] = useState(false);
   const [afterReview, setAfterReview] = useState(false);
   const [gradeTypeId, setGradeTypeId] = useState("");
@@ -209,6 +213,8 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
           grade_to_journal: toJournal,
           grade_type_id: toJournal ? gradeTypeId || null : null,
           proctoring,
+          ai_proctoring: pilot && proctoring && ai !== "off",
+          ai_proctoring_required: pilot && proctoring && ai === "required",
           result_after_review: afterReview,
           ...(byVariants ? { variant_test_ids: variants.testIds.slice(1), variants: variants.manual ? variants.picks : {} } : {}),
         }),
@@ -432,6 +438,8 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
             </span>
           </span>
         </label>
+
+        {pilot && proctoring && <div className="ml-7"><AiModeSelect mode={ai} onChange={setAi} /></div>}
 
         <Button
           type="submit"

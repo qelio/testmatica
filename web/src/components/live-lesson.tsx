@@ -1,5 +1,7 @@
 "use client";
 
+import { AiModeSelect, type AiMode } from "./ai-consent";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -13,7 +15,7 @@ import {
   History,
 } from "lucide-react";
 import { rebaseCode } from "@/lib/code-sync";
-import { ApiError, assessment, classroom, type Assignment, type Revision, type TaskFull } from "@/lib/api";
+import { ApiError, assessment, billing, classroom, type Assignment, type Revision, type TaskFull } from "@/lib/api";
 import { errorText, useLoad } from "@/lib/hooks";
 import { Markdown } from "./markdown";
 import { TestsTable } from "./code-results";
@@ -23,10 +25,18 @@ import { Alert, Modal, Spinner } from "./ui";
 export function ModuleLaunch({ id, onClose }: { id: string; onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pilot = useLoad(assessment.aiPilot).data?.enabled === true;
+  const [ai, setAi] = useState<AiMode>("off");
+  const plan = useLoad(billing.subscription);
   const groups = useLoad(() => classroom.groups(), []);
   const router = useRouter();
   return (
     <Modal open compact onClose={onClose} title="Выберите класс для урока">
+      {pilot && plan.data?.plan === "basic" && (
+        <div className="mb-2 border-b border-line pb-2">
+          <AiModeSelect mode={ai} onChange={setAi} moduleLesson />
+        </div>
+      )}
       <div className="max-h-[55dvh] overflow-y-auto">
           {!groups.data && !groups.error && <Spinner />}
           {(error || groups.error) && <Alert>{error || groups.error}</Alert>}
@@ -39,7 +49,7 @@ export function ModuleLaunch({ id, onClose }: { id: string; onClose: () => void 
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const a = await assessment.moduleLesson(id, g.id);
+                  const a = await assessment.moduleLesson(id, g.id, pilot ? ai : "off");
                   router.push("/dashboard/assignments/" + a.id);
                 } catch (e) {
                   setError(errorText(e));

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAttemptActivity } from "@/lib/attempt-activity";
 import { AdSlot } from "@/components/rsya";
 
 import Link from "next/link";
@@ -341,10 +342,13 @@ function AnswerInput({
             continue;
           }
           failed = true;
-          const transient = isNetworkOrTransient(e) || (e instanceof ApiError && e.code === "paused");
-          const msg = transient
-            ? "Нет связи с сервером — ответ не сохранён. Повторяю отправку…"
-            : errorText(e);
+          const waitingForScreen = e instanceof ApiError && e.code === "screen_required";
+          const transient = waitingForScreen || isNetworkOrTransient(e) || (e instanceof ApiError && e.code === "paused");
+          const msg = waitingForScreen
+            ? "Жду подтверждения показа экрана. Повторю сохранение автоматически."
+            : transient
+              ? "Нет связи с сервером — ответ не сохранён. Повторяю отправку…"
+              : errorText(e);
           updateState("error", msg);
           if (transient && mountedRef.current) {
             clearTimeout(retryRef.current);
@@ -1026,11 +1030,22 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   const [focused, setFocused] = useState<string>();
   const currentTask = moduleData ? visible[taskIndexes.indexOf(step)]?.task.id
     : perTask ? visible[0]?.task.id : focused ?? visible[0]?.task.id;
+  const activity = useAttemptActivity(attempt.id, !!attempt.ai_proctoring && !paused, currentTask);
   const taskList = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (attempt.self_study || moduleData || perTask) return;
     const items = Array.from(taskList.current?.children ?? []) as HTMLElement[];
     function track() {
+      // Прокрутка внутри редактора не должна переключать задание на соседнее.
+      const editor = document.activeElement;
+      if (editor instanceof HTMLElement && editor.matches("input, textarea, [contenteditable=true]")) {
+        const owner = editor.closest<HTMLElement>("[data-task]");
+        const rect = editor.getBoundingClientRect();
+        if (owner && items.includes(owner) && rect.bottom > 0 && rect.top < window.innerHeight) {
+          setFocused(owner.dataset.task);
+          return;
+        }
+      }
       const target = Math.min(280, window.innerHeight * .4);
       const nearest = items.find(el => el.getBoundingClientRect().bottom > target);
       setFocused((nearest ?? items.at(-1))?.dataset.task);
@@ -1120,7 +1135,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     } catch (e) {
       // Перезагружаем попытку ТОЛЬКО если сервер явно сообщил, что время вышло / работа закрыта / задание заблокировано.
       // При обрыве сети reload() вызывать нельзя — иначе потеряем открытый экран теста.
-      if (e instanceof ApiError && !["paused","teacher_edit"].includes(e.code) && [400, 403, 404, 409].includes(e.status)) {
+      if (e instanceof ApiError && !["paused","teacher_edit","screen_required"].includes(e.code) && [400, 403, 404, 409].includes(e.status)) {
         reload();
       }
       throw e;
@@ -1133,9 +1148,11 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     try {
       const allSaved = await flushAll();
       if (!allSaved) {
-        setError("Не все ответы сохранены на сервере (нет связи). Дождитесь сохранения и попробуйте снова.");
+        setError("Не все ответы сохранены на сервере. Дождитесь сохранения и попробуйте снова.");
         return;
       }
+      // Сдача не должна зависеть от доступности телеметрии.
+      await Promise.race([activity.flush(), new Promise(resolve => setTimeout(resolve, 500))]);
       await action();
       reload();
     } catch (e) {
@@ -1219,7 +1236,12 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       })}
       <ol ref={taskList} className="space-y-4">
         {visible.map((item, i) => (
-          <li key={item.task.id} data-task={item.task.id} onFocus={()=>setFocused(item.task.id)} onPointerDown={()=>setFocused(item.task.id)} hidden={!!moduleData && step !== taskIndexes[i]} className="tm-side-row">
+          <li key={item.task.id} data-task={item.task.id}
+            onPasteCapture={e => activity.paste(item.task.id, e.clipboardData)}
+            onInputCapture={() => setFocused(item.task.id)}
+            onFocus={() => setFocused(item.task.id)}
+            onPointerDown={() => setFocused(item.task.id)}
+            hidden={!!moduleData && step !== taskIndexes[i]} className="tm-side-row">
             <div className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
             {item.task.type==="code" && !moduleData && <TaskHead item={item} n={firstNumber+i}/>}
             {item.task.type!=="code" && (

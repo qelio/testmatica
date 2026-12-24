@@ -14,7 +14,7 @@ from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 from testmatica_common.names import PersonName
 
-from .. import api_keys, avatars, sessions
+from .. import api_keys, avatars, legal_consents, sessions
 from ..config import settings
 from ..deps import media, db, issuer, outbox
 from ..models import STATUS_ACTIVE, STATUS_DELETED, ApiKey, TempPassword, User
@@ -395,3 +395,19 @@ async def receipt_email(user_id: UUID, body: dict[str, str | None], session: Asy
         return {"email": validate_email(address, check_deliverability=False, allow_smtputf8=False).normalized}
     except EmailNotValidError:
         raise ApiError(422, "invalid_email", "Проверьте адрес для чека") from None
+
+
+@router.get("/users/{user_id}/ai-consent")
+async def ai_consent(user_id: UUID, session: AsyncSession = Depends(db.session)):
+    return await legal_consents.ai_status(session, user_id)
+
+
+@router.post("/ai-consents/active")
+async def active_ai_consents(consent_ids: list[UUID], session: AsyncSession = Depends(db.session)):
+    """Возвращаем только действующие согласия и их владельцев, без сведений о подписанте."""
+    from ..models import Consent
+
+    rows = await session.execute(select(Consent.id, Consent.user_id).join(User).where(
+        Consent.id.in_(consent_ids), Consent.type == legal_consents.AI_KIND,
+        Consent.version == legal_consents.AI_VERSION, Consent.revoked_at.is_(None), User.status == STATUS_ACTIVE))
+    return {str(cid): uid for cid, uid in rows}

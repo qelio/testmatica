@@ -7,7 +7,7 @@ from testmatica_common.service import ServiceRuntime, health_router
 
 from testmatica_common.messaging import COMMANDS_EXCHANGE
 
-from . import receipts, subscriptions, yookassa
+from . import proctoring, receipts, subscriptions, yookassa
 from .api import admin, subscription
 from .config import settings
 from .deps import db
@@ -15,6 +15,7 @@ from .deps import db
 configure_logging(settings.service_name, settings.log_level)
 
 runtime = ServiceRuntime(settings, db)
+runtime.consumer("billing.proctoring", [(COMMANDS_EXCHANGE, "billing.proctoring")], proctoring.test_payment)
 runtime.consumer("billing.receipts", [(COMMANDS_EXCHANGE, "billing.receipts")], receipts.on_result)
 runtime.every("yookassa", 300, yookassa.reconcile)
 runtime.every("subscriptions", 300, subscriptions.tick)

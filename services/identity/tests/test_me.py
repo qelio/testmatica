@@ -232,3 +232,40 @@ async def test_updated_terms_remember_signer(client, monkeypatch, parent):
     response = await client.post("/me/consents", json=body, headers=headers)
     assert response.json()["consent_required"] is False
     assert (await events("identity.user.consented"))[-1]["data"]["by_representative"] is parent
+
+
+async def test_optional_ai_consent(client, files, monkeypatch):
+    from app.deps import assessment
+
+    invited = False
+    monkeypatch.setattr(assessment, "transport", httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"enabled": invited})))
+    await register(client, "anna@example.com")
+    me = auth(await login(client, "anna@example.com"))
+    path = "/me/ai-consent"
+    initial = (await client.get(path, headers=me)).json()
+    assert not initial["consent_id"]
+    body = {"version": initial["version"], "by_representative": True}
+    assert (await client.put(path, headers=me, json=body | {"version": "old"})).status_code == 409
+    assert (await client.put(path, headers=me, json=body)).status_code == 403
+    invited = True
+    first = (await client.put(path, headers=me, json=body)).json()
+    assert first["consent_id"] and first["by_representative"]
+    assert (await client.put(path, headers=me, json=body)).json() == first
+    user = (await client.get("/me", headers=me)).json()
+    internal = f"/internal/users/{user['id']}/ai-consent"
+    assert (await client.get(internal)).status_code == 403
+    assert (await client.get(internal, headers=H)).json() == first
+    check = "/internal/ai-consents/active"
+    ids = [first["consent_id"], str(uuid4())]
+    assert (await client.post(check, json=ids)).status_code == 403
+    assert (await client.post(check, headers=H, json=ids)).json() == {ids[0]: user["id"]}
+    invited = False
+    assert (await client.delete(path, headers=me)).json() == initial
+    assert (await client.delete(path, headers=me)).json() == initial
+    assert not (await client.get("/me", headers=me)).json()["consent_required"]
+    assert (await client.post(check, headers=H, json=ids)).json() == {}
+    revoked = await events("identity.consent.revoked")
+    assert len(revoked) == 1 and revoked[0]["data"]["consent_id"] == first["consent_id"]
+    invited = True
+    assert (await client.put(path, headers=me, json=body)).json()["consent_id"] != first["consent_id"]

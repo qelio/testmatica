@@ -398,6 +398,8 @@ class Assignment(Base):
     grade_to_journal: Mapped[bool] = mapped_column(Boolean, default=False)
     grade_type_id: Mapped[UUID | None]
     # Прокторинг (тариф «Базовый»): демонстрация экрана ученика, камера по запросу, сигналы о смене вкладки (ТЗ, раздел 7).
+    ai_proctoring_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    ai_proctoring: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     proctoring: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Итог и оценку ученик видит только после проверки педагогом (решение №49), даже если всё проверилось автоматически.
     result_after_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -461,6 +463,9 @@ class Attempt(Base):
     # Педагог проверил работу целиком (нужно, если к заданиям прикладывают файлы с решением) и, возможно, сам поставил оценку.
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     grade_override: Mapped[int | None] = mapped_column(SmallInteger)
+    ai_consent_id: Mapped[UUID | None] = mapped_column(index=True)
+    ai_consent_version: Mapped[str | None] = mapped_column(String(20))
+    ai_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     proctor_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # согласие на мониторинг
     # Прокторинг: показывает ли ученик экран — по данным сервера видеосвязи (событие video.proctor.screen).
     # Без показа ответы не принимаются; screen_changed_at — чтобы запоздавшее событие не перетёрло свежее.
@@ -543,3 +548,24 @@ class CodeRevision(Base):
     teacher: Mapped[bool]
     source: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ActivityEvent(Base):
+    """Только метаданные действий, без текста ответа или содержимого буфера."""
+
+    __tablename__ = "attempt_activity_events"
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "session_id", "sequence", name="uq_activity_sequence"),
+        Index("ix_activity_time", "attempt_id", "received_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("attempts.id", ondelete="CASCADE"))
+    task_id: Mapped[UUID | None]
+    session_id: Mapped[UUID | None]
+    sequence: Mapped[int | None]
+    elapsed_ms: Mapped[int | None] = mapped_column(BigInteger)
+    client_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int | None]

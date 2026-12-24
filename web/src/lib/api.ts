@@ -125,11 +125,11 @@ export function refreshSession(): Promise<Authenticated | null> {
   return refreshInFlight;
 }
 
-type Options = { method?: string; body?: unknown; auth?: boolean };
+type Options = { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal };
 
 /** Запрос к API. При 401 один раз пробует обновить токен и повторить. */
-export async function api<T>(path: string, { method = "GET", body, auth = true }: Options = {}): Promise<T> {
-  const init: RequestInit = { method, body: body === undefined ? undefined : JSON.stringify(body) };
+export async function api<T>(path: string, { method = "GET", body, auth = true, signal }: Options = {}): Promise<T> {
+  const init: RequestInit = { method, signal, body: body === undefined ? undefined : JSON.stringify(body) };
   let resp = await send(path, init, auth);
   if (resp.status === 401 && auth) {
     const session = await refreshSession();
@@ -170,7 +170,27 @@ import type { Landing, LandingOut, NewsFull, NewsSummary } from "@/lib/server-ap
 
 const ID = "/api/identity";
 
+export type AiConsent = {
+  consent_id: string | null;
+  version: string;
+  accepted_at: string | null;
+  by_representative: boolean | null;
+};
+
+export type ActivitySignal = {
+  task_id: string | null;
+  sequence: number;
+  elapsed_ms: number;
+  client_at: string;
+  kind: "task_enter" | "task_leave" | "heartbeat" | "paste" | "focus_lost" | "focus_back" | "tab_hidden" | "tab_visible";
+  size?: number;
+};
+
 export const identity = {
+  aiConsent: () => api<AiConsent>(`${ID}/me/ai-consent`),
+  acceptAi: (version: string, by_representative: boolean) =>
+    api<AiConsent>(`${ID}/me/ai-consent`, { method: "PUT", body: { version, by_representative } }),
+  revokeAi: () => api<AiConsent>(`${ID}/me/ai-consent`, { method: "DELETE" }),
   features: () => api<{ email_codes: boolean }>(`${ID}/auth/features`, { auth: false }),
   me: () => api<UserInfo>(`${ID}/me`),
   nameLocked: () => api<boolean>(`${ID}/me/name-locked`),
@@ -1490,6 +1510,8 @@ export type Assignment = {
   result_after_review?: boolean;
   grade_to_journal: boolean;
   grade_type_id: string | null;
+  ai_proctoring_required?: boolean;
+  ai_proctoring?: boolean;
   proctoring: boolean;
   created_at: string;
   students: {
@@ -1548,6 +1570,8 @@ export type AssignInput = {
   grade_scale?: GradeScale;
   grade_to_journal?: boolean;
   grade_type_id?: string | null;
+  ai_proctoring_required?: boolean;
+  ai_proctoring?: boolean;
   proctoring?: boolean;
   /** Итог и оценка — ученику только после проверки педагогом. */
   result_after_review?: boolean;
@@ -1627,6 +1651,7 @@ export type Attempt = {
   grade_override: number | null;
   grade_scale: GradeScaleStored;
   server_time: string;
+  ai_proctoring?: boolean;
   proctoring: boolean;
   finished_by_teacher?: boolean;
   /** Прокторинг: сервер видит показ экрана — ответы принимаются. */
@@ -1654,7 +1679,11 @@ export type LiveState = {enabled:boolean; hand:boolean; paused:boolean; finished
 export const assessment = {
   portraits:(id:string)=>api<Portraits>(`${AS}/assignments/${id}/portraits`),
   grants:(id:string)=>api<{id:string;title:string}[]>(`${AS}/colleagues/${id}/access`),
-  moduleLesson: (id:string, target_id:string) => api<Assignment>(`${AS}/modules/${id}/sessions`, {method:"POST",body:{target_id,target_type:"group"}}),
+  moduleLesson: (id: string, target_id: string, mode: "off" | "optional" | "required" = "off") =>
+    api<Assignment>(`${AS}/modules/${id}/sessions`, { method: "POST", body: {
+      target_id, target_type: "group", proctoring: mode !== "off",
+      ai_proctoring: mode !== "off", ai_proctoring_required: mode === "required",
+    } }),
   control: (id:string, param:string) => api<void>(`${AS}/assignments/${id}/control?${param}`, {method:"PUT"}),
   guide: (id:string) => api<TaskFull[][]>(`${AS}/assignments/${id}/guide`),
   hand: (id:string, raised:boolean) => api<boolean>(`${AS}/attempts/${id}/hand?raised=${raised}`, {method:"PUT"}),
@@ -1753,6 +1782,7 @@ export const assessment = {
   shareTest: (id: string, colleagueId: string) =>
     api<TestShare[]>(`${AS}/tests/${id}/shares`, { method: "POST", body: { colleague_id: colleagueId } }),
   unshareTest: (id: string, userId: string) => api<void>(`${AS}/tests/${id}/shares/${userId}`, { method: "DELETE" }),
+  aiPilot: () => api<{ enabled: boolean }>(`${AS}/ai-pilot`),
   assign: (testId: string, data: AssignInput) => api<Assignment>(`${AS}/tests/${testId}/assign`, { method: "POST", body: data }),
   assignments: (
     role: "teacher" | "student",
@@ -1795,8 +1825,10 @@ export const assessment = {
   updateAssignment: (id: string, data: AssignmentUpdate) => api<Assignment>(`${AS}/assignments/${id}`, { method: "PATCH", body: data }),
   assignmentParts: (id: string) => api<AssignmentPart[]>(`${AS}/assignments/${id}/parts`),
   closeAssignment: (id: string) => api<Assignment>(`${AS}/assignments/${id}/close`, { method: "POST" }),
-  start: (assignmentId: string, consent = false) =>
-    api<Attempt>(`${AS}/assignments/${assignmentId}/start`, { method: "POST", body: { consent } }),
+  activity: (id: string, session_id: string, events: ActivitySignal[]) =>
+    api<{enabled: boolean}>(`${AS}/attempts/${id}/activity`, { method: "POST", body: {session_id, events} }),
+  start: (assignmentId: string, consent = false, ai_consent_id?: string | null) =>
+    api<Attempt>(`${AS}/assignments/${assignmentId}/start`, { method: "POST", body: { consent, ai_consent_id } }),
   proctorEvent: (attemptId: string, kind: ProctorEventKind) =>
     api<void>(`${AS}/attempts/${attemptId}/proctor-events`, { method: "POST", body: { kind } }),
   proctorEvents: (attemptId: string) => api<{ kind: string; at: string }[]>(`${AS}/attempts/${attemptId}/proctor-events`),
@@ -1906,6 +1938,8 @@ export const video = {
   recordings: (lessonId?: string) => api<LessonRecording[]>(`${VD}/recordings${lessonId ? `?lesson_id=${lessonId}` : ""}`),
   deleteRecording: (id: string) => api<void>(`${VD}/recordings/${id}`, { method: "DELETE" }),
   proctorJoin: (assignmentId: string) => api<ProctorJoin>(`${VD}/proctoring/${assignmentId}/join`, { method: "POST" }),
+  proctorQuality: (id: string, signal: AbortSignal) =>
+    api<ProctorQuality>(`${VD}/proctoring/${id}/quality`, { signal }),
   proctorRecordings: (assignmentId: string) => api<ProctorRecording[]>(`${VD}/proctoring/${assignmentId}/recordings`),
 };
 
@@ -1946,6 +1980,19 @@ export type ProctorJoin = {
   title: string;
   students: { id: string; full_name: string; attempt_id: string | null }[];
 };
+export type ProctorQuality = {
+  checked_at: string;
+  rows: {
+    student_id: string;
+    attempt_id: string;
+    recording: "active" | "starting" | "no_screen" | "missing" | "failed" | "unknown";
+    telemetry: "ok" | "starting" | "delayed" | "missing" | "off" | "revoked";
+    age_s: number | null;
+    width: number | null;
+    height: number | null;
+  }[];
+};
+
 export type ProctorRecording = {
   id: string;
   student_id: string;

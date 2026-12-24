@@ -29,3 +29,32 @@ print("YOOKASSA_SECRET_KEY=")
 print("YOOKASSA_LIVE=false")
 '
 sh "$(dirname "$0")/../prod/gen-secrets.sh"
+
+cat <<'PROCTORING'
+# UUID единственного педагога пилота. Пустое значение закрывает доступ.
+AI_PILOT_TEACHER_ID=
+PROCTORING_MODE=off
+PROCTORING_VLLM_URL=
+PROCTORING_VLLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct-AWQ
+PROCTORING_VLLM_KEY=
+PROCTORING
+
+cat <<'IMMERS'
+
+# Пилот immers.cloud. Только для профиля immers, расходы по умолчанию запрещены.
+IMMERS_PROJECT_ID=
+IMMERS_OWNER=
+IMMERS_APP_ID=
+IMMERS_APP_SECRET=
+IMMERS_USER=
+IMMERS_PASSWORD=
+IMMERS_IMAGE_ID=
+IMMERS_FLAVOR_ID=
+IMMERS_NETWORK_ID=
+IMMERS_KEY_NAME=
+IMMERS_HOUR_KOP=0
+IMMERS_EXTRAS_KOP=0
+IMMERS_LIMIT_KOP=0
+IMMERS_MAX_MINUTES=60
+IMMERS_BUDGET_CONFIRMED=false
+IMMERS
