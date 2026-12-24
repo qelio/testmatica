@@ -1,5 +1,6 @@
 "use client";
 
+import { ScreenConfirmed } from "@/lib/attempt-activity";
 import { ConnectionState, type LocalTrackPublication, Room, RoomEvent, Track } from "livekit-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -8,6 +9,7 @@ import { assessment, type ProctorEventKind, video } from "@/lib/api";
 import { fmtTime } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 import { decode, encode, EVENT_LABELS, PROCTOR_TOPIC, type ProctorState } from "@/lib/proctoring";
+import { screenEncoding } from "@/lib/screen-encoding";
 import { useRealtime } from "@/lib/realtime";
 
 /**
@@ -16,8 +18,11 @@ import { useRealtime } from "@/lib/realtime";
  * Без показа экрана тест закрыт шторкой — ответы и таймер при этом сохраняются. Шторка снимается, только когда
  * показ видит сервер видеосвязи (он же не даёт сохранять ответы без показа), а поля под ней недоступны (inert).
  */
-export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId: string; assignmentId: string; children: React.ReactNode }) {
+export function ProctorGuard({ attemptId, assignmentId, aiProctoring, children }: {
+  attemptId: string; assignmentId: string; aiProctoring: boolean; children: React.ReactNode;
+}) {
   const roomRef = useRef<Room | null>(null);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<ProctorState>({ sharing: false, hidden: false, blurred: false, camera: false });
   const stateRef = useRef(state);
@@ -27,10 +32,12 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
   // Видит ли показ сервер: без этого ответы не принимаются (assessment, событие от video).
   const [serverOk, setServerOk] = useState(false);
 
+  const requestId = useRef(0);
   const refreshServer = useCallback(() => {
+    const id = ++requestId.current;
     assessment
       .attemptStatus(attemptId)
-      .then((s) => setServerOk(s.screen_ok))
+      .then((s) => { if (id === requestId.current) setServerOk(s.screen_ok); })
       .catch(() => {});
   }, [attemptId]);
   useEffect(() => {
@@ -40,7 +47,7 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
     return () => clearInterval(t);
   }, [refreshServer]);
   useRealtime((e) => {
-    if (e.type === "assignment" && e.attempt_id === attemptId && e.kind === "screen") setServerOk(!!e.sharing);
+    if (e.type === "assignment" && e.attempt_id === attemptId && e.kind === "screen") { requestId.current++; setServerOk(!!e.sharing); }
     if (e.type === "reconnected") refreshServer();
   });
 
@@ -74,7 +81,10 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
     let cancelled = false;
 
     room.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
+      if (cancelled) return;
       if (pub.source === Track.Source.ScreenShare) {
+        requestId.current++;
+        setServerOk(false);
         update({ sharing: false });
         report("screen_share_stopped");
       } else if (pub.source === Track.Source.Camera) {
@@ -96,8 +106,26 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
           .catch(() => setWarning("Педагог попросил включить камеру, но браузер не дал к ней доступ. Разрешите камеру для этого сайта."));
       }
     });
-    room.on(RoomEvent.Disconnected, () => setConnected(false));
-    room.on(RoomEvent.Reconnected, () => update({}));
+    const lost = () => {
+      if (cancelled) return;
+      requestId.current++;
+      setConnected(false);
+      setServerOk(false);
+    };
+    room.on(RoomEvent.Disconnected, () => {
+      if (cancelled) return;
+      lost();
+      update({ sharing: false, camera: false });
+      setError("Связь с прокторингом прервалась. Подключитесь снова и покажите экран.");
+    });
+    room.on(RoomEvent.Reconnecting, lost);
+    room.on(RoomEvent.Reconnected, () => {
+      if (cancelled) return;
+      setConnected(true);
+      setServerOk(false);
+      refreshServer();
+      update({ sharing: room.localParticipant.isScreenShareEnabled });
+    });
 
     (async () => {
       try {
@@ -114,7 +142,7 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
       void room.disconnect();
       roomRef.current = null;
     };
-  }, [assignmentId, report, update]);
+  }, [assignmentId, connectionAttempt, refreshServer, report, update]);
 
   // Уход со вкладки и из окна браузера.
   useEffect(() => {
@@ -143,20 +171,30 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
     };
   }, [report, update]);
 
+  const confirmed = connected && state.sharing && serverOk;
+
   async function share() {
     const room = roomRef.current;
     if (!room) return;
     setBusy(true);
     setWarning(undefined);
     try {
+      // Для чтения кода и адресов важнее сохранить разрешение, чем плавность прокрутки.
+      // Одна дорожка без дополнительных слоёв уходит и педагогу, и в Track Egress.
+      const encoding = aiProctoring ? screenEncoding() : undefined;
       const pub = await room.localParticipant.setScreenShareEnabled(true, {
         audio: false,
         video: { displaySurface: "monitor" },
         selfBrowserSurface: "exclude",
         surfaceSwitching: "exclude",
-      });
+        ...(encoding && {
+          resolution: { width: 1920, height: 1080, frameRate: encoding.screenShareEncoding.maxFramerate },
+          contentHint: "text" as const,
+        }),
+      }, encoding);
       // Нужен весь экран: окно или вкладка не покажут, что ещё открыто.
       const surface = pub?.track?.mediaStreamTrack.getSettings().displaySurface;
+      if (!pub?.track) throw new Error("Экран не опубликован");
       if (surface && surface !== "monitor") {
         await room.localParticipant.setScreenShareEnabled(false);
         setWarning("Выберите «Весь экран» — показ отдельного окна или вкладки не подходит.");
@@ -181,12 +219,14 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
         </span>
       </div>
       {warning && <div className="mb-4"><Alert>{warning}</Alert></div>}
-      <div inert={!state.sharing || !serverOk}>{children}</div>
-      {state.sharing && !serverOk && (
+      <ScreenConfirmed.Provider value={confirmed}>
+        <div inert={!confirmed}>{children}</div>
+      </ScreenConfirmed.Provider>
+      {state.sharing && !confirmed && (
         <div className="fixed inset-0 z-30 grid place-items-center bg-bg/85 p-4 backdrop-blur-sm">
           <div className="max-w-md space-y-4 rounded-2xl border border-line bg-surface p-6 text-center shadow-lg">
             <h2 className="text-lg font-semibold">Подключаем показ экрана…</h2>
-            <p className="text-sm text-fg-soft">Ещё пара секунд — как только педагог начнёт видеть ваш экран, тест откроется.</p>
+            <p className="text-sm text-fg-soft">Тест откроется после подтверждения показа. Если весь класс начинает одновременно, это может занять около минуты.</p>
             <Spinner />
           </div>
         </div>
@@ -199,7 +239,13 @@ export function ProctorGuard({ attemptId, assignmentId, children }: { attemptId:
               Это тест с прокторингом: педагог видит ваш экран, пока вы решаете. Выберите «Весь экран». Таймер теста идёт.
             </p>
             {error ? (
-              <Alert>{error}</Alert>
+              <>
+                <Alert>{error}</Alert>
+                <Button onClick={() => {
+                  setError(undefined);
+                  setConnectionAttempt((n) => n + 1);
+                }}>Подключиться снова</Button>
+              </>
             ) : !connected ? (
               <Spinner />
             ) : (

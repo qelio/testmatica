@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { AiConsentPanel } from "@/components/ai-consent";
 import { AssignmentEdit } from "@/components/assignment-edit";
 import { FinishButton } from "@/components/finish-attempt";
 import { Markdown } from "@/components/markdown";
@@ -20,6 +21,7 @@ import { attemptsText, bestAttempt, fmtLimit, KIND_LABELS, lastAttempt, studentS
 import { useAuth } from "@/lib/auth";
 import { fmtDateTime, fromInputs } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
+import { QualityMonitor } from "@/components/proctor-quality";
 import { useRealtime } from "@/lib/realtime";
 
 type StudentRowData = Assignment["students"][number];
@@ -83,13 +85,14 @@ export default function AssignmentPage() {
 function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
   const [infoOpen, setInfoOpen] = useState(false);
 
+  const monitoring = a.ai_proctoring_required ? "ИИ-прокторинг обязателен" : a.proctoring ? "с прокторингом" : null;
   const briefMeta = [
     a.target_title,
     a.is_module && fmtDateTime(a.opens_at ?? a.created_at),
     a.deadline ? `до ${fmtDateTime(a.deadline)}` : null,
     isTeacher && a.variants ? `вариантов: ${a.variants.length}` : `заданий: ${a.tasks_count}`,
     !a.variants ? fmtLimit(a.settings) : fmtLimit(a.variants[0].settings),
-    a.proctoring ? "с прокторингом" : null,
+    monitoring,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -185,7 +188,7 @@ function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
                     !a.variants ? `баллов: ${a.max_score}` : null,
                     a.grade_to_journal ? "оценка в журнал" : null,
                     !a.is_module && a.result_after_review ? (isTeacher ? "оценка — после вашей проверки" : "оценка — после проверки педагогом") : null,
-                    a.proctoring ? "с прокторингом" : null,
+                    monitoring,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -509,6 +512,8 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
         </Button>
 
       </LessonControls>
+
+      {a.ai_proctoring && !a.closed && <QualityMonitor key={a.id} assignment={a} />}
 
       {/* Сводные карточки-метрики */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -1203,18 +1208,20 @@ function StudentPanel({ a }: { a: Assignment }) {
   const st = studentStatus(a, row);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [aiConsent, setAiConsent] = useState<string | null>(null);
   const [consenting, setConsenting] = useState(false);
   const limit = fmtLimit(a.settings);
 
   async function go(consent = false) {
     if (a.proctoring && !consent) {
+      setAiConsent(null);
       setConsenting(true);
       return;
     }
     setBusy(true);
     setError(undefined);
     try {
-      const attempt = await assessment.start(a.id, consent);
+      const attempt = await assessment.start(a.id, consent, aiConsent);
       router.push(`/dashboard/attempts/${attempt.id}`);
     } catch (e) {
       setError(errorText(e));
@@ -1256,6 +1263,7 @@ function StudentPanel({ a }: { a: Assignment }) {
             {a.deadline && " Когда срок выйдет, незавершённая работа сдастся автоматически с тем, что вы успели ответить."}
           </li>
         </ul>)}
+        {a.ai_proctoring_required && last?.status !== "in_progress" && <p className="text-[13px] font-medium">Для старта требуется согласие на ИИ-прокторинг.</p>}
         {last?.status === "in_progress" ? (
           <Button onClick={() => router.push(`/dashboard/attempts/${last.id}`)}>Продолжить</Button>
         ) : (
@@ -1266,19 +1274,16 @@ function StudentPanel({ a }: { a: Assignment }) {
           )
         )}
       </div>
-      <Modal open={consenting} onClose={() => setConsenting(false)} title="Тест с прокторингом">
-        <div className="space-y-3 text-sm">
-          <p>Во время теста педагог наблюдает за прохождением:</p>
-          <ul className="list-inside list-disc space-y-1 text-fg-soft">
-            <li>вы показываете <b className="text-fg">весь экран</b> — без этого тест закрыт;</li>
-            <li>педагог сразу видит, если вы переключились на другую вкладку, окно или свернули браузер;</li>
-            <li>педагог может включить вашу камеру — на это время появится отметка «камера включена»;</li>
-            <li>экран записывается, запись хранится 2 недели и доступна только педагогу.</li>
-          </ul>
-          <p className="text-fg-soft">Анализ лица и автоматические решения не применяются. Чат с педагогом работает как обычно.</p>
+      <Modal compact open={consenting} onClose={() => setConsenting(false)} title="Тест с прокторингом">
+        <div className="space-y-2.5 text-[13px] leading-5">
+          <p>Покажите <b>весь экран</b> на время работы. Без показа задания будут закрыты.</p>
+          <p className="text-fg-soft">Педагог видит переключения окон и вкладок и может включить вашу камеру. Вы увидите индикатор. Запись экрана доступна педагогу 14 дней.</p>
+          {consenting && a.ai_proctoring && <AiConsentPanel required={a.ai_proctoring_required} onConsent={setAiConsent} />}
+          <p className="text-xs text-fg-soft">Лицо не анализируется. Решение об оценке принимает педагог.</p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Button
               loading={busy}
+              disabled={a.ai_proctoring_required && !aiConsent}
               onClick={() => {
                 setConsenting(false);
                 void go(true);

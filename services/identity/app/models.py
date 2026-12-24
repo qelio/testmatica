@@ -160,6 +160,7 @@ class Consent(Base):
     source: Mapped[str] = mapped_column(String(20), default="registration", server_default="registration")
     # Кто подтвердил: сам пользователь 14+ или родитель (законный представитель) — для учеников.
     by_representative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

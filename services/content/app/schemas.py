@@ -107,6 +107,7 @@ class MaterialOut(BaseModel):
     url: str | None
     file: FileInfo | None
     task_id: UUID | None
+    module_wide: bool = False
     collapsed_by_default: bool = False
     step_id: UUID | None = None
     solved: bool = False
@@ -172,6 +173,7 @@ class MaterialCreate(BaseModel):
     file_id: UUID | None = None
     url: str | None = Field(None, max_length=500)
     task_id: UUID | None = None
+    module_wide: bool = False
     collapsed_by_default: bool = False
     step_id: UUID | None = None
 
@@ -187,6 +189,8 @@ class MaterialCreate(BaseModel):
 
     @model_validator(mode="after")
     def _fields_by_kind(self) -> "MaterialCreate":
+        if self.module_wide and (self.kind not in ("pdf", "file") or self.step_id is not None):
+            raise ValueError("Ко всему модулю можно прикрепить только файл без привязки к подразделу")
         if self.kind in ("video", "pdf", "file") and self.file_id is None:
             raise ValueError("Загрузите файл")
         if self.kind == "link" and not self.url:

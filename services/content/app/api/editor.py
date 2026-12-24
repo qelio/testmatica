@@ -256,7 +256,7 @@ async def add_material(
         title, task_id = title or task["title"], body.task_id
     material = Material(
         module_id=module.id, course_id=course.id, kind=body.kind, title=title, body=body.body.strip(), task_id=task_id,
-        step_id=body.step_id,
+        step_id=body.step_id, module_wide=body.module_wide,
         collapsed_by_default=body.kind == "card" and body.collapsed_by_default,
         url=body.url if body.kind == "link" else None,
         position=await _next_position(session, Material, module_id=module.id),
@@ -300,6 +300,8 @@ async def update_material(
     if "step_id" in data:
         module = await session.get(Node, material.module_id)
         _check_step(module, course, body.step_id)
+        if material.module_wide and body.step_id:
+            raise ApiError(422, "invalid_step", "Файл доступен всему модулю")
         if material.step_id != body.step_id:
             await _check_step_limits(session, material.module_id, course, body.step_id, material.kind, exclude_id=material.id)
             material.position = await _next_position(session, Material, module_id=material.module_id)

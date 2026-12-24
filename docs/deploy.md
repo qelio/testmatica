@@ -113,6 +113,8 @@ docker compose -f compose.prod.yaml exec identity python -m app.cli create-user 
 
 ## Сервер на Timeweb Cloud (с 2026-10-12, решение №45)
 
+Перед первой выкладкой с сервисом proctoring выполнить [проверки и подготовку отдельной БД](ai-proctoring/load-test.md). На существующем томе одного обновления Compose недостаточно. До первого ИИ-назначения возможен make rollback с сохранённым комплектом releases. После создания ИИ-назначений использовать [отключение пилота с сохранением прав доступа](ai-proctoring/release.md).
+
 Боевой сервер — Timeweb Cloud, Санкт-Петербург, `testmatica-app` (91.186.197.71), пользователь `deploy`, каталог `/opt/testmatica`.
 Разделы выше про Yandex Cloud (ВМ, реестр, `YC_CI_KEY_JSON`) — история; хранилище и реестр теперь такие:
 

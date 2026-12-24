@@ -1,10 +1,12 @@
 "use client";
 
+import { ModuleMenu, menuRow } from "./module-menu";
+import { ModuleFiles } from "./module-files";
 import { AdSlot } from "@/components/rsya";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ClipboardList, Paperclip, Play, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { UploadChips, useUploads } from "@/components/files";
 import { KIND_LABELS, MaterialView } from "@/components/material-view";
@@ -14,7 +16,7 @@ import { RichEditor } from "@/components/rich-editor";
 import { TaskPicker } from "@/components/task-picker";
 import { TaskSolver } from "@/components/task-solver";
 import { ThemeScope } from "@/components/theme-scope";
-import { Alert, Button, Field, Select, Spinner } from "@/components/ui";
+import { Alert, Button, Field, Modal, Select, Spinner } from "@/components/ui";
 import { content, type Material, type MaterialKind } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { errorText, useLoad } from "@/lib/hooks";
@@ -39,9 +41,8 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   const mod = useLoad(() => content.module(id, true), [id]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const nextStepButton = useRef<HTMLButtonElement>(null);
   const [changingSteps, setChangingSteps] = useState(false);
-  const [addingInStep, setAddingInStep] = useState(false);
+  const [panel, setPanel] = useState<"material" | "tests" | "files" | "lesson" | null>(null);
   const [error, setError] = useState<string>();
   const [completed, setCompleted] = useState<Set<string>>(() => new Set());
   const markCompleted = useCallback((materialId: string) => {
@@ -64,7 +65,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
   const numbered = m.course_layout === "steps";
   const steps = [null, ...(m.steps ?? [])];
   const active = numbered && steps.includes(selected) ? selected : null;
-  const materials = numbered ? m.materials.filter((mat) => mat.step_id === active) : m.materials;
+  const materials = m.materials.filter(mat => !mat.module_wide && (!numbered || mat.step_id === active));
   const progress = new Map<string | null, boolean>();
   if (numbered) {
     for (const material of m.materials) {
@@ -82,25 +83,36 @@ function ModulePage({ id, base }: { id: string; base: string }) {
 
   // В черновике изменений тесты относятся к модулю опубликованной версии.
   const awaitingPublication = !!(m.revision_of && !m.origin_id);
-  const works = !awaitingPublication && (
-    <>{user?.roles.includes("teacher") && m.materials.some(t=>t.kind==="task") && <ModuleLaunch id={m.id}/>}<ModuleWorks moduleId={m.origin_id ?? m.id} courseId={m.revision_of ?? m.course_id} inModal={numbered} /></>
-  );
   const hasCardInStep = numbered && materials.some(isTheory);
-  const hasTaskInStep = numbered && materials.some((mat) => mat.kind === "task");
+  const hasTaskInStep = numbered && materials.some(mat => mat.kind === "task");
+  const canLaunch = !awaitingPublication && user?.roles.includes("teacher") && m.materials.some(t => t.kind === "task");
+  const showFiles = m.can_edit || m.materials.some(mat => mat.module_wide);
+  const closePanel = () => setPanel(null);
+  const actions = <>
+    <ModuleMenu label="Действия модуля">
+      {m.can_edit && <button className={menuRow} onClick={() => setPanel("material")}><Plus size={15}/>Добавить материал</button>}
+      {canLaunch && <button className={menuRow} onClick={() => setPanel("lesson")}><Play size={15}/>Начать урок</button>}
+      {!awaitingPublication && <button className={menuRow} onClick={() => setPanel("tests")}><ClipboardList size={15}/>Тесты по теме</button>}
+      {showFiles && <button className={menuRow} onClick={() => setPanel("files")}><Paperclip size={15}/>Файлы модуля</button>}
+    </ModuleMenu>
+    {panel === "lesson" && canLaunch && <ModuleLaunch id={m.id} onClose={closePanel}/>}
+    {panel === "tests" && <ModuleWorks moduleId={m.origin_id ?? m.id} courseId={m.revision_of ?? m.course_id} onClose={closePanel}/>}
+    {panel === "files" && <ModuleFiles materials={m.materials} editId={m.can_edit ? m.id : undefined} reload={mod.reload} onClose={closePanel}/>}
+    {panel === "material" && m.can_edit && (
+      <Modal open compact wide title="Добавить материал" onClose={closePanel}>
+        <NewMaterial numbered={numbered} hasCard={hasCardInStep} hasTask={hasTaskInStep}
+          moduleId={m.id} stepId={active ?? undefined} onClose={closePanel}
+          onAdded={() => {closePanel(); mod.reload();}}/>
+      </Modal>
+    )}
+  </>;
 
   // Панель шагов и теория общие, компоновку задания выбирает TaskSolver.
   if (numbered) {
-    const nextIndex = steps.indexOf(active) + 1;
     function selectStep(step: string | null) {
       setEditingId(null);
-      setAddingInStep(false);
+      setPanel(null);
       setSelected(step);
-    }
-
-    function goToNextStep() {
-      selectStep(steps[nextIndex]);
-      nextStepButton.current?.focus({ preventScroll: true });
-      nextStepButton.current?.scrollIntoView({ block: "center" });
     }
 
     const stepCard = materials.find((mat) => mat.kind === "card") ?? null;
@@ -177,7 +189,6 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                 return (
                   <button
                     key={step ?? "first"}
-                    ref={index === nextIndex ? nextStepButton : undefined}
                     type="button"
                     aria-label={`Подраздел ${index + 1}${done ? ", выполнен" : ""}`}
                     aria-current={isCurrent ? "step" : undefined}
@@ -206,7 +217,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                     onClick={() =>
                       changeSteps(async () => {
                         setEditingId(null);
-                        setAddingInStep(false);
+                        setPanel(null);
                         setSelected(await content.addModuleStep(id));
                       })
                     }
@@ -234,19 +245,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
               )}
             </nav>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              {works}
-              {m.can_edit && (
-                <button
-                  type="button"
-                  onClick={() => setAddingInStep((v) => !v)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-bg px-2.5 text-xs font-medium text-fg hover:bg-muted"
-                >
-                  <Plus size={13} />
-                  Материал
-                </button>
-              )}
-            </div>
+            {actions}
           </div>
 
           {m.description && <p className="px-1 text-xs text-fg-soft">{m.description}</p>}
@@ -274,7 +273,6 @@ function ModulePage({ id, base }: { id: string; base: string }) {
                 compact
                 split
                 onSolved={markCompleted}
-                onNextStep={nextIndex < steps.length && !changingSteps ? goToNextStep : undefined}
                 header={
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="min-w-0 text-base font-semibold leading-snug text-fg">{stepTask.title}</h2>
@@ -284,7 +282,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
               />
             )
           ) : (
-            !theoryNode && otherMaterials.length === 0 && !addingInStep && (
+            !theoryNode && otherMaterials.length === 0 && !panel && (
               <div className="tm-card rounded-2xl border border-line bg-surface p-6 text-center text-sm text-fg-soft">
                 В подразделе пока нет материалов.
               </div>
@@ -316,23 +314,6 @@ function ModulePage({ id, base }: { id: string; base: string }) {
             </div>
           ))}
 
-          {m.can_edit && addingInStep && (
-            <NewMaterial
-              key={`${active ?? "first"}:${hasCardInStep}:${hasTaskInStep}`}
-              numbered
-              defaultOpen
-              hasCard={hasCardInStep}
-              hasTask={hasTaskInStep}
-              moduleId={m.id}
-              stepId={active ?? undefined}
-              onClose={() => setAddingInStep(false)}
-              onAdded={() => {
-                setAddingInStep(false);
-                mod.reload();
-              }}
-            />
-          )}
-
           {awaitingPublication && (
             <p className="text-xs text-fg-soft">Тесты к новому модулю можно будет привязать, когда модератор примет изменения курса.</p>
           )}
@@ -345,11 +326,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
             ) : (
               <span />
             )}
-            {m.next_module_id ? (
-              <Link href={`${base}/module/${m.next_module_id}`} className="font-medium text-brand-text hover:underline">
-                Следующий модуль →
-              </Link>
-            ) : (
+            {!m.next_module_id && (
               <Link href={`${base}/course/${m.course_id}`} className="font-medium text-brand-text hover:underline">
                 К оглавлению курса
               </Link>
@@ -372,7 +349,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
       <div>
         <div className="flex items-center justify-between gap-3">
           <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{m.title}</h1>
-          {numbered && works}
+          {actions}
         </div>
         {m.description && <p className="mt-2 text-fg-soft">{m.description}</p>}
       </div>
@@ -477,12 +454,10 @@ function ModulePage({ id, base }: { id: string; base: string }) {
         </div>
       ))}
 
-      {m.can_edit && <NewMaterial key={active ?? "first"} numbered={numbered} moduleId={m.id} stepId={active ?? undefined} onAdded={() => mod.reload()} />}
 
       {awaitingPublication && (
         <p className="text-sm text-fg-soft">Тесты к новому модулю можно будет привязать, когда модератор примет изменения курса.</p>
       )}
-      {!numbered && works}
 
       <div className="flex justify-between gap-3 border-t border-line pt-4">
         {m.prev_module_id ? (
@@ -492,11 +467,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
         ) : (
           <span />
         )}
-        {m.next_module_id ? (
-          <Link href={`${base}/module/${m.next_module_id}`} className="font-medium text-brand-text hover:underline">
-            Следующий модуль →
-          </Link>
-        ) : (
+        {!m.next_module_id && (
           <Link href={`${base}/course/${m.course_id}`} className="font-medium text-brand-text hover:underline">
             К оглавлению курса
           </Link>
@@ -524,7 +495,6 @@ function NewMaterial({
   moduleId,
   stepId,
   numbered,
-  defaultOpen = false,
   hasCard = false,
   hasTask = false,
   onClose,
@@ -533,14 +503,12 @@ function NewMaterial({
   moduleId: string;
   stepId?: string;
   numbered: boolean;
-  defaultOpen?: boolean;
   hasCard?: boolean;
   hasTask?: boolean;
   onClose?: () => void;
   onAdded: () => void;
 }) {
   const defaultKind: MaterialKind = numbered ? (!hasTask ? "task" : !hasCard ? "card" : "link") : "text";
-  const [open, setOpen] = useState(defaultOpen);
   const [collapsed, setCollapsed] = useState(numbered);
   const [kind, setKind] = useState<MaterialKind>(defaultKind);
   const [title, setTitle] = useState("");
@@ -553,17 +521,9 @@ function NewMaterial({
   const needsFile = kind === "video" || kind === "pdf" || kind === "file";
   const [editorBusy, setEditorBusy] = useState(false); // в тексте грузится картинка или файл
 
-  if (!open) {
-    return (
-      <Button variant="secondary" className="w-full border-dashed" onClick={() => setOpen(true)}>
-        + Добавить материал
-      </Button>
-    );
-  }
-
   return (
     <form
-      className="space-y-4 rounded-2xl border border-line bg-surface p-5"
+      className="space-y-3 [&_select]:h-9 [&_input]:text-[13px] [&_select]:text-[13px]"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -585,7 +545,6 @@ function NewMaterial({
           setUrl("");
           setTaskId(null);
           uploads.clear();
-          setOpen(false);
           onAdded();
         } catch (err) {
           setError(errorText(err));
@@ -594,7 +553,6 @@ function NewMaterial({
         }
       }}
     >
-      <h3 className="font-semibold">Новый материал</h3>
       {error && <Alert>{error}</Alert>}
       <Select
         label="Тип"
@@ -649,7 +607,7 @@ function NewMaterial({
         </div>
       )}
       <div className="flex gap-2">
-        <Button type="button" variant="secondary" onClick={() => { setOpen(false); onClose?.(); }}>
+        <Button type="button" variant="secondary" onClick={onClose}>
           Отмена
         </Button>
         <Button type="submit" loading={busy || uploads.busy} disabled={(kind === "task" ? !taskId : !title.trim()) || (needsFile && !uploads.ids.length) || editorBusy} className="flex-1">

@@ -6,7 +6,7 @@ from testmatica_common.logging import configure_logging
 from testmatica_common.messaging import COMMANDS_EXCHANGE, EVENTS_EXCHANGE
 from testmatica_common.service import ServiceRuntime, health_router
 
-from . import attempts, handlers, rubric, runner, subjects_sync
+from . import activity, attempts, handlers, rubric, runner, subjects_sync
 from .api import admin, assignments, course_tests, drafts, exams, game, internal, quizzes, solving, tasks, topics
 from .config import settings
 from .deps import db
@@ -22,6 +22,7 @@ runtime.consumer(
     handlers.on_classroom_event,
 )
 runtime.consumer("assessment.content", [(EVENTS_EXCHANGE, "content.course.*")], handlers.on_content_event)
+runtime.consumer("assessment.consent", [(EVENTS_EXCHANGE, "identity.consent.revoked")], activity.revoke)
 runtime.consumer("assessment.video", [(EVENTS_EXCHANGE, "video.proctor.screen")], handlers.on_video_event)
 runtime.consumer("assessment.schedule", [(EVENTS_EXCHANGE, "schedule.lesson.deleted")], handlers.on_schedule_event)
 runtime.consumer("assessment.moderation", [(EVENTS_EXCHANGE, "moderation.decision.made")], handlers.on_moderation_decision)
@@ -29,6 +30,7 @@ runtime.consumer("assessment.moderation", [(EVENTS_EXCHANGE, "moderation.decisio
 runtime.consumer("assessment.code", [(COMMANDS_EXCHANGE, "assessment.code")], runner.on_code_check, prefetch=1)
 runtime.every("default_topics", 300, rubric.ensure_default_topics)
 # Сдать попытки с истёкшим таймером или дедлайном, даже если ученик закрыл вкладку.
+runtime.every("expire_activity", 3600, activity.expire)
 runtime.every("expire_attempts", 10, attempts.expire_job)
 
 

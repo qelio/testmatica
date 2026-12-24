@@ -1304,7 +1304,8 @@ async def test_module_lesson_separate_and_frozen(client, fakes):
     from .conftest import INTERNAL
     material_id = str(uuid4())
     materials = [
-        {"title": "Теория", "kind": "card", "step": 0, "task_id": None},
+        {"title": "Теория", "body": "Определение", "kind": "card", "step": 0, "task_id": None, "collapsed_by_default": True},
+        {"kind": "pdf", "file": {"id": str(uuid4())}, "step": 0, "task_id": None},
         {"id": material_id, "title": "Выбор", "kind": "task", "step": 0, "task_id": task["id"]},
     ]
     fakes.modules[module].update(layout="steps", subject_id=None, materials=materials)
@@ -1318,7 +1319,9 @@ async def test_module_lesson_separate_and_frozen(client, fakes):
     assert [lesson["id"] for lesson in lessons] == [work["id"]]
     materials.clear()
     attempt = (await client.post(f"/assignments/{work['id']}/start", headers=headers)).json()
-    assert attempt["module_session"]["materials"][0]["title"] == "Теория"
+    theory, exercise = attempt["module_session"]["materials"]
+    assert theory["kind"] == "card" and theory["body"] == "Определение" and theory["collapsed_by_default"]
+    assert exercise == {"kind": "task", "task_id": task["id"], "step": 0}
     assert attempt["settings"]["theme"] == "code"
     assert all(o["is_correct"] is None for o in attempt["tasks"][0]["task"]["options"])
     right = next(o["id"] for o in task["options"] if o["is_correct"])
@@ -1467,3 +1470,17 @@ async def test_module_autocheck_at_close_and_restore_missing(client, fakes):
     assert restored["checked"] and restored["score"] == 2 and restored["grade"] is None
     assert restored["tasks"][5]["result"]["reviewed_at"]
     assert restored["tasks"][5]["result"]["status"] == "incorrect"
+
+
+async def test_attach_existing_quiz(client, fakes):
+    author = uuid4()
+    tasks = await make_tasks(client, author)
+    mod = fakes.module(author)
+    body = {"title": "Проверка", "grade_level": 7, "items": [{"task_id": tasks[0]["id"], "points": 3}]}
+    quiz = (await client.post("/tests", json=body, headers=bearer(author))).json()
+    path = f"/tests/{quiz['id']}/module/{mod}"
+    assert (await client.post(path, headers=bearer(uuid4()))).status_code == 404
+    assert (await client.post(path, headers=bearer(author))).status_code == 204
+    assert (await client.post(path, headers=bearer(author))).status_code == 409
+    updated = (await client.get(f"/tests/{quiz['id']}", headers=bearer(author))).json()
+    assert updated["module"]["id"] == mod and updated["items"] == quiz["items"]

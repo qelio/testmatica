@@ -6,16 +6,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import or_, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from testmatica_common.auth import Principal
+from testmatica_common.auth import Principal, ROLE_STUDENT
 from testmatica_common.errors import ApiError
 from testmatica_common.names import PersonName
 
 from .. import avatars, legal_consents, otp, sessions
 from ..config import settings
-from ..deps import classroom, auth, db, media, outbox
-from ..models import STATUS_ACTIVE, User
+from ..deps import assessment, classroom, auth, db, media, outbox
+from ..models import STATUS_ACTIVE, Consent, User
 from ..schemas import ConsentsIn, UserOut, _check_password
 from ..security import hash_password, mask_email, verify_password
 from ..users import find_by_identifier, normalize, person_data
@@ -89,7 +89,10 @@ async def _out(session: AsyncSession, user: User) -> UserOut:
             url = (found.get(str(user.avatar_file_id)) or {}).get("url")
         except ApiError:
             url = None  # media недоступен — страница откроется без фото
-    return UserOut.of(user, avatar_url=url, consent_required=await legal_consents.required(session, user.id))
+    result = UserOut.of(user, avatar_url=url, consent_required=await legal_consents.required(session, user.id))
+    if result.consent_required:
+        result.previous_by_representative = await legal_consents.previous_signer(session, user.id)
+    return result
 
 
 def _check_password_or_fail(user: User, password: str) -> None:
@@ -234,3 +237,55 @@ async def activity(principal: Principal = Depends(auth.principal), session: Asyn
     if user:
         await sessions.mark_active(session, user)
     await session.commit()
+
+
+class AiConsentIn(BaseModel):
+    version: str
+    by_representative: bool
+
+
+student = auth.require(ROLE_STUDENT)
+
+
+@router.get("/ai-consent")
+async def ai_status(principal: Principal = Depends(student), session: AsyncSession = Depends(db.session)):
+    return await legal_consents.ai_status(session, principal.user_id)
+
+
+@router.put("/ai-consent")
+async def accept_ai(body: AiConsentIn, request: Request, principal: Principal = Depends(student),
+                    session: AsyncSession = Depends(db.session)):
+    if body.version != legal_consents.AI_VERSION:
+        raise ApiError(409, "version_changed", "Условия изменились. Обновите страницу")
+    uid = principal.user_id
+    invitation = await assessment.get(f"/internal/proctoring/pilot-students/{uid}")
+    if not invitation or invitation.get("enabled") is not True:
+        raise ApiError(403, "pilot_closed", "Нет работы с ИИ-прокторингом")
+    await session.get(User, uid, with_for_update=True)
+    state = await legal_consents.ai_status(session, uid)
+    if state["consent_id"]:
+        return state
+    row = Consent(user_id=uid, type=legal_consents.AI_KIND, version=body.version, source="account",
+                  ip=sessions.client_ip(request), user_agent=request.headers.get("user-agent", "")[:400],
+                  by_representative=body.by_representative)
+    session.add(row)
+    await session.flush()
+    await outbox.event(session, "identity.consent.granted",
+                       {"kind": row.type, "consent_id": str(row.id), "version": row.version}, actor_id=uid)
+    result = await legal_consents.ai_status(session, uid)
+    await session.commit()
+    return result
+
+
+@router.delete("/ai-consent")
+async def revoke_ai(principal: Principal = Depends(student), session: AsyncSession = Depends(db.session)):
+    uid = principal.user_id
+    await session.get(User, uid, with_for_update=True)
+    rows = await session.scalars(select(Consent).where(
+        Consent.user_id == uid, Consent.type == legal_consents.AI_KIND, Consent.revoked_at.is_(None)))
+    for row in rows:
+        row.revoked_at = datetime.now(UTC)
+        await outbox.event(session, "identity.consent.revoked",
+                           {"kind": row.type, "consent_id": str(row.id)}, actor_id=uid)
+    await session.commit()
+    return await legal_consents.ai_status(session, uid)

@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.internal import internal_guard
 
-from .. import views
 from ..config import settings
 from ..deps import db
 from ..models import PUBLISHED, REMOVED, Node, Material
@@ -60,12 +59,18 @@ async def module_session(module_id: UUID, user_id: UUID, session: AsyncSession =
         return None
     module = await session.get(Node, module_id)
     course = await session.get(Node, module.course_id)
-    materials = await session.scalars(select(Material).where(Material.module_id == module_id).order_by(Material.position))
+    materials = await session.scalars(
+        select(Material)
+        .where(Material.module_id == module_id, Material.kind.in_(("task", "card", "text")))
+        .order_by(Material.position)
+    )
     steps = [None, *module.steps]
     rows = []
     for material in materials:
         step = str(material.step_id)
-        data = views.material_out(material, {}, {}, set()).model_dump(mode="json")
+        data = {"id": str(material.id), "task_id": material.task_id, "kind": material.kind}
+        if material.kind in ("card", "text"):
+            data.update(title=material.title, body=material.body, collapsed_by_default=material.collapsed_by_default)
         rows.append({**data, "step": steps.index(step) if step in steps else 0})
     return {**found[0].model_dump(), "materials": sorted(rows, key=lambda m: m["step"]),
             "layout": course.layout, "subject_id": course.subject_id}

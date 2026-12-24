@@ -36,3 +36,20 @@ class StoredFile(Base):
     claimed_by: Mapped[str | None] = mapped_column(String(32))
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FrameBatch(Base):
+    """После отмены запрещаем и запоздалые записи того же запуска."""
+    __tablename__ = "frame_batches"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class PrivateFrame(Base):
+    """Кадры не являются пользовательскими вложениями."""
+    __tablename__ = "private_frames"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    batch_id: Mapped[UUID] = mapped_column(index=True)
+    ready: Mapped[bool] = mapped_column(default=False)

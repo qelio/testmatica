@@ -227,7 +227,9 @@ export function Modal({
   children,
   wide = false,
   compact = false,
+  actions,
 }: {
+  actions?: React.ReactNode;
   open: boolean;
   onClose: () => void;
   title: string;
@@ -253,13 +255,14 @@ export function Modal({
   return createPortal(
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={e => { if (e.target === e.currentTarget && !e.currentTarget.open) onClose(); }}
       onClick={(e) => e.target === ref.current && onClose()}
       className={`m-auto w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : compact ? "max-w-sm" : "max-w-lg"} rounded-2xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/50`}
     >
       <div className={`flex items-center justify-between gap-2 border-b border-line ${compact ? "px-4 py-2" : "px-5 py-4"}`}>
         <h2 className={compact ? "text-sm font-semibold" : "text-lg font-semibold"}>{title}</h2>
-        <button onClick={onClose} aria-label="Закрыть" className="rounded-lg p-1.5 text-fg-soft hover:bg-muted">
+        {actions && <div className="ml-auto">{actions}</div>}
+        <button type="button" onClick={onClose} aria-label="Закрыть" className="grid size-8 cursor-pointer place-items-center rounded-lg text-fg-soft hover:bg-muted">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
             <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
           </svg>

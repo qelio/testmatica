@@ -13,7 +13,7 @@ TARGET="${DEPLOY_TARGET:-deploy@testmatica.ru}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/testmatica}"
 SITE="${DEPLOY_SITE:-https://testmatica.ru}"
 R=ghcr.io/qelio/testmatica # имя образов на сервере — как раньше в реестре GitHub, compose.prod.yaml не меняется
-PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation assessment marketplace billing video"
+PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation proctoring assessment marketplace billing video"
 ALL_SERVICES="$PY code-runner web"
 PROD_FILES="compose.prod.yaml infra/prod/deploy.sh infra/prod/postgres-init.sh infra/prod/postgres-backup.sh"
 
@@ -22,15 +22,43 @@ say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 has() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
+ready() {
+  remote 'cd /opt/testmatica && docker compose -f compose.prod.yaml exec -T assessment python -' <<'PYTHON'
+import json
+from urllib.request import urlopen
+
+import os
+
+services = ["identity", "assessment", "content", "media", "video", "billing"]
+if "AI_PILOT_TEACHER_ID" in os.environ:
+    services.append("proctoring")
+for service in services:
+    with urlopen(f"http://{service}:8000/ready", timeout=3) as response:
+        if json.load(response).get("status") != "ready":
+            raise SystemExit(f"Сервис {service} не готов")
+PYTHON
+}
+
 if [ "${1:-}" = rollback ]; then
   say "Откат на предыдущую версию"
   remote 'set -e; cd /opt/testmatica
     test -s previous-tag || { echo "Предыдущая версия не записана"; exit 1; }
     PREV=$(cat previous-tag); CUR=$(grep "^TAG=" .env | cut -d= -f2)
-    sed -i "s/^TAG=.*/TAG=$PREV/" .env && echo "$CUR" > previous-tag
+    script=$(mktemp)
+    trap "rm -f $script" EXIT
+    cat > "$script"
+    sh "$script" "$PREV" "releases/$PREV" "$CUR" rollback
+    unset AI_PILOT_TEACHER_ID PROCTORING_MODE COMPOSE_PROFILES TAG
     docker compose -f compose.prod.yaml up -d --pull never --remove-orphans
-    echo "Сейчас на сервере: $PREV (вернуться обратно — ещё раз make rollback)"'
-  exit 0
+    echo "Выбран комплект $PREV"' < infra/prod/switch-release.sh
+  for _ in $(seq 1 30); do
+    if ready && curl -fsS --max-time 10 "$SITE/" >/dev/null; then
+      say "После отката сайт и API отвечают"
+      exit 0
+    fi
+    sleep 4
+  done
+  fail "Откат не подтверждён. Проверьте контейнеры и логи до следующего переключения."
 fi
 
 # 1. Выкладываем только то, что уже в main на GitHub.
@@ -74,6 +102,10 @@ if [ -n "$KEEP" ]; then
   for s in $MISSING; do BUILD="$BUILD $s"; KEEP=$(echo " $KEEP " | sed "s/ $s / /"); done
 fi
 
+if [ "$FULL_UP" = 1 ]; then
+  for s in $PY; do has "$MIGRATIONS" "$s" || [ "$s" = mcp ] || MIGRATIONS="$MIGRATIONS $s"; done
+fi
+
 say "Версия $VERSION: $(git log -1 --format='%h %s')"
 echo "Сейчас на сервере: ${CUR:0:7}"
 echo "Собрать:$( for s in $BUILD; do printf ' %s' "$s"; done)"
@@ -81,6 +113,9 @@ echo "Собрать:$( for s in $BUILD; do printf ' %s' "$s"; done)"
 [ "$FULL_UP" = 0 ] || echo "Перезапуск всех контейнеров: менялись файлы сервера или собираются все образы"
 [ -z "${DRY:-}" ] || exit 0
 
+# До переноса файлов проверяем новую БД на действующем комплекте Compose.
+remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-proctoring.sh ||
+  fail "Сначала подготовьте БД proctoring по docs/ai-proctoring/load-test.md."
 # 3. Сборка под архитектуру сервера.
 docker info >/dev/null 2>&1 || {
   say "Запускаю Docker Desktop…"
@@ -105,37 +140,53 @@ IMAGES=""
 for s in $BUILD; do IMAGES="$IMAGES $R/$s:$SHA"; done
 # shellcheck disable=SC2086
 docker save $IMAGES | gzip -1 | remote 'gunzip | docker load' | sed 's/^/  /'
-for f in $PROD_FILES; do scp -q -i "$KEY" "$f" "$TARGET:/opt/testmatica/$(basename "$f")"; done
+remote "cd /opt/testmatica && mkdir -p incoming/$SHA"
+for f in $PROD_FILES; do scp -q -i "$KEY" "$f" "$TARGET:/opt/testmatica/incoming/$SHA/$(basename "$f")"; done
 
 # 5. Переключение. Образы предыдущей версии остаются на сервере — для make rollback.
 say "Переключение"
-if [ "$FULL_UP" = 1 ]; then UP="--remove-orphans"; else UP="--no-deps$( for s in $BUILD; do printf ' %s' "$s"; done)"; fi
+if [ "$FULL_UP" = 1 ]; then
+  UP="--remove-orphans"
+else
+  UP="--no-deps$( for s in $BUILD; do printf ' %s' "$s"; done)"
+  if has "$BUILD" proctoring; then UP="$UP proctoring-cpu proctoring-analysis"; fi
+fi
 remote "set -e; cd /opt/testmatica; R=$R; SHA=$SHA; CUR=$CUR
-  for s in $KEEP; do docker tag \$R/\$s:\$CUR \$R/\$s:\$SHA; done
+  script=\$(mktemp)
+  trap \"rm -f \$script\" EXIT
+  cat > \"\$script\"
+  for s in $KEEP; do docker tag \$R/\$s:\$CUR \$R/\$s:\$SHA </dev/null; done
+  umask 077
+  mkdir -p predeploy
+  stamp=\$(date +%F-%H%M%S)
   for db in $MIGRATIONS; do
-    mkdir -p predeploy
-    docker compose -f compose.prod.yaml exec -T postgres pg_dump -U postgres -Fc \$db > predeploy/\$db-\$(date +%F-%H%M).dump
+    docker compose -f compose.prod.yaml exec -T postgres pg_dump -U postgres -Fc \$db > predeploy/\$db-\$stamp.dump.tmp </dev/null
+    docker compose -f compose.prod.yaml exec -T postgres pg_restore -l < predeploy/\$db-\$stamp.dump.tmp >/dev/null
+    mv predeploy/\$db-\$stamp.dump.tmp predeploy/\$db-\$stamp.dump
     echo \"  копия базы \$db: predeploy/\"
   done
   ls -1t predeploy/*.dump 2>/dev/null | tail -n +21 | xargs -r rm -f
-  echo \$CUR > previous-tag
-  sed -i \"s/^TAG=.*/TAG=\$SHA/\" .env
-  docker compose -f compose.prod.yaml up -d --pull never $UP 2>&1 | grep -v -E 'Running|Waiting|Healthy' || true
+  sh \"\$script\" \$SHA incoming/\$SHA \$CUR
+  unset AI_PILOT_TEACHER_ID PROCTORING_MODE COMPOSE_PROFILES TAG
+  docker compose -f compose.prod.yaml up -d --pull never $UP
   docker images --format '{{.Repository}}:{{.Tag}}' | grep \"^\$R/\" | grep -v -e \":\$SHA\\\$\" -e \":\$CUR\\\$\" | xargs -r docker rmi >/dev/null 2>&1 || true
-  docker image prune -f >/dev/null"
+  docker image prune -f >/dev/null" < infra/prod/switch-release.sh
 
 # 6. Проверка: контейнеры работают, сайт открывается и показывает новую версию.
 say "Проверка"
 ok=0
 for _ in $(seq 1 30); do
   sleep 4
-  bad=$(remote "cd /opt/testmatica; docker compose -f compose.prod.yaml ps -a --format '{{.Service}} {{.State}}' | grep -v ' running\$' | grep -v '^postgres-backup ' || true")
+  bad=$(remote "cd /opt/testmatica; docker compose -f compose.prod.yaml ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep -v '^recording-init exited 0$' | grep -v ' running 0\$' | grep -v '^postgres-backup ' || true")
   page=$(curl -fsS --max-time 15 "$SITE/" 2>/dev/null || true)
-  if [ -z "$bad" ] && printf '%s' "$page" | grep -q "Версия <!-- -->$VERSION"; then ok=1; break; fi
+  if [ -z "$bad" ] && printf '%s' "$page" | grep -q "Версия <!-- -->$VERSION"; then
+    if ready
+    then ok=1; break; fi
+  fi
 done
 if [ "$ok" != 1 ]; then
   [ -z "${bad:-}" ] || printf 'Не работают контейнеры:\n%s\n' "$bad"
-  fail "Сайт не подтвердил версию $VERSION. Логи: ssh $TARGET 'cd /opt/testmatica && docker compose -f compose.prod.yaml logs --tail 50 <сервис>'. Вернуть прежнюю версию: make rollback"
+  fail "Не подтверждена готовность сайта и сервисов версии $VERSION. Логи: ssh $TARGET 'cd /opt/testmatica && docker compose -f compose.prod.yaml logs --tail 50 <сервис>'. Вернуть прежнюю версию: make rollback"
 fi
 echo "  все контейнеры работают, на сайте «Версия ${VERSION}»"
 

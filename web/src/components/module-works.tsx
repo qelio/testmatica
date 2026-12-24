@@ -1,16 +1,16 @@
 "use client";
 
-import { ClipboardList } from "lucide-react";
+import { Eye, Link2, Plus, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Alert, Badge, Button, Modal } from "@/components/ui";
+import { Alert, Badge, Button, Modal, Select } from "@/components/ui";
 import { assessment, type CourseTest, type TestVisibility } from "@/lib/api";
-import { lastAttempt, studentStatus } from "@/lib/assignments";
+import { fmtLimit, lastAttempt, studentStatus } from "@/lib/assignments";
 import { useAuth } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/dates";
-import { pluralWord } from "@/lib/format";
+import { ModuleMenu, iconButton, menuRow, tableStyle } from "./module-menu";
 import { errorText, useLoad } from "@/lib/hooks";
 
 const VISIBILITY: Record<TestVisibility, { label: string; tone: "ok" | "brand" | "neutral" }> = {
@@ -23,7 +23,7 @@ const ORDER: TestVisibility[] = ["public", "teachers", "private"];
 /** Тесты под модулем курса (решения №43, 44, 46).
  *  Ученикам — публичные тесты автора курса (проходят сами) и работы по теме от их педагога.
  *  Педагогам — тесты автора курса, принятые с курсом (публичные и «для педагогов»), и свои личные — с кнопкой «Назначить». */
-export function ModuleWorks({ moduleId, courseId, inModal = false }: { moduleId: string; courseId: string; inModal?: boolean }) {
+export function ModuleWorks({ moduleId, courseId, onClose }: { moduleId: string; courseId: string; onClose: () => void }) {
   const { status, user } = useAuth();
   const signedIn = status === "authenticated";
   // Тесты к модулю ведут педагоги и штатные редакторы библиотеки (модератор, администратор); назначают — педагоги.
@@ -37,13 +37,15 @@ export function ModuleWorks({ moduleId, courseId, inModal = false }: { moduleId:
     () => (signedIn && !teacher ? assessment.assignments("student", { module_id: moduleId }) : Promise.resolve([])),
     [moduleId, signedIn, teacher],
   );
-  if (status === "loading") return null;
+  const [attach, setAttach] = useState(false);
 
   if (teacher) {
     // Свои тесты — с состоянием проверки; тесты автора курса — только принятые.
     const ownIds = new Set(mine.data?.map((t) => t.id));
     const rows = [
       ...(mine.data ?? []).map((t) => ({
+        limit: fmtLimit(t),
+        meta: [t.subject_name, t.grade_level && t.grade_level + " кл."].filter(Boolean).join(" · "),
         id: t.id,
         title: t.title,
         tasks: t.tasks_count,
@@ -61,6 +63,8 @@ export function ModuleWorks({ moduleId, courseId, inModal = false }: { moduleId:
       ...(shared.data ?? [])
         .filter((t) => !ownIds.has(t.id))
         .map((t) => ({
+          limit: fmtLimit(t),
+          meta: t.description,
           id: t.id,
           title: t.title,
           tasks: t.tasks_count,
@@ -69,157 +73,92 @@ export function ModuleWorks({ moduleId, courseId, inModal = false }: { moduleId:
           note: t.review === "new" ? "новый тест — проверяется вместе с курсом" : t.review === "changed" ? "изменения автора — проверяются вместе с курсом" : null,
         })),
     ].sort((a, b) => ORDER.indexOf(a.visibility) - ORDER.indexOf(b.visibility));
-    if (inModal && !rows.length) return null;
-    return (
-      <WorksPanel title="Тесты по теме" inModal={inModal}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {!inModal && <h2 className="text-lg font-semibold">Тесты по теме</h2>}
-          <Link
-            href={`/dashboard/tests/new?course=${courseId}&module=${moduleId}`}
-            className="tm-btn tm-btn-secondary inline-flex h-9 items-center rounded-xl border border-line px-3 text-sm font-medium hover:bg-muted"
-          >
-            + Новый тест к теме
-          </Link>
-        </div>
-        {!rows.length ? (
-          <p className="text-sm text-fg-soft">
-            Привяжите тест к этому модулю в его настройках. У автора курса тест публичный (ученики проходят его сами) или «для
-            педагогов» (его назначают все педагоги); тест любого другого педагога — личный, виден только ему.
-          </p>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {rows.map((t) => (
-              <TeacherRow key={t.id} {...t} moduleId={moduleId} assign={canAssign} />
-            ))}
-          </ul>
-        )}
-        {canAssign && rows.length > 1 && (
-          <p className="rounded-xl bg-muted px-4 py-3 text-sm text-fg-soft">
-            <span className="font-medium text-fg">Можно назначить по вариантам.</span> Нажмите «Назначить» у любого теста и выберите «По
-            вариантам» — все тесты этой темы, в том числе тесты автора курса, будут в списке вариантов. Ученики получат одну работу, но
-            разные тесты.
-          </p>
-        )}
-      </WorksPanel>
-    );
+
+    const actions = <ModuleMenu label="Действия с тестами">
+      <Link href={`/dashboard/tests/new?course=${courseId}&module=${moduleId}`} className={menuRow}><Plus size={15}/>Новый тест к теме</Link>
+      <button className={menuRow} onClick={() => setAttach(true)}><Link2 size={15}/>Привязать готовый тест</button>
+    </ModuleMenu>;
+    return <Modal open compact wide title="Тесты по теме" onClose={onClose} actions={actions}>
+      {attach && <AttachTest moduleId={moduleId} onClose={() => setAttach(false)} onAttached={mine.reload}/>}
+      {(mine.error || shared.error) && <Alert>{mine.error || shared.error}</Alert>}
+      <div className="max-h-[60dvh] overflow-auto rounded-lg border border-line">
+        <table className={tableStyle}>
+          <thead><tr><th>Тест</th><th>Доступ</th><th>Заданий</th><th>Баллов</th><th>Время</th><th><span className="sr-only">Действия</span></th></tr></thead>
+          <tbody>{rows.map(t => {
+            const href = "/dashboard/tests/" + t.id;
+            return <tr key={t.id}>
+              <td className="min-w-36"><Link href={href} className="font-medium [overflow-wrap:anywhere] hover:underline">{t.title}</Link>
+                {t.meta && <p className="line-clamp-2 text-xs text-fg-soft" title={t.meta}>{t.meta}</p>}
+                {t.note && <p className="text-xs text-fg-soft">{t.note}</p>}
+              </td>
+              <td className="whitespace-nowrap"><Badge tone={VISIBILITY[t.visibility].tone}>{VISIBILITY[t.visibility].label}</Badge></td>
+              <td>{t.tasks}</td><td>{t.points}</td><td className="whitespace-nowrap text-xs">{t.limit || "Без лимита"}</td>
+              <td><div className="flex justify-end">
+                <Link href={href} className={iconButton} title="Просмотреть" aria-label={`Просмотреть «${t.title}»`}><Eye size={16}/></Link>
+                {canAssign && t.tasks > 0 && <Link href={`/dashboard/assignments/new?test=${t.id}&module=${moduleId}`}
+                  className={iconButton} title="Назначить" aria-label={`Назначить «${t.title}»`}><Send size={15}/></Link>}
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!rows.length && <p className="p-3 text-fg-soft">{mine.data && shared.data ? "Тестов пока нет. Создайте или привяжите тест через меню вверху." : "Загрузка…"}</p>}
+      </div>
+    </Modal>;
   }
 
   const assigned = works.data ?? [];
   const open = shared.data ?? [];
-  if (!assigned.length && !open.length) return null;
-  return (
-    <WorksPanel title="Тесты и практические работы" inModal={inModal}>
-      {!inModal && <h2 className="text-lg font-semibold">Тесты и практические работы</h2>}
-      {assigned.length > 0 && (
-        <ul className="space-y-2">
-          {assigned.map((a) => {
-            const st = studentStatus(a, a.students[0]);
-            return (
-              <li key={a.id}>
-                <Link
-                  href={`/dashboard/assignments/${a.id}`}
-                  className="tm-opt flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-4 py-3 hover:bg-muted"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{a.title}</span>
-                    <span className="block text-sm text-fg-soft">задал(а) {a.teacher_name}</span>
-                  </span>
-                  <Badge tone={st.tone}>{st.text}</Badge>
-                  {a.deadline && !a.closed && <span className="text-sm text-fg-soft">до {fmtDateTime(a.deadline)}</span>}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {open.length > 0 && (
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {open.map((t) => (
-            <SelfRow key={t.id} test={t} signedIn={signedIn} onChanged={shared.reload} />
-          ))}
-        </ul>
-      )}
-    </WorksPanel>
-  );
+  return <Modal open compact wide title="Тесты и практические работы" onClose={onClose}>
+    {(works.error || shared.error) && <Alert>{works.error || shared.error}</Alert>}
+    {!assigned.length && !open.length ? <p className="text-fg-soft">{works.data && shared.data ? "Доступных тестов пока нет" : "Загрузка…"}</p> :
+      <div className="max-h-[60dvh] overflow-auto rounded-lg border border-line">
+        <table className={tableStyle}>
+          <thead><tr><th>Тест</th><th>Статус</th><th>Действия</th></tr></thead>
+          <tbody>
+            {assigned.map(a => {
+              const st = studentStatus(a, a.students[0]);
+              return <tr key={a.id}>
+                <td>{a.title}<p className="text-xs text-fg-soft">{a.teacher_name}{a.deadline && !a.closed && " · до " + fmtDateTime(a.deadline)}</p></td>
+                <td><Badge tone={st.tone}>{st.text}</Badge></td>
+                <td><Link className="text-brand-text hover:underline" href={`/dashboard/assignments/${a.id}`}>Открыть</Link></td>
+              </tr>;
+            })}
+            {open.map(t => <SelfRow key={t.id} test={t} signedIn={signedIn} onChanged={shared.reload}/>)}
+          </tbody>
+        </table>
+      </div>}
+  </Modal>;
 }
 
-function WorksPanel({ title, inModal, children }: { title: string; inModal: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  if (!inModal) {
-    return <section className="tm-card space-y-3 rounded-2xl border border-line bg-surface p-5">{children}</section>;
-  }
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={title}
-        title={title}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-surface text-fg-soft hover:bg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <ClipboardList size={20} aria-hidden="true" />
-      </button>
-      {open && (
-        <Modal open title={title} onClose={() => setOpen(false)} wide>
-          <div className="max-h-[65dvh] space-y-3 overflow-y-auto p-0.5">{children}</div>
-        </Modal>
-      )}
-    </>
-  );
+function AttachTest({ moduleId, onAttached, onClose }: { moduleId: string; onAttached: () => Promise<void>; onClose: () => void }) {
+  const [id, setId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const tests = useLoad(() => assessment.tests(), []);
+  const options = tests.data?.filter(t => !t.shared_with_me && !t.module && !t.pending);
+  return <div className="mb-3 space-y-2 rounded-lg border border-line p-2.5 [&_button]:h-8! [&_button]:text-xs! [&_select]:h-8 [&_select]:text-[13px]">
+    {!tests.data ? "Загрузка…" : options?.length ? <Select label="Мои тесты без привязки" value={id} onChange={e => setId(e.target.value)}>
+      <option value="">Выберите тест</option>
+      {options.map(t => <option key={t.id} value={t.id}>{t.title} · {t.grade_level ? t.grade_level + " кл." : "без класса"} · заданий {t.tasks_count}</option>)}
+    </Select> : <p className="text-sm text-fg-soft">Нет свободных тестов. Перенести тест из другого модуля можно в настройках теста.</p>}
+    {(error || tests.error) && <Alert>{error || tests.error}</Alert>}
+    <div className="flex gap-2">
+      <Button disabled={!id} loading={busy} onClick={async () => {
+        setBusy(true);
+        setError(undefined);
+        try {
+          await assessment.attachTest(id, moduleId);
+          await onAttached();
+          setId("");
+          onClose();
+        } catch (e) { setError(errorText(e)); }
+        finally { setBusy(false); }
+      }}>Привязать</Button>
+      <Button variant="secondary" disabled={busy} onClick={onClose}>Отмена</Button>
+    </div>
+  </div>;
 }
 
-function TeacherRow({
-  id,
-  title,
-  tasks,
-  points,
-  moduleId,
-  assign,
-  visibility,
-  note,
-}: {
-  id: string;
-  moduleId: string;
-  title: string;
-  tasks: number;
-  points: number;
-  assign: boolean;
-  visibility: TestVisibility;
-  note: string | null;
-}) {
-  const v = VISIBILITY[visibility];
-  return (
-    <li className="tm-opt flex flex-col gap-3 rounded-xl border border-line px-4 py-3">
-      <div className="space-y-1.5">
-        <Badge tone={v.tone}>{v.label}</Badge>
-        <Link href={`/dashboard/tests/${id}`} className="line-clamp-2 font-medium leading-snug hover:text-brand-text" title={title}>
-          {title}
-        </Link>
-        <p className="text-sm text-fg-soft">
-          {tasksText(tasks)} · {points} {pluralWord(points, "балл", "балла", "баллов")}
-        </p>
-        {note && <p className="text-xs text-fg-soft italic">{note}</p>}
-      </div>
-      <div className="mt-auto flex items-center justify-end gap-3 border-t border-line pt-2.5">
-        <Link href={`/dashboard/tests/${id}`} className="text-sm text-fg-soft hover:text-fg">
-          Открыть
-        </Link>
-        {assign && tasks > 0 && (
-          <Link href={`/dashboard/assignments/new?test=${id}&module=${moduleId}`} className="text-sm font-medium text-brand-text hover:underline">
-            Назначить
-          </Link>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function tasksText(n: number): string {
-  return `${n} ${pluralWord(n, "задание", "задания", "заданий")}`;
-}
-
-/** Общий тест для самостоятельного прохождения: статус своей работы и кнопка «Пройти». */
 function SelfRow({ test, signedIn, onChanged }: { test: CourseTest; signedIn: boolean; onChanged: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -242,39 +181,17 @@ function SelfRow({ test, signedIn, onChanged }: { test: CourseTest; signedIn: bo
     }
   }
 
-  return (
-    <li className="tm-opt flex flex-col gap-3 rounded-xl border border-line px-4 py-3">
-      <div className="space-y-1.5">
-        <span className="line-clamp-2 font-medium leading-snug" title={test.title}>
-          {test.title}
-        </span>
-        <p className="text-sm text-fg-soft">
-          {tasksText(test.tasks_count)} · {test.max_score} {pluralWord(test.max_score, "балл", "балла", "баллов")}
-        </p>
-        <p className="text-xs text-fg-soft">Можно проходить сколько угодно раз</p>
-      </div>
-      <div className="mt-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-line pt-2.5">
-        {st && row?.attempts.length ? (
-          <span className="mr-auto">
-            <Badge tone={st.tone}>{st.text}</Badge>
-          </span>
-        ) : null}
-        {a && row?.attempts.some((t) => t.status === "submitted") && (
-          <Link href={`/dashboard/assignments/${a.id}`} className="text-sm text-brand-text hover:underline">
-            Мои попытки
-          </Link>
-        )}
-        {signedIn ? (
-          <Button onClick={go} loading={busy} disabled={test.tasks_count === 0} className="h-9">
-            {inProgress ? "Продолжить" : row?.attempts.length ? "Пройти ещё раз" : "Пройти"}
-          </Button>
-        ) : (
-          <Link href="/login" className="text-sm font-medium text-brand-text hover:underline">
-            Войдите, чтобы пройти
-          </Link>
-        )}
+  return <tr>
+    <td>{test.title}<p className="text-xs text-fg-soft">Заданий {test.tasks_count} · {test.max_score} б. · {fmtLimit(test) || "Без лимита"}</p></td>
+    <td>{st && row?.attempts.length ? <Badge tone={st.tone}>{st.text}</Badge> : "Самостоятельно"}</td>
+    <td>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {a && row?.attempts.some(t => t.status === "submitted") && <Link href={`/dashboard/assignments/${a.id}`} className="text-brand-text hover:underline">Мои попытки</Link>}
+        {signedIn ? <Button onClick={go} loading={busy} disabled={!test.tasks_count} className="h-8! text-xs!">
+          {inProgress ? "Продолжить" : row?.attempts.length ? "Пройти ещё раз" : "Пройти"}
+        </Button> : <Link href="/login">Войти</Link>}
       </div>
       {error && <Alert>{error}</Alert>}
-    </li>
-  );
+    </td>
+  </tr>;
 }

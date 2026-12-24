@@ -1,0 +1,5 @@
+alembic>=1.14
+uvicorn[standard]>=0.32
+
+av>=17.1,<18
+Pillow>=11,<13

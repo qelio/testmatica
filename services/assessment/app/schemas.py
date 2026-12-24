@@ -585,6 +585,8 @@ class AssignIn(BaseModel):
     grade_scale: GradeScale = Field(default_factory=lambda: GradeScale(), description="Критерии оценки: с какого процента 5, 4, 3")
     grade_to_journal: bool = Field(False, description="Оценка в журнал — отдельной колонкой работы, без привязки к уроку")
     grade_type_id: UUID | None = None
+    ai_proctoring_required: bool = False
+    ai_proctoring: bool = False
     proctoring: bool = Field(False, description="Прокторинг — тариф «ТестМатика Plus»; ученик даёт согласие при старте")
     result_after_review: bool = Field(False, description="Итог и оценка — ученику только после проверки педагогом")
     variant_test_ids: list[UUID] = Field(
@@ -678,6 +680,8 @@ class AssignmentOut(BaseModel):
     grade_level: int | None = Field(None, description="Для какого класса тест")
     description: str
     kind: str
+    ai_proctoring_required: bool = False
+    ai_proctoring: bool = False
     proctoring: bool = False
     target_type: str
     target_id: UUID
@@ -786,6 +790,7 @@ class AttemptOut(BaseModel):
     grade_override: int | None = Field(None, description="Оценку поставил педагог вручную")
     grade_scale: dict[str, int] = Field(default_factory=dict)
     server_time: datetime = Field(description="Для точного таймера на клиенте")
+    ai_proctoring: bool = False
     proctoring: bool = False
     finished_by_teacher: bool = False
     screen_ok: bool = Field(True, description="Прокторинг: сервер видит показ экрана — ответы принимаются")
@@ -839,6 +844,7 @@ class DraftIn(BaseModel):
 
 
 class StartIn(BaseModel):
+    ai_consent_id: UUID | None = None
     consent: bool = Field(False, description="Согласие на прокторинг — обязательно, если он включён")
 
 

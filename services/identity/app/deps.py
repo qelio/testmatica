@@ -19,6 +19,7 @@ issuer = TokenIssuer(signing_key, settings)
 auth = Auth(
     TokenVerifier(settings.jwt_issuer, settings.jwt_audience, static_jwks=signing_key.jwks)
 )
+assessment = InternalClient("http://assessment:8000", settings.internal_token)
 classroom = InternalClient("http://classroom:8000", settings.internal_token)
 media = InternalClient(settings.media_url, settings.internal_token)
 billing = InternalClient("http://billing:8000", settings.internal_token)

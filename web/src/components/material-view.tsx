@@ -3,6 +3,7 @@
 import { BookOpen, ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { Presentation } from "./module-files";
 import { AttachmentView } from "@/components/files";
 import { Markdown } from "@/components/markdown";
 import { TaskSolver } from "@/components/task-solver";
@@ -179,9 +180,7 @@ export function MaterialView({ material, n, onFavorite, onStudied, onSolved, num
           <TaskSolver taskId={material.task_id} contextId={material.id} moduleId={material.module_id} onSolved={onSolved} compact />
         )}
         {material.kind === "video" && <VideoPlayer material={material} signedIn={signedIn} />}
-        {material.kind === "pdf" && material.file?.url && (
-          <iframe src={material.file.url} title={material.title} className="h-[68vh] w-full rounded-xl border border-line" />
-        )}
+        {material.kind === "pdf" && <Presentation material={material} />}
         {material.kind === "file" && material.file && (
           <AttachmentView att={{ ...material.file, size: material.file.size ?? 0 }} />
         )}
@@ -283,9 +282,7 @@ export function MaterialView({ material, n, onFavorite, onStudied, onSolved, num
       )}
       {material.kind === "task" && material.task_id && <TaskSolver taskId={material.task_id} contextId={material.id} moduleId={material.module_id} onSolved={onSolved} compact={numbered} />}
       {material.kind === "video" && <VideoPlayer material={material} signedIn={signedIn} />}
-      {material.kind === "pdf" && material.file?.url && (
-        <iframe src={material.file.url} title={material.title} className="h-[75vh] w-full rounded-xl border border-line" />
-      )}
+      {material.kind === "pdf" && <Presentation material={material} />}
       {material.kind === "file" && material.file && (
         <AttachmentView att={{ ...material.file, size: material.file.size ?? 0 }} />
       )}

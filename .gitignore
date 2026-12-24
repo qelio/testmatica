@@ -17,3 +17,4 @@ __pycache__/
 infra/timeweb/twc.env
 infra/timeweb/*.tfstate*
 infra/timeweb/.terraform/
+infra/timeweb/pilot.env

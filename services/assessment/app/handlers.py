@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.messaging import Envelope
 
 from .courses import apply_pending, test_task_ids
-from . import class_access
+from . import activity, class_access
 from .deps import outbox
 from .models import IN_PROGRESS, PENDING, PRIVATE, PUBLISHED, REJECTED, Assignment, Attempt, CourseTask, Person, RelLink, Task, Test, TestShare
 
@@ -148,6 +148,8 @@ async def on_video_event(envelope: Envelope, session: AsyncSession) -> None:
     attempt.screen_sharing, attempt.screen_changed_at = bool(d["sharing"]), at
     if changed:
         a = await session.get(Assignment, attempt.assignment_id)
+        if a and activity.enabled(a):
+            activity.record(session, attempt, "screen_start" if attempt.screen_sharing else "screen_gap", at=at)
         # Уже записано — страница ученика (шторка) и наблюдение педагога обновятся сразу (chat → WebSocket).
         await outbox.event(session, "assessment.attempt.screen", {
             "attempt_id": str(attempt.id), "assignment_id": str(attempt.assignment_id), "student_id": str(attempt.student_id),

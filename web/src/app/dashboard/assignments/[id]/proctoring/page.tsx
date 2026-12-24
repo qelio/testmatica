@@ -13,7 +13,12 @@ import { lastAttempt } from "@/lib/assignments";
 import { fmtDateTime, fmtTime } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 import { decode, encode, EVENT_LABELS, PROCTOR_TOPIC, type ProctorState } from "@/lib/proctoring";
+import { QualityMonitor } from "@/components/proctor-quality";
 import { useRealtime } from "@/lib/realtime";
+
+// В пилоте скрытые плитки не должны расходовать канал педагога.
+// Это настройка только его подписки, у Egress отдельный получатель.
+const pilotRoom = { adaptiveStream: true };
 
 type Signal = { id: number; student: string; kind: string; at: string };
 
@@ -44,10 +49,13 @@ export default function ProctoringPage() {
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Наблюдение{assignment.data ? `: ${assignment.data.title}` : ""}</h1>
       {(error || assignment.error) && <Alert>{error ?? assignment.error}</Alert>}
+      {assignment.data?.ai_proctoring && !assignment.data.closed &&
+        <QualityMonitor key={id} assignment={assignment.data} />}
       {!join || !assignment.data ? (
         !error && <Spinner />
       ) : (
-        <LiveKitRoom serverUrl={join.url} token={join.token} connect audio={false} video={false}>
+        <LiveKitRoom serverUrl={join.url} token={join.token} connect audio={false} video={false}
+          options={assignment.data.ai_proctoring ? pilotRoom : undefined}>
           <Observer assignment={assignment.data} reload={reload} onError={setError} />
         </LiveKitRoom>
       )}

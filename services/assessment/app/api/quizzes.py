@@ -308,6 +308,22 @@ async def export_test_pdf(
     )
 
 
+@router.post("/{test_id}/module/{module_id}", status_code=204)
+async def attach_module(
+    test_id: UUID, module_id: UUID, principal: Principal = Depends(author), session: AsyncSession = Depends(db.session)
+) -> None:
+    """Привязать свободный тест, сохранив актуальный состав и настройки."""
+    test = await own_test(session, test_id, principal, lock=True)
+    if test.module_id or test.pending:
+        raise ApiError(409, "test_already_linked", "Тест уже привязан. Измените модуль в настройках теста.")
+    if not test.grade_level:
+        raise ApiError(422, "grade_required", "Укажите класс в настройках теста")
+    body = QuizIn.model_validate(test, from_attributes=True)
+    body.module_id = module_id
+    await _apply(session, test, body, principal)
+    await session.commit()
+
+
 @router.put("/{test_id}", response_model=QuizOut)
 async def update(
     test_id: UUID, body: QuizIn, principal: Principal = Depends(author), session: AsyncSession = Depends(db.session)

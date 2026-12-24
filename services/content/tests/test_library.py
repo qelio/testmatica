@@ -166,6 +166,12 @@ async def test_file_materials(client, fakes):
     content = (await client.get(f"/modules/{m1}", headers=bearer(t))).json()
     assert [m["kind"] for m in content["materials"]] == ["text", "link", "video"]
     assert content["materials"][2]["file"]["filename"] == "урок.mp4"
+    assert not any(m["module_wide"] for m in content["materials"])
+    body = {"kind": "pdf", "title": "Слайды", "file_id": pdf, "module_wide": True}
+    added = await client.post(f"/modules/{m1}/materials", json=body, headers=bearer(t))
+    assert added.status_code == 201 and added.json()["module_wide"]
+    invalid = await client.post(f"/modules/{m1}/materials", json=body | {"step_id": str(uuid4())}, headers=bearer(t))
+    assert invalid.status_code == 422
 
 
 async def test_progress_favorites_and_report(client, fakes):
@@ -305,7 +311,10 @@ async def test_internal_modules_lookup(client):
     endpoint = f"/internal/modules/{m1}/session"
     assert (await client.get(endpoint, params={"user_id": str(other)}, headers=internal)).json() is None
     snapshot = (await client.get(endpoint, params={"user_id": str(t)}, headers=internal)).json()
-    assert snapshot["materials"][0]["kind"] == "text" and snapshot["materials"][0]["step"] == 0
+    assert [m["kind"] for m in snapshot["materials"]] == ["text"]
+    theory = snapshot["materials"][0]
+    assert theory["step"] == 0 and theory["task_id"] is None
+    assert theory["title"] == "Определение" and "Уравнение" in theory["body"]
     assert (await client.post("/internal/modules/lookup", json={"module_ids": [m1], "user_id": str(t)})).status_code in (401, 403)
 
 
