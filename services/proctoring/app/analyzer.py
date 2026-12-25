@@ -11,20 +11,27 @@ from testmatica_common.errors import ApiError
 from testmatica_common.ids import uuid7
 from testmatica_common.logging import configure_logging
 
-from . import inference, orders, verdicts
-from .config import settings
+from . import inference, numeric, orders, verdicts
+from .config import MAC_MODEL, settings
 from .deps import assessment, db, identity, outbox
 from .models import Estimate, GpuLease, Job, Order, Rule, TaskReport
 
 log = logging.getLogger(__name__)
 
 
-async def claim():
+async def claim(mac_order=None):
     now = datetime.now(UTC)
     demo = settings.proctoring_mode == "demo"
     model = inference.DEMO_MODEL if demo else settings.proctoring_vllm_model
+    if mac_order:
+        model, demo = MAC_MODEL, False
     async with db.sessionmaker() as s, s.begin():
         query = select(Job).join(Order)
+        if mac_order:
+            query = query.where(Order.id == mac_order, Order.teacher_id == UUID(settings.ai_pilot_teacher_id),
+                                Job.model_version == MAC_MODEL)
+        else:
+            query = query.where(Job.model_version.is_distinct_from(MAC_MODEL))
         if settings.proctoring_mode == "immers":
             query = query.join(GpuLease, GpuLease.order_id == Order.id).where(
                 GpuLease.active, GpuLease.state == "ready", GpuLease.ready_until > now, GpuLease.deadline > now)
@@ -71,21 +78,33 @@ async def active(work):
         job = await s.get(Job, (work["oid"], work["aid"]))
         if not job or job.analysis_token != work["token"]:
             raise ApiError(409, "stale", "Задание отменено")
+        if job.model_version == MAC_MODEL:
+            # Длинная запись не должна отдаваться второму процессу, пока первый читает кадры.
+            now = datetime.now(UTC)
+            if job.available_at < now + timedelta(minutes=10):
+                await s.execute(update(Job).where(Job.order_id == work["oid"], Job.attempt_id == work["aid"],
+                    Job.analysis_token == work["token"]).values(available_at=now + timedelta(minutes=16)))
+                await s.commit()
 
 
-async def analyze(work):
+async def analyze(work, transport=None):
     tid, manifest = work["tid"], work["manifest"]
     group = manifest["tasks"][tid]
     data = await assessment.get(f"/internal/proctoring/attempts/{work['aid']}/timeline",
                                 params={"teacher_id": str(work["teacher"])})
     ctx = verdicts.context(data, tid, group, work["instruction"])
     results = []
-    async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
-        for batch in inference.batches(group["frames"]):
+    async with httpx.AsyncClient(timeout=90, trust_env=False, transport=transport) as client:
+        batches = ([f] for f in group["frames"]) if transport else inference.batches(group["frames"])
+        for batch in batches:
             await active(work)
             results.append(await inference.infer(client, work["run"], ctx, batch, work["demo"]))
+        match = None
+        if not work["demo"]:
+            await active(work)
+            match = await numeric.verify(client, work, ctx, group["frames"], results)
     await active(work)
-    return verdicts.summarize(ctx, group, manifest, results, work["demo"])
+    return verdicts.summarize(ctx, group, manifest, results, work["demo"], match)
 
 
 async def save(work, result=None, denied=False):
@@ -106,36 +125,42 @@ async def save(work, result=None, denied=False):
                 job.available_at = now + timedelta(seconds=job.analysis_tries * 10)
             return
         risk, details = result
-        tid = work["tid"]
-        group = job.manifest["tasks"][tid]
-        s.add(TaskReport(order_id=order.id, attempt_id=job.attempt_id, task_id=UUID(tid), number=group["number"],
-                         rule_version=group["rule_version"], risk=risk, details=details))
-        job.analysis_tries, job.available_at = 0, now
-        await s.flush()
-        risks = list(await s.scalars(select(TaskReport.risk).where(
-            TaskReport.order_id == order.id, TaskReport.attempt_id == job.attempt_id)))
-        if len(risks) != len(job.manifest["tasks"]):
-            return
-        job.status, job.risk = "completed", verdicts.overall(risks)
-        await s.flush()
-        pending = await s.scalar(select(Job.attempt_id).where(Job.order_id == order.id, Job.status != "completed"))
-        if not pending:
-            order.status = "completed"
-            order.expires_at = now + timedelta(days=90)
-            await outbox.event(s, "proctoring.order.completed", {"order_id": str(order.id)})
+        await save_task(s, order, job, work["tid"], risk, details)
 
 
-async def once():
-    if settings.proctoring_mode == "off" or (settings.environment == "prod" and settings.proctoring_mode == "demo"):
+async def save_task(s, order, job, tid, risk, details):
+    now = datetime.now(UTC)
+    group = job.manifest["tasks"][tid]
+    s.add(TaskReport(order_id=order.id, attempt_id=job.attempt_id, task_id=UUID(tid), number=group["number"],
+                     rule_version=group["rule_version"], risk=risk, details=details))
+    job.analysis_tries, job.available_at = 0, now
+    await s.flush()
+    risks = list(await s.scalars(select(TaskReport.risk).where(
+        TaskReport.order_id == order.id, TaskReport.attempt_id == job.attempt_id)))
+    if len(risks) != len(job.manifest["tasks"]):
+        return
+    job.status, job.risk = "completed", verdicts.overall(risks)
+    await s.flush()
+    pending = await s.scalar(select(Job.attempt_id).where(Job.order_id == order.id, Job.status != "completed"))
+    if not pending:
+        order.status = "completed"
+        order.expires_at = now + timedelta(days=90)
+        await outbox.event(s, "proctoring.order.completed", {"order_id": str(order.id)})
+
+
+async def once(mac_order=None, transport=None):
+    if (settings.proctoring_mode == "mac") != bool(mac_order):
         return False
-    work = await claim()
+    if settings.proctoring_mode in ("off","compute") or (settings.environment == "prod" and settings.proctoring_mode == "demo"):
+        return False
+    work = await claim(mac_order)
     if not work:
         return False
     result, denied = None, False
     if work["tries"] <= 3:
         try:
-            async with asyncio.timeout(900):
-                result = await analyze(work)
+            async with asyncio.timeout(6 * 3600 if mac_order else 900):
+                result = await analyze(work, transport) if transport else await analyze(work)
         except Exception as exc:
             denied = isinstance(exc, ApiError) and exc.code in ("timeline_missing", "consent_missing", "stale")
             log.warning("Сбой анализа задания", extra={"reason": type(exc).__name__})

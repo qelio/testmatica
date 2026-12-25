@@ -89,7 +89,7 @@ services:
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
       # Русская сортировка (как ru_RU.UTF-8 в Managed PostgreSQL): «Ё» после «Е», строчные вместе с заглавными.
       POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=ru-RU --encoding=UTF8
-      SERVICE_DATABASES: &pg-databases proctoring identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
+      SERVICE_DATABASES: &pg-databases compute proctoring identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
       PG_PASSWORD_IDENTITY: ${PG_PASSWORD_IDENTITY:?}
       PG_PASSWORD_NOTIFICATION: ${PG_PASSWORD_NOTIFICATION:?}
       PG_PASSWORD_AUDIT: ${PG_PASSWORD_AUDIT:?}
@@ -99,6 +99,7 @@ services:
       PG_PASSWORD_CHAT: ${PG_PASSWORD_CHAT:?}
       PG_PASSWORD_MEDIA: ${PG_PASSWORD_MEDIA:?}
       PG_PASSWORD_CONTENT: ${PG_PASSWORD_CONTENT:?}
+      PG_PASSWORD_COMPUTE: ${PG_PASSWORD_COMPUTE:?}
       PG_PASSWORD_PROCTORING: ${PG_PASSWORD_PROCTORING:?}
       PG_PASSWORD_MODERATION: ${PG_PASSWORD_MODERATION:?}
       PG_PASSWORD_ASSESSMENT: ${PG_PASSWORD_ASSESSMENT:?}
@@ -356,12 +357,29 @@ services:
       - traefik.http.middlewares.moderation-strip.stripprefix.prefixes=/api/moderation
       - traefik.http.services.moderation.loadbalancer.server.port=8000
 
+  compute:
+    <<: *python-service
+    image: ${REGISTRY:?}/compute:${TAG:-latest}
+    environment: &compute-env
+      <<: *python-env
+      ROOT_PATH: /api/compute
+      AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
+      PROCTORING_MODE: "${PROCTORING_MODE:-off}"
+      DATABASE_URL: postgresql+asyncpg://compute:${PG_PASSWORD_COMPUTE:?}@postgres:5432/compute
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.compute.rule=PathPrefix(`/api/compute`) && !PathPrefix(`/api/compute/internal`)
+      - traefik.http.routers.compute.middlewares=compute-strip,api-ratelimit@docker
+      - traefik.http.middlewares.compute-strip.stripprefix.prefixes=/api/compute
+      - traefik.http.services.compute.loadbalancer.server.port=8000
+
   proctoring:
     <<: *python-service
     image: ${REGISTRY:?}/proctoring:${TAG:-latest}
     environment: &proctoring-env
       <<: *python-env
       ROOT_PATH: /api/proctoring
+      PROCTORING_MODE: "${PROCTORING_MODE:-off}"
       AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       DATABASE_URL: postgresql+asyncpg://proctoring:${PG_PASSWORD_PROCTORING:?}@postgres:5432/proctoring
     labels:

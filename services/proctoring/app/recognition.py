@@ -22,7 +22,7 @@ SOURCES = {
         "WhatsApp": ("whatsapp.com",),
     },
     "engine": {
-        "Google": ("google.ru", "google.com", "google search", "поиск в google"),
+        "Google": ("google.ru", "google.com", "google.com.al", "google search", "поиск в google"),
         "Яндекс": ("yandex", "яндекс поиск", "yandex.ru", "ya.ru", "yandex.com"),
     },
     "tool": {
@@ -59,16 +59,22 @@ def identify(raw):
     if re.fullmatch(r"idle (shell )?[0-9.]+", key):
         return "tool", "IDLE"
     try:
-        host = urlsplit(key if "://" in key else "//" + key).hostname or ""
+        url = urlsplit(key if "://" in key else "//" + key)
+        host = (url.hostname or "").rstrip(".")
     except ValueError:
         return "", ""
-    if host == "docs.google.com" and "/spreadsheets/" in key:
+    if host in ("yandex.ru", "www.yandex.ru", "ya.ru") and url.path.startswith("/alice/chat/"):
+        return "ai_chat", "Алиса AI"
+    if host == "docs.google.com" and url.path.startswith("/spreadsheets/"):
         return "tool", "Google Sheets"
     # Сначала проверяем наиболее конкретный домен, например alice.yandex.ru.
     labels = host.rstrip(".").split(".")
     for start in range(len(labels) - 1):
         domain = ".".join(labels[start:])
         if domain in DOMAINS:
+            # Диск, почта и произвольные поддомены не являются поисковой выдачей.
+            if DOMAINS[domain][0] == "engine" and host not in (domain, "www." + domain):
+                return "", ""
             return DOMAINS[domain]
     return "", ""
 
@@ -85,7 +91,10 @@ def normalize(o):
         if kind != "tool":
             app = ""
     else:
-        if kind in ("ai_chat", "solutions", "messenger"):
+        if kind == "task" and activity in HELP:
+            # Ответ в собственном поле теста не является внешним источником.
+            category, activity = "normal", "other"
+        elif kind in ("ai_chat", "solutions", "messenger"):
             category = kind
         elif kind == "engine" and category != "uncertain":
             category = "search" if activity in HELP else "normal"
@@ -101,5 +110,8 @@ def normalize(o):
         if activity == "workspace" and not app:
             app = "Внешняя программа"
         description = TEXT[activity]
-    return o.model_copy(update=dict(application=app, category=category, activity=activity,
+    secondary, tool = identify(o.alongside)
+    if secondary != "tool" or category == "unreadable" or action == "notification" or tool == app:
+        tool = ""
+    return o.model_copy(update=dict(application=app, alongside=tool, category=category, activity=activity,
                                     action=action, description=description))

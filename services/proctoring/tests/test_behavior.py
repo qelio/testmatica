@@ -90,15 +90,15 @@ async def test_no_escalation(pair, kwargs):
     assert report(pair, **kwargs)[0] == "questions"
 
 
-@pytest.mark.parametrize("paste,edit,size,expected", [
-    (1000, 1900, 8, "high"), (1000, 1900, 7, "questions"), (0, 1900, 8, "questions"),
-    (1900, 1000, 8, "questions"), (1000, 8000, 8, "questions"),
+@pytest.mark.parametrize("paste,edit,size,linked", [
+    (1000, 1900, 8, True), (1000, 1900, 7, False), (0, 1900, 8, False),
+    (1900, 1000, 8, False), (1000, 8000, 8, False),
 ])
-async def test_transfer_requires_matching_growth_and_return(paste, edit, size, expected):
+async def test_transfer_requires_matching_growth_and_return(paste, edit, size, linked):
     events = [dict(kind="paste", size=8, at_ms=paste), dict(kind="answer_delta", size=size, at_ms=edit)]
     risk, d = report([SOLUTION, TASK, TASK], events=events, stamps=[0, 2000, 9000])
-    assert risk == expected
-    assert (d["behavior"]["transfer_ms"] is not None) == (expected == "high")
+    assert risk == "questions"
+    assert (d["behavior"]["transfer_ms"] is not None) == linked
     assert report([SOLUTION, SOLUTION], events=events)[0] == "questions"
 
 
@@ -182,3 +182,10 @@ def test_incomplete_video_affects_only_matching_task():
     assert risk == "insufficient" and "Повреждённые" in str(details["limitations"])
     assert report([TASK, TASK], gaps=[[100, 2100]], **args)[0] == "clean"
     assert report([TASK, TASK], gaps=[[100, 2101]], **args)[0] == "insufficient"
+
+
+async def test_length_hint_does_not_hide_later_semantic_sequence():
+    events = [dict(kind="paste", size=7, at_ms=1000), dict(kind="answer_delta", size=7, at_ms=1800)]
+    risk, details = report([SOLUTION, TASK, REQUEST, SOLUTION], events=events)
+    assert risk == "high" and "sequence" in details["behavior"]["reasons"]
+    assert [f["at_ms"] for f in details["evidence"][:2]] == [4000, 6000]

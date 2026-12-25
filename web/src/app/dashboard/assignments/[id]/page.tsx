@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ReviewProvider, ReviewBar, Badges } from "@/components/ai-review";
 import { AiConsentPanel } from "@/components/ai-consent";
 import { AssignmentEdit } from "@/components/assignment-edit";
 import { FinishButton } from "@/components/finish-attempt";
@@ -76,7 +77,11 @@ export default function AssignmentPage() {
           ← {a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
         </Link>
         <Header a={a.data} isTeacher={isTeacher} />
-        {isTeacher ? <TeacherPanel a={a.data} reload={a.reload} /> : <StudentPanel a={a.data} />}
+        {isTeacher && a.data.ai_proctoring && user?.id === a.data.teacher_id ? (
+          <ReviewProvider key={id} id={id} students={a.data.students} title={a.data.title} admin={user.roles.includes("admin")}>
+            <TeacherPanel a={a.data} reload={a.reload} />
+          </ReviewProvider>
+        ) : isTeacher ? <TeacherPanel a={a.data} reload={a.reload} /> : <StudentPanel a={a.data} />}
       </div>
     </ThemeScope>
   );
@@ -513,6 +518,7 @@ function TeacherPanel({ a, reload }: { a: Assignment; reload: () => void }) {
 
       </LessonControls>
 
+      <ReviewBar />
       {a.ai_proctoring && !a.closed && <QualityMonitor key={a.id} assignment={a} />}
 
       {/* Сводные карточки-метрики */}
@@ -805,6 +811,7 @@ function StudentCard({
         ) : <span className="flex h-5 items-center">{a.variants ? `Вариант ${row.variant}` : "Прокторинг"}</span>}
         {a.proctoring && <ProctorAlertsIcon attemptId={shown?.id} studentId={row.student_id} count={row.proctor_alerts} />}
       </div>}
+      <Badges student={row.student_id} />
       {/* Экран прокторинга прямо в карточке (если включён чекбокс «Показывать экраны») */}
       {a.proctoring && <ProctorScreenSlot studentId={row.student_id} name={row.full_name} status={last?.status} />}
 
@@ -1098,6 +1105,7 @@ function StudentTableRow({
     <tr onClick={onOpen} className="cursor-pointer border-b border-line/70 last:border-0 hover:bg-muted/40">
       <td className="px-4 py-2.5 align-middle">
         <span className="font-medium whitespace-nowrap text-fg hover:text-brand-text">{row.full_name}</span>
+        <Badges student={row.student_id} />
         {a.proctoring && row.proctor_alerts > 0 && (
           <span className="mt-0.5 block">
             <Badge tone="warn">нарушений: {row.proctor_alerts}</Badge>

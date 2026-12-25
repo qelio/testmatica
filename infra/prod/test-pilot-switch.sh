@@ -41,6 +41,7 @@ case "$*" in
       *"content"*"FROM alembic_version"*) echo e2af3d2debb1 ;;
       *"media"*"FROM alembic_version"*) echo dc7795b519db ;;
       *"assessment"*"FROM alembic_version"*) echo 1766da08e69c ;;
+      *"compute"*"FROM alembic_version"*) echo df4f04a91a98 ;;
       *"proctoring"*"FROM alembic_version"*) echo 002d42ccf670 ;;
       *) exit 2 ;;
     esac ;;
@@ -80,6 +81,12 @@ closed
 access enable
 grep -Fxf infra/timeweb/pilot.env .env >/dev/null
 access check
+access personal
+grep -qx PROCTORING_MODE=compute .env
+access check
+access stop-compute
+grep -qx PROCTORING_MODE=off .env
+grep -Fxf infra/timeweb/pilot.env .env >/dev/null
 blocked "$old" "releases/$old" "$new" rollback
 access disable
 closed

@@ -55,11 +55,11 @@ def context(data, task_id, group, instruction):
                 truncated=len(events) > 80 or len(intervals) > 100 or len(task["statement"]) > 8000)
 
 
-def summarize(ctx, group, manifest, results, demo):
+def summarize(ctx, group, manifest, results, demo, match=None):
     frames = sorted(group["frames"], key=lambda f: f["at_ms"])
     observations = {o.frame_id: normalize(o) for r in results for o in r.observations}
     ordered = [observations[f["media_id"]] for f in frames]
-    apps = list(dict.fromkeys(o.application for o in ordered if o.application))
+    apps = list(dict.fromkeys(app for o in ordered for app in (o.application, o.alongside) if app))
     readable = sum(o.category != "unreadable" for o in ordered)
     notes = []
     if demo:
@@ -93,10 +93,10 @@ def summarize(ctx, group, manifest, results, demo):
         notes.append("Модели не хватило данных для части задания.")
     if any(o.category == "uncertain" for o in ordered):
         notes.append("Часть действий не удалось определить.")
-    activity, priority = behavior.inspect(ctx, frames, observations, not notes and readable > 0)
+    activity, priority = behavior.inspect(ctx, frames, observations, not notes and readable > 0, match if not demo else None)
     if demo or not readable:
         risk = "insufficient"
-    elif "sequence" in activity["reasons"] or "transfer" in activity["reasons"]:
+    elif "sequence" in activity["reasons"] or "corroborated_number" in activity["reasons"]:
         risk = "high"
     elif activity["reasons"]:
         risk = "questions"
@@ -109,17 +109,21 @@ def summarize(ctx, group, manifest, results, demo):
         priority += [frames[0], frames[-1]]
     evidence = []
     seen = set()
+    # Ключевые кадры остаются первыми. Полная лента нужна для сверки событий с записью.
+    reel = []
+    for frame in frames:
+        observation = observations[frame["media_id"]].model_dump(exclude={"frame_id", "at_ms", "external_digits"})
+        reel.append(dict(**{k: v for k, v in frame.items() if k != "digest"}, observation=observation))
+    by_id = {f["media_id"]: f for f in reel}
     for f in priority + frames:
         if f["media_id"] in seen:
             continue
         seen.add(f["media_id"])
-        public = {k: v for k, v in f.items() if k != "digest"}
-        observation = observations[f["media_id"]].model_dump(exclude={"frame_id", "at_ms"})
-        evidence.append(dict(**public, observation=observation))
+        evidence.append(by_id[f["media_id"]])
         if len(evidence) == 4:
             break
     return risk, dict(duration_ms=ctx["duration_ms"], intervals=ctx["intervals"], away_ms=ctx["away_ms"],
                       counts=ctx["counts"], events=ctx["events"], applications=apps[:50],
                       frame_count=len(frames), readable=readable, evidence=evidence,
-                      analysis_version=2, behavior=activity, explanation=behavior.explain(activity, risk),
+                      reel=reel, analysis_version=3, behavior=activity, explanation=behavior.explain(activity, risk),
                       limitations=list(dict.fromkeys(notes)), evidence_expires_at=manifest["expires_at"])

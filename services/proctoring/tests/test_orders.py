@@ -295,9 +295,18 @@ async def test_resume_publish_feedback_and_expiry(client, case, monkeypatch):
     assert (await client.get(url, headers=other)).status_code == 403
     report = (await client.get(url, headers=headers)).json()
     assert report["repeated_pauses"] is None
-    assert all(t["analysis_version"] == 2 and not t["behavior"]["answer_only"] for t in report["tasks"])
+    assert all(t["analysis_version"] == 3 and not t["behavior"]["answer_only"] for t in report["tasks"])
     assert report["demo"] and report["risk"] == "insufficient" and len(report["tasks"]) == 2
     assert (await client.get(f"/orders/{oid}", headers=headers)).json()["checked"] == 1
+    base = f"/assignments/{case['assignment']}"
+    history = (await client.get(base + "/orders", headers=headers)).json()
+    assert history["test_mode"] and history["orders"][0]["checked"] == 1
+    assert (await client.get(base + "/orders", headers=other)).status_code == 403
+    assert (await client.get(f"/assignments/{uuid4()}/orders", headers=headers)).json()["orders"] == []
+    metrics = (await client.get(base + "/reports", headers=headers)).json()[0]["metrics"]
+    assert [x["id"] for x in metrics["grid"]] == [t["id"] for t in report["tasks"]]
+    assert metrics["tasks"] == 2 and metrics["reviewed"] == 0
+    assert all(len(t["reel"]) == t["frame_count"] for t in report["tasks"])
     path = "/task-reports/" + report["tasks"][0]["id"] + "/feedback"
     payload = dict(verdict="false_positive", comment="Комментарий")
     assert (await client.put(path, headers=other, json=payload)).status_code == 403
@@ -309,6 +318,7 @@ async def test_resume_publish_feedback_and_expiry(client, case, monkeypatch):
         (await s.get(Job, work[:2])).manifest = dict(expires_at=now.isoformat())
     await orders.expire()
     task = (await client.get(url, headers=headers)).json()["tasks"][0]
+    assert task["reel"] == task["evidence"] == []
     assert not task["evidence_available"] and task["feedback"] == "false_positive"
     case["consents"].clear()
     assert (await client.get(url, headers=headers)).status_code == 404
@@ -358,3 +368,173 @@ async def test_pilot_closed_even_for_admin(client, case, monkeypatch):
         for path in ("/admin/rules", "/admin/pricing", "/orders/" + str(uuid4())):
             r = await client.get(path, headers=headers)
             assert r.status_code == 403 and r.json()["error"]["code"] == "pilot_closed"
+
+
+@pytest.mark.parametrize("approve", [True, False])
+async def test_mac_decision(client, case, monkeypatch, approve):
+    from app import analyzer, mac, worker
+
+    monkeypatch.setattr(settings, "proctoring_mode", "mac")
+    oid = UUID(await queued(client, case))
+    assert not await worker.claim() and not await analyzer.once()
+    assert (await mac.queue())[0]["state"] == "waiting"
+    path = f"/assignments/{case['assignment']}/orders"
+    assert (await client.get(path, headers=bearer(case["user"]))).json()["orders"][0]["status"] == "waiting_mac"
+    monkeypatch.setattr(settings, "ai_pilot_teacher_id", str(uuid4()))
+    assert not await mac.queue() and not await mac.decide(oid, True)
+    monkeypatch.setattr(settings, "ai_pilot_teacher_id", case["user"])
+    assert await mac.decide(oid, approve)
+    assert not await mac.decide(oid, not approve)
+    if approve:
+        work = await worker.claim()
+        await worker.finish(*work[:3], dict(tasks={str(uuid4()): dict(number=17, rule_version=1)}))
+        assert not await analyzer.claim()
+        assert (await mac.queue())[0]["state"] == "ready"
+        assert not await analyzer.claim(uuid4())
+        assert (await analyzer.claim(oid))["demo"] is False
+    else:
+        assert not await worker.claim() and not await mac.queue()
+        assert len(await outbox("proctoring.order.rejected")) == 1
+
+
+async def test_local_frame_bridge(monkeypatch):
+    from app import inference, mac
+    from io import StringIO
+
+    received = []
+    monkeypatch.setattr(mac, "emit", received.append)
+    answer = dict(application="Calc", category="normal", action="use", activity="workspace",
+                  alongside="", external_digits="", risk="clean")
+    message = dict(content=json.dumps(answer))
+    monkeypatch.setattr(mac.sys, "stdin", StringIO(json.dumps(dict(choices=[
+        dict(finish_reason="stop", message=message)]))))
+    monkeypatch.setattr(settings, "proctoring_vllm_url", "http://local.invalid/v1")
+
+    async def frame(_):
+        return {"jpeg": "/9g="}
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mac.bridge)) as api:
+        result = await inference.infer(api, None, {}, [dict(media_id="pixel", at_ms=90)], False, frame)
+    assert result.observations[0].frame_id == "pixel" and result.observations[0].at_ms == 90
+    schema = received[0]["inference"]["response_format"]["json_schema"]["schema"]
+    assert "frame_id" not in schema["properties"] and "risk" in schema["required"]
+
+
+def test_mac_selection():
+    from app.mac_archive import selection
+
+    frames = [dict(at_ms=i*500, media_id=str(i), recording_id=i//39) for i in range(100)]
+    chosen = selection(frames, [dict(at=12000)], {"7"})
+    assert {"0", "7", "12", "18", "22", "24", "26", "38", "39", "99"} <= {f["media_id"] for f in chosen}
+    assert max(b["at_ms"]-a["at_ms"] for a,b in zip(chosen,chosen[1:])) <= 8000
+    assert selection([],[],set()) == []
+
+
+async def test_mac_approved_to_teacher_report(client, case, monkeypatch):
+    from app import mac, worker
+    from io import StringIO
+
+    case["attempts"].pop()
+    monkeypatch.setattr(settings, "proctoring_mode", "mac")
+    monkeypatch.setattr(settings, "proctoring_vllm_url", "")
+    monkeypatch.setattr(settings, "proctoring_vllm_model", "")
+    oid = await queued(client, case)
+    await mac.main("approve", oid)
+    work = await worker.claim()
+    tid, aid = str(uuid4()), str(work[1])
+    frame = dict(media_id=str(uuid4()), at_ms=1000, signals=[])
+    group = dict(number=18, duration_ms=5000, rule_version=1, frames=[frame])
+    await worker.finish(*work[:3], dict(tasks={tid: group}, parts=[], expires_at=case["parts"][0]["expires_at"]))
+    now = datetime.now(UTC)
+    finish = (now + timedelta(seconds=5)).isoformat()
+    timeline = dict(started_at=now.isoformat(), submitted_at=finish, events=[],
+                    intervals=[dict(task_id=tid, start=now.isoformat(), end=finish)],
+                    tasks={tid: dict(statement="Задача")})
+
+    def handle(req):
+        if req.url.path.endswith("report-access"):
+            return httpx.Response(200, json=[case["attempts"][0]["student_id"]])
+        if req.url.path.endswith("/timeline"):
+            return httpx.Response(200, json=timeline)
+        assert req.url.path.endswith(frame["media_id"])
+        return httpx.Response(200, json={"jpeg": "/9g="})
+
+    for service in (deps.assessment, deps.media):
+        monkeypatch.setattr(service, "transport", httpx.MockTransport(handle))
+    answer = dict(application="LibreOffice Calc", category="normal", action="use",
+                  activity="workspace", alongside="", external_digits="", risk="clean")
+    response = dict(choices=[dict(finish_reason="stop", message=dict(content=json.dumps(answer)))])
+    monkeypatch.setattr(mac.sys, "stdin", StringIO(json.dumps(response)))
+    await mac.main("run", oid)
+    assert not await mac.queue()
+    report = (await client.get(f"/attempts/{aid}/report", headers=bearer(case["user"]))).json()
+    assert report["model"] == mac.MAC_MODEL and not report["demo"]
+    assert report["tasks"][0]["applications"] == ["LibreOffice Calc"]
+    assert report["risk"] == "insufficient"
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+async def test_compute_order(client, case, monkeypatch, env):
+    from app import distributed, worker
+
+    monkeypatch.setattr(settings, "proctoring_mode", "compute")
+    monkeypatch.setattr(settings, "environment", env)
+    if env == "prod":
+        headers = bearer(case["user"])
+        network = await client.post("/estimates",headers=headers,json=dict(
+            assignment_id=case["assignment"],attempt_ids=[case["attempts"][0]["attempt_id"]],scope="network"))
+        assert network.status_code == 503
+        history = (await client.get(f"/assignments/{case['assignment']}/orders", headers=headers)).json()
+        assert history["personal_enabled"] and not history["test_mode"]
+    case["attempts"].pop()
+    response = await client.post("/estimates", headers=bearer(case["user"]), json=dict(
+        assignment_id=case["assignment"], attempt_ids=[case["attempts"][0]["attempt_id"]], scope="personal"))
+    assert response.json()["amount_kop"] == 0
+    created = await client.post("/orders", headers=bearer(case["user"]), json=dict(
+        estimate_id=response.json()["estimate_id"], idempotency_key=str(uuid4())))
+    oid = created.json()["order_id"]
+    assert created.json()["status"] == "paid"
+    if env == "prod":
+        assert not created.json()["test_mode"]
+        assert (await client.post(f"/orders/{oid}/test-payment",headers=headers,json={"success":True})).status_code==404
+    assert not await outbox("billing.proctoring")
+    await apply(orders.prepare, "proctoring.prepare", order_id=oid)
+    work = await worker.claim()
+    tid, aid = str(uuid4()), str(work[1])
+    frame = dict(media_id=str(uuid4()), at_ms=1000, signals=[])
+    group = dict(number=18, duration_ms=5000, rule_version=1, frames=[frame])
+    await worker.finish(*work[:3], dict(tasks={tid: group}, parts=[], expires_at=case["parts"][0]["expires_at"]))
+    now = datetime.now(UTC)
+    finish = (now + timedelta(seconds=5)).isoformat()
+    timeline = dict(started_at=now.isoformat(), submitted_at=finish, events=[],
+                    intervals=[dict(task_id=tid, start=now.isoformat(), end=finish)],
+                    tasks={tid: dict(statement="Задача")})
+
+    def handle(req):
+        if req.url.path.endswith("report-access"):
+            return httpx.Response(200, json=[case["attempts"][0]["student_id"]])
+        if req.url.path.endswith("/timeline"):
+            return httpx.Response(200, json=timeline)
+        assert req.url.path.endswith(frame["media_id"])
+        return httpx.Response(200, json={"jpeg": "/9g="})
+
+    for service in (deps.assessment, deps.media):
+        monkeypatch.setattr(service, "transport", httpx.MockTransport(handle))
+    answer = dict(application="LibreOffice Calc", category="normal", action="use",
+                  activity="workspace", alongside="", external_digits="", risk="clean")
+    batch = (await outbox("compute.enqueue"))[0]["data"]
+    assert batch["scope"] == "personal" and len(batch["units"]) == 1
+    args = dict(order_id=oid, attempt=aid, task=tid, position=0)
+    url = "/internal/compute/frame"
+    assert (await client.post(url, json=args)).status_code == 403
+    headers = {"X-Internal-Token": settings.internal_token}
+    payload = (await client.post(url, headers=headers, json=args)).json()
+    assert "messages" in payload and aid not in str(payload)
+    obs = (await client.post(url, headers=headers, json=dict(**args, observation=json.dumps(answer)))).json()
+    for _ in range(2):
+        from testmatica_common.testing import make_envelope
+        async with deps.db.sessionmaker() as s, s.begin():
+            await distributed.receive(make_envelope("proctoring.observations.submit", dict(
+                order_id=oid, attempt=aid, task=tid, results=[obs]), producer="compute"), s)
+    report = (await client.get(f"/attempts/{aid}/report", headers=bearer(case["user"]))).json()
+    assert report["model"] == distributed.MODEL and report["tasks"][0]["applications"] == ["LibreOffice Calc"]

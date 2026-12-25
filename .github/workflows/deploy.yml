@@ -77,6 +77,7 @@ jobs:
           - { name: media, context: ., file: infra/docker/python-service.Dockerfile }
           - { name: content, context: ., file: infra/docker/python-service.Dockerfile }
           - { name: moderation, context: ., file: infra/docker/python-service.Dockerfile }
+          - { name: compute, context: ., file: infra/docker/python-service.Dockerfile }
           - { name: proctoring, context: ., file: infra/docker/python-service.Dockerfile }
           - { name: assessment, context: ., file: infra/docker/python-service.Dockerfile }
           - { name: marketplace, context: ., file: infra/docker/python-service.Dockerfile }
