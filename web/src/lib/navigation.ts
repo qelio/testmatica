@@ -96,7 +96,7 @@ export const NAV = {
         { title: "Планирование (КТП)", href: "/dashboard/planning", icon: ClipboardList, ready: true },
         { title: "Тесты", href: "/dashboard/tests", icon: ListChecks, ready: true },
         { title: "Назначение тестов", href: "/dashboard/assignments", icon: ClipboardCheck, ready: true },
-        { title: "ТестМатика ИИ-анализ", href: "/dashboard/compute-devices", icon: Network, ready: true },
+        { title: "Мои устройства", href: "/dashboard/compute-devices", icon: Network, ready: true },
         { title: "Уроки по модулям", href: "/dashboard/module-lessons", icon: ClipboardCheck, ready: true },
         { title: "Банк задач", href: "/dashboard/tasks", icon: Boxes, ready: true },
         { title: "Библиотека", href: "/dashboard/library", icon: LibraryBig, ready: true },

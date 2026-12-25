@@ -219,3 +219,31 @@ async def overview(p=Depends(admin), s=Depends(db.session)):
     units = [dict(id=u.id, order=u.batch, frames=u.frames, checked=u.checked, device=u.device,
                   until=u.until, tries=u.tries, finished=u.finished) for u in await s.scalars(select(Unit))]
     return dict(at=end, network_enabled=settings.environment != "prod", devices=devices, orders=batches, history=history, units=units)
+
+
+@router.get("/activity")
+async def activity(response: Response, p=Depends(teacher), s=Depends(db.session)):
+    """Сводка владельца без содержимого кадров, ключей и идентификаторов учеников."""
+    response.headers["Cache-Control"] = "private, no-store"
+    at = now()
+    own = select(Device).where(Device.owner == p.user_id, ~Device.revoked)
+    devices = [public(d) for d in await s.scalars(own.order_by(Device.name))]
+    ids = [d["id"] for d in devices]
+    # После передачи задания другой машине вклад сохраняется за обработавшим кадр устройством.
+    samples = await s.execute(select(Sample.device, Unit.batch, func.count(), func.sum(Sample.elapsed_ms),
+        func.max(Sample.recorded)).join(Unit, Unit.id == Sample.unit)
+        .where(Sample.device.in_(ids), Sample.recorded >= at - timedelta(hours=24))
+        .group_by(Sample.device, Unit.batch).order_by(func.max(Sample.recorded).desc()))
+    history = [dict(device=d, order=b, count=n, ms=ms, last=t) for d, b, n, ms, t in samples]
+    active = await s.execute(select(Unit.device, Unit.batch, Unit.checked, Unit.frames, Unit.started, Unit.tries)
+        .join(Batch).where(Unit.device.in_(ids), Unit.finished.is_(None), Unit.until > at,
+                           Batch.state == "open", Batch.expires > at))
+    work = [dict(device=d, order=b, checked=c, frames=f, started=t, tries=r) for d,b,c,f,t,r in active]
+    choices = await s.execute(select(Choice.device, Choice.batch, Choice.joined).join(Batch)
+        .where(Choice.device.in_(ids), Batch.state == "open", Batch.expires > at))
+    decisions = [dict(device=d, order=b, joined=j) for d,b,j in choices]
+    totals = await s.execute(select(Unit.batch, func.sum(Unit.frames), func.sum(Unit.checked))
+        .join(Batch).where(Batch.owner == p.user_id, Batch.state == "open", Batch.expires > at)
+        .group_by(Unit.batch))
+    orders = [dict(order=b, frames=f, checked=c) for b,f,c in totals]
+    return dict(at=at, devices=devices, history=history, work=work, decisions=decisions, orders=orders)
