@@ -136,13 +136,37 @@ async def pilot_student(student_id: UUID, session: AsyncSession = Depends(db.ses
     return {"enabled": activity.pilot(owner) and bool(await session.scalar(select(query.exists())))}
 
 
-@router.get("/proctoring/attempts/{attempt_id}/timeline")
-async def attempt_timeline(attempt_id: UUID, teacher_id: UUID, session: AsyncSession = Depends(db.session)):
+async def _authorized_attempt(attempt_id: UUID, teacher_id: UUID, session: AsyncSession) -> Attempt:
     t = await session.get(Attempt, attempt_id)
     assignment = await session.get(Assignment, t.assignment_id) if t else None
     if (not assignment or not activity.enabled(assignment) or t.status == IN_PROGRESS or assignment.teacher_id != teacher_id
             or not any(m.student_id == t.student_id for m in assignment.students) or not await activity.authorized(t)):
         raise ApiError(404, "timeline_missing", "Хронология недоступна")
+    return t
+
+
+class NumericCandidate(BaseModel):
+    teacher_id: UUID
+    task_id: UUID
+    digits: str = Field(pattern=r"^[0-9]{2,12}$")
+
+
+@router.post("/proctoring/attempts/{attempt_id}/compare-number")
+async def compare_number(attempt_id: UUID, body: NumericCandidate, session: AsyncSession = Depends(db.session)):
+    """Внешнее число сравниваем со сдачей, не раскрывая ответ, оценку или ключ за пределами assessment."""
+    t = await _authorized_attempt(attempt_id, body.teacher_id, session)
+    if str(body.task_id) not in (t.ai_snapshot or {}):
+        raise ApiError(404, "task_missing", "Задание недоступно")
+    answer = await session.scalar(select(Submission.answer).where(
+        Submission.context_type == "assignment", Submission.context_id == t.id,
+        Submission.student_id == t.student_id, Submission.task_id == body.task_id))
+    value = (answer or {}).get("text")
+    return {"matched": isinstance(value, str) and value.strip() == body.digits}
+
+
+@router.get("/proctoring/attempts/{attempt_id}/timeline")
+async def attempt_timeline(attempt_id: UUID, teacher_id: UUID, session: AsyncSession = Depends(db.session)):
+    t = await _authorized_attempt(attempt_id, teacher_id, session)
     return await activity.timeline(session, t)
 
 

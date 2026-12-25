@@ -55,7 +55,36 @@ def workspace(ctx, frames, observations):
     return series
 
 
-def inspect(ctx, frames, observations, complete):
+def numeric_evidence(ctx, frames, observations, complete, match, activity):
+    if not match:
+        return []
+    o = observations[match.frame_id]
+    source = next(f for f in frames if f["media_id"] == match.frame_id)
+    saved = activity["last_save_ms"]
+    end = next(b for a, b in ctx["intervals"] if a <= o.at_ms < saved < b)
+    # Не считаем повторное сохранение ранее введённого числа новым независимым эпизодом.
+    change = activity["first_change_ms"]
+    first = (activity["first_save_ms"] == saved and change is not None and abs(change - saved) <= 500
+             and sum(e["kind"] == "answer_saved" for e in ctx["events"]) == 1)
+    edits = [e for e in ctx["events"] if e["kind"] == "answer_delta" and abs(e["at_ms"] - saved) <= 500]
+    grew = len(edits) == 1 and edits[0]["size"] == len(o.external_digits)
+    returned = [f for f in frames if o.at_ms < f["at_ms"] < end and abs(f["at_ms"] - saved) <= 3000
+                and f.get("digest") and source.get("digest") and f["digest"] != source["digest"]
+                and observations[f["media_id"]].category == "normal"
+                and observations[f["media_id"]].action != "notification"
+                and identify(observations[f["media_id"]].application)[0] == "task"]
+    strong = bool(match.confirmed_twice and complete and first and grew and returned and len(o.external_digits) >= 4
+                  and saved - o.at_ms <= 15000)
+    activity["numeric_match"] = dict(source=match.source, seen_ms=o.at_ms, saved_ms=saved,
+                                     confirmed_twice=match.confirmed_twice,
+                                     corroborated=strong)
+    activity["reasons"].append("corroborated_number" if strong else "same_number")
+    if returned:
+        return [source, min(returned, key=lambda f: abs(f["at_ms"] - saved))]
+    return [source]
+
+
+def inspect(ctx, frames, observations, complete, match=None):
     activity = dict(ctx.get("timing") or timing(ctx["events"], ctx["intervals"]))
     series = workspace(ctx, frames, observations)
     activity.update(workspace_ms=series[0]["first_ms"] if series else None, workspaces=series[:40],
@@ -76,7 +105,7 @@ def inspect(ctx, frames, observations, complete):
         elif o.category in FORBIDDEN:
             review.append(f)
             reasons.append("restricted_window")
-        if not complete or support or o.activity not in HELP or o.category not in FORBIDDEN or o.action != "use":
+        if not complete or "sequence" in reasons or o.activity not in HELP or o.category not in FORBIDDEN or o.action != "use":
             continue
         span = next(((a, b) for a, b in ctx["intervals"] if a <= o.at_ms < b), None)
         if not span or kind not in ("engine", "ai_chat", "messenger", "solutions"):
@@ -102,13 +131,14 @@ def inspect(ctx, frames, observations, complete):
                     support = [f, min(nearby, key=lambda x: abs(x["at_ms"] - edit_at))]
                     activity["transfer_ms"] = edit_at
                     reasons.append("transfer")
+    matched_frames = numeric_evidence(ctx, frames, observations, complete, match, activity)
     reasons[:] = list(dict.fromkeys(reasons))
     # Не выводим способ решения из отсутствия ввода. Время относится к сохранению, а не к нажатию клавиши.
     activity["answer_only"] = bool(complete and only_task and not ctx["away_ms"]
         and ctx.get("number") in PROGRAMMING and (activity["active_before_change_ms"] or 0) >= 120000
         and activity["changes"] == 1 and not activity["large_increases"]
         and not activity["pastes"])
-    priority = support + sorted(review, key=lambda x: observations[x["media_id"]].activity not in HELP)
+    priority = matched_frames + support + sorted(review, key=lambda x: observations[x["media_id"]].activity not in HELP)
     if priority:
         activity["review_ms"] = priority[0]["at_ms"]
     if series:
@@ -122,12 +152,21 @@ def inspect(ctx, frames, observations, complete):
 def explain(activity, risk):
     messages = {
         "sequence": "На разных кадрах распознаны последовательные действия с решением текущего задания.",
-        "transfer": "После показа решения была вставка и рост ответа той же длины. Совпадение текста не проверялось.",
+        "transfer": "После показа решения была вставка и рост ответа той же длины. Одинаковая длина не подтверждает совпадение текста.",
         "task_help": "Возможен запрос или получение помощи по этому заданию. Сверьте кадр с условием.",
         "restricted_window": "Распознано окно запрещённого сервиса. Открытое окно не подтверждает получение помощи.",
     }
     parts = []
-    for reason in ("transfer", "sequence", "task_help", "restricted_window"):
+    if match := activity.get("numeric_match"):
+        if not match["confirmed_twice"]:
+            parts.append(f"При повторном чтении распознано совпадение с ответом ({match['source']}). "
+                         "Первое чтение не подтвердило источник и число вместе. Проверьте снимок вручную.")
+        else:
+            parts.append(f"Распознанное число ({match['source']}) совпадает со сданным ответом. "
+                         "Совпадение не устанавливает способ получения ответа.")
+    for reason in ("sequence", "transfer", "task_help", "restricted_window"):
+        if match and reason != "sequence":
+            break
         if reason in activity["reasons"]:
             parts.append(messages[reason])
             break

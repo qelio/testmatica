@@ -96,8 +96,19 @@ async def test_ai_timeline(client, fakes, monkeypatch):
     assert kinds.count("paste") == 1
     assert {"answer_delta", "code_delta", "code_revision", "answer_submitted", "screen_start"} <= set(kinds)
     assert "print(1)" not in str(data)
+    compare = f"/internal/proctoring/attempts/{tid}/compare-number"
+    probe = dict(teacher_id=str(teacher), task_id=tasks[0]["id"], digits="1234")
+    assert (await client.post(compare, json=probe)).status_code == 403
+    assert (await client.post(compare, headers=INTERNAL, json=probe)).json() == {"matched": True}
+    for change in (dict(digits="4321"), dict(digits="01234"), dict(task_id=tasks[1]["id"])):
+        assert (await client.post(compare, headers=INTERNAL, json=probe | change)).json() == {"matched": False}
+    for change in (dict(teacher_id=str(uuid4())), dict(task_id=str(uuid4()))):
+        assert (await client.post(compare, headers=INTERNAL, json=probe | change)).status_code == 404
+    for value in ("12 34", "1234.0", "1", "9" * 13, "произвольный текст"):
+        assert (await client.post(compare, headers=INTERNAL, json=probe | dict(digits=value))).status_code == 422
     await apply(activity.revoke, "identity.consent.revoked", consent_id=consent_id, kind="ai_proctoring")
     assert (await client.get(view, headers=INTERNAL)).status_code == 404
+    assert (await client.post(compare, headers=INTERNAL, json=probe)).status_code == 404
     async with db.sessionmaker() as s:
         assert not await s.scalar(select(ActivityEvent).where(ActivityEvent.attempt_id == UUID(tid)))
     a = await assign(client, teacher, quiz, **target)

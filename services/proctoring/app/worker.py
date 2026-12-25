@@ -55,6 +55,10 @@ async def finish(oid, aid, run, manifest=None, denied=False):
         elif manifest:
             job.status, job.manifest = "prepared", manifest
             job.available_at = datetime.now(UTC)
+            from .distributed import MODEL, dispatch
+            if job.model_version == MODEL:
+                await s.flush()
+                await dispatch(s, order)
             await outbox.event(s, "proctoring.attempt.prepared", {"order_id": str(oid), "attempt_id": str(aid)})
         elif job.tries >= 3:
             await orders.cancel(s, order, "failed")

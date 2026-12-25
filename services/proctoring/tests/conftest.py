@@ -1,6 +1,7 @@
 import os
 
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+os.environ["PROCTORING_MODE"] = "off"
 os.environ["RUN_BACKGROUND"] = "false"
 
 from uuid import UUID  # noqa: E402

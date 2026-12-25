@@ -20,6 +20,8 @@ class Timeline:
         self.starts = [s[0] for s in self.spans]
         self.events = {}
         first_edits = set()
+        last_saves = {e.get("task_id"): e for e in data["events"]
+                      if e["kind"] == "answer_saved" and e.get("task_id") and not e.get("teacher")}
         for e in data["events"]:
             kind = e["kind"]
             if e.get("teacher"):
@@ -28,8 +30,11 @@ class Timeline:
             first = edit and e.get("task_id") not in first_edits
             if edit:
                 first_edits.add(e.get("task_id"))
-            if kind in SIGNALS or first or (edit and e["size"] >= 80):
-                for shift in (-1000, 0, 1000):
+            final = last_saves.get(e.get("task_id")) is e
+            if final or kind in SIGNALS or first or (edit and e["size"] >= 80):
+                # Сохраняем источник перед возвратом даже при ручном наборе и замене цифр без роста.
+                shifts = (-6000, -3000, -1000, 0, 1000) if final else (-1000, 0, 1000)
+                for shift in shifts:
                     bucket = (self.ms(e["at"]) + shift) // 500
                     self.events.setdefault(bucket, set()).add(kind)
 

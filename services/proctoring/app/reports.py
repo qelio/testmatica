@@ -53,7 +53,27 @@ def summary(order, job, item, quote):
 @router.get("/assignments/{assignment_id}/reports")
 async def reports(assignment_id: UUID, response: Response, p=Depends(teacher), session=Depends(db.session)):
     response.headers["Cache-Control"] = "private, no-store"
-    return [summary(*row) for row in await accessible(session, p.user_id, assignment_id=assignment_id)]
+    rows = await accessible(session, p.user_id, assignment_id=assignment_id)
+    if not rows:
+        return []
+    metrics = {}
+    detail = TaskReport.details
+    for oid, aid, tid, number, risk, reviewed, duration, away, frames, pastes, tabs in await session.execute(select(
+        TaskReport.order_id, TaskReport.attempt_id, TaskReport.id, TaskReport.number, TaskReport.risk, TaskReport.feedback,
+        detail["duration_ms"], detail["away_ms"], detail["frame_count"],
+        detail["counts"]["paste"], detail["counts"]["tab_hidden"]
+    ).where(TaskReport.order_id.in_({o.id for o, *_ in rows})).order_by(TaskReport.number, TaskReport.id)):
+        totals = metrics.setdefault((oid, aid), dict(grid=[], tasks=0, flagged=0, reviewed=0, duration_ms=0,
+                                                      away_ms=0, frames=0, pastes=0, tabs=0))
+        totals["grid"].append(dict(id=tid, number=number, risk=risk, reviewed=bool(reviewed),
+                                   duration_ms=duration, frames=frames))
+        totals["tasks"] += 1
+        totals["flagged"] += int(risk in ("high", "questions"))
+        totals["reviewed"] += int(reviewed is not None)
+        for key, value in zip(("duration_ms", "away_ms", "frames", "pastes", "tabs"),
+                              (duration, away, frames, pastes, tabs)):
+            totals[key] += value or 0
+    return [dict(**summary(*row), metrics=metrics.get((row[0].id, row[1].attempt_id))) for row in rows]
 
 
 @router.get("/attempts/{attempt_id}/report")
@@ -67,7 +87,7 @@ async def report(attempt_id: UUID, response: Response, p=Depends(teacher), sessi
     for row in await session.scalars(select(TaskReport).where(
             TaskReport.order_id == order.id, TaskReport.attempt_id == attempt_id).order_by(TaskReport.number, TaskReport.id)):
         available = bool(job.manifest) and datetime.fromisoformat(row.details["evidence_expires_at"]) > datetime.now(UTC)
-        tasks.append(dict(**row.details, id=row.id, task_id=row.task_id, number=row.number,
+        tasks.append(dict(**(row.details if available else {**row.details, "reel": [], "evidence": []}), id=row.id, task_id=row.task_id, number=row.number,
                           rule_version=row.rule_version, risk=row.risk, feedback=row.feedback,
                           comment=row.comment, reviewed_at=row.reviewed_at, evidence_available=available))
     return dict(**summary(order, job, item, quote), tasks=tasks, repeated_pauses=repeated_pauses(tasks))

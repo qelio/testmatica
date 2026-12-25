@@ -2,6 +2,7 @@ import json
 from base64 import b64decode
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,6 +27,7 @@ class Input(BaseModel):
 
 
 class Selection(Input):
+    scope: Literal["personal", "network"] = "network"
     assignment_id: UUID
     attempt_ids: list[UUID] = Field(min_length=1, max_length=500)
 
@@ -42,7 +44,7 @@ class Simulation(Input):
 def output(order, estimate, checked=0):
     return dict(order_id=order.id, assignment_id=order.assignment_id, status=order.status,
                 amount_kop=order.amount_kop, payment_id=order.payment_id, expires_at=order.expires_at,
-                attempts_count=estimate.totals["attempts_count"], checked=checked, test_mode=True)
+                attempts_count=estimate.totals["attempts_count"], checked=checked, test_mode=settings.environment != "prod")
 
 
 @router.get("/assignments/{assignment_id}/eligibility")
@@ -51,17 +53,26 @@ async def eligibility(assignment_id: UUID, p: Principal = Depends(teacher), sess
     reserved = set(await session.scalars(select(Item.attempt_id).where(
         Item.attempt_id.in_([UUID(k) for k in available]), Item.reserved.is_(True))))
     return [{k: v for k, v in i.items() if k not in ("consent_id", "recordings")} | {
+        "distributed": settings.personal_enabled(p.user_id),
         "reserved": UUID(i["attempt_id"]) in reserved} for i in available.values()]
 
 
 @router.post("/estimates")
 async def estimate(body: Selection, p: Principal = Depends(teacher), session=Depends(db.session)):
+    if settings.environment == "prod" and (body.scope != "personal" or not settings.personal_enabled(p.user_id)):
+        raise ApiError(503, "not_available", "Доступны только личные вычисления")
     available = await orders.eligible(p.user_id, body.assignment_id)
     items = orders.selection(available, list(map(str, body.attempt_ids)))
     if await session.scalar(select(Item.attempt_id).where(Item.attempt_id.in_(body.attempt_ids), Item.reserved.is_(True))):
         raise ApiError(409, "already_ordered", "Одна из попыток уже включена в заказ")
     tariff = await session.scalar(select(Tariff).order_by(Tariff.version.desc()).limit(1))
     totals = catalog.Pricing(**tariff.parameters).calculate(items)
+    if settings.proctoring_mode == "compute":
+        totals["scope"] = body.scope
+        if body.scope == "personal":
+            totals.update(amount_kop=0, minimum_kop=0)
+    elif body.scope == "personal":
+        raise ApiError(409, "disabled", "Личные вычисления не включены")
     now = datetime.now(UTC)
     expires = min(now + timedelta(minutes=15), orders.deadline(items, totals))
     if expires <= now or totals["amount_kop"] > 2_000_000_000:
@@ -82,12 +93,14 @@ async def existing(session, uid, body):
 
 @router.post("/orders")
 async def create(body: Create, p: Principal = Depends(teacher), session=Depends(db.session)):
-    if settings.environment == "prod":
+    if settings.environment == "prod" and not settings.personal_enabled(p.user_id):
         raise ApiError(503, "not_available", "Платные заказы пока недоступны")
     quote = await session.scalar(select(Estimate).where(
         Estimate.id == body.estimate_id, Estimate.teacher_id == p.user_id).with_for_update())
     if not quote:
         raise ApiError(404, "estimate_missing", "Расчёт не найден")
+    if settings.environment == "prod" and (quote.totals.get("scope") != "personal" or quote.totals["amount_kop"] != 0):
+        raise ApiError(403, "personal_only", "На основной площадке доступна только личная проверка")
     previous = await existing(session, p.user_id, body)
     if previous:
         return output(previous, quote)
@@ -100,6 +113,11 @@ async def create(body: Create, p: Principal = Depends(teacher), session=Depends(
         for i in quote.items:
             session.add(Item(order_id=order.id, attempt_id=UUID(i["attempt_id"]), student_id=UUID(i["student_id"]),
                              consent_id=UUID(i["consent_id"])))
+        if quote.totals.get("scope") == "personal":
+            if settings.proctoring_mode != "compute":
+                raise ApiError(409, "disabled", "Личные вычисления не включены")
+            order.status = "paid"
+            await outbox.command(session, "proctoring.prepare", "proctoring.prepare", {"order_id": str(order.id)})
         await outbox.event(session, "proctoring.order.created", {"order_id": str(order.id)}, actor_id=p.user_id)
         await session.commit()
     except IntegrityError:
@@ -224,3 +242,21 @@ async def evidence(order_id: UUID, attempt_id: UUID, frame_id: UUID, p: Principa
     data = await media.get(f"/internal/frames/{job.run_id}/{frame_id}")
     return Response(b64decode(data["jpeg"], validate=True), media_type="image/jpeg",
                     headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/assignments/{assignment_id}/orders")
+async def history(assignment_id: UUID, response: Response, p: Principal = Depends(teacher), session=Depends(db.session)):
+    """Восстановление прогресса без хранения заказов в браузере."""
+    response.headers["Cache-Control"] = "private, no-store"
+    prepared = func.count().filter(Job.status.in_(("prepared", "analyzing", "completed")))
+    checked = func.count().filter(Job.status == "completed")
+    waiting = func.count().filter(Job.status == "waiting_mac")
+    rows = await session.execute(select(Order, Estimate.totals, prepared, checked, waiting)
+        .join(Estimate, Order.estimate_id == Estimate.id)
+        .outerjoin(Job, Job.order_id == Order.id)
+        .where(Order.teacher_id == p.user_id, Order.assignment_id == assignment_id)
+        .group_by(Order.id, Estimate.id).order_by(Order.created_at.desc()))
+    return dict(test_mode=settings.environment != "prod", personal_enabled=settings.personal_enabled(p.user_id), orders=[
+        dict(order_id=o.id, status="waiting_mac" if pending else o.status, created_at=o.created_at, expires_at=o.expires_at,
+             amount_kop=o.amount_kop, attempts_count=totals["attempts_count"], prepared=ready, checked=done)
+        for o, totals, ready, done, pending in rows])

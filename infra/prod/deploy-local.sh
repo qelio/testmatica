@@ -13,7 +13,7 @@ TARGET="${DEPLOY_TARGET:-deploy@testmatica.ru}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/testmatica}"
 SITE="${DEPLOY_SITE:-https://testmatica.ru}"
 R=ghcr.io/qelio/testmatica # имя образов на сервере — как раньше в реестре GitHub, compose.prod.yaml не меняется
-PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation proctoring assessment marketplace billing video"
+PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation compute proctoring assessment marketplace billing video"
 ALL_SERVICES="$PY code-runner web"
 PROD_FILES="compose.prod.yaml infra/prod/deploy.sh infra/prod/postgres-init.sh infra/prod/postgres-backup.sh"
 
@@ -116,6 +116,8 @@ echo "Собрать:$( for s in $BUILD; do printf ' %s' "$s"; done)"
 # До переноса файлов проверяем новую БД на действующем комплекте Compose.
 remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-proctoring.sh ||
   fail "Сначала подготовьте БД proctoring по docs/ai-proctoring/load-test.md."
+remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-compute.sh ||
+  fail "Сначала подготовьте БД compute по docs/ai-proctoring/compute.md."
 # 3. Сборка под архитектуру сервера.
 docker info >/dev/null 2>&1 || {
   say "Запускаю Docker Desktop…"

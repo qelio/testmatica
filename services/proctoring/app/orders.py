@@ -8,7 +8,7 @@ from sqlalchemy import DateTime, cast, delete, select, update
 from testmatica_common.errors import ApiError
 from testmatica_common.messaging import Envelope
 
-from .config import settings
+from .config import MAC_MODEL, settings
 from .deps import assessment, billing, db, identity, outbox, video
 from .models import Estimate, Item, Job, Order
 
@@ -89,6 +89,8 @@ async def payment(envelope: Envelope, session):
     d = envelope.data
     if envelope.producer != "billing" or envelope.type not in ("billing.payment.failed", "billing.payment.succeeded"):
         return
+    if settings.environment == "prod":
+        return
     if d.get("purpose") != "proctoring" or d.get("provider") != "fake":
         return
     order = await session.get(Order, UUID(d["order_id"]), with_for_update=True)
@@ -120,10 +122,24 @@ async def prepare(envelope: Envelope, session):
             raise
         await cancel(session, order, "canceled")
         return
+    distributed = estimate.totals.get("scope")
+    if settings.environment == "prod" and (distributed != "personal" or order.amount_kop != 0
+            or not settings.personal_enabled(order.teacher_id)):
+        return await cancel(session, order, "canceled")
+    if bool(distributed) != (settings.proctoring_mode == "compute"):
+        return await cancel(session, order, "canceled")
     order.status = "queued"
     order.expires_at = deadline(estimate.items, estimate.totals)
     for item in estimate.items:
-        session.add(Job(order_id=order.id, attempt_id=UUID(item["attempt_id"])))
+        job = Job(order_id=order.id, attempt_id=UUID(item["attempt_id"]))
+        if settings.proctoring_mode == "mac":
+            job.status, job.model_version, job.demo = "waiting_mac", MAC_MODEL, False
+        if distributed:
+            from .distributed import MODEL
+            job.model_version, job.demo = MODEL, False
+        session.add(job)
+    if settings.proctoring_mode == "mac":
+        await outbox.event(session, "proctoring.order.requested", {"order_id": str(order.id)})
     await outbox.event(session, "proctoring.order.queued", {"order_id": str(order.id)})
 
 
