@@ -500,6 +500,9 @@ async def test_compute_order(client, case, monkeypatch, env):
     assert not await outbox("billing.proctoring")
     await apply(orders.prepare, "proctoring.prepare", order_id=oid)
     work = await worker.claim()
+    active = (await client.get("/personal-orders", headers=bearer(case["user"]))).json()
+    assert active[0]["order_id"] == oid and active[0]["prepared"] == 0
+    assert (await client.get("/personal-orders", headers=bearer(uuid4()))).status_code == 403
     tid, aid = str(uuid4()), str(work[1])
     frame = dict(media_id=str(uuid4()), at_ms=1000, signals=[])
     group = dict(number=18, duration_ms=5000, rule_version=1, frames=[frame])

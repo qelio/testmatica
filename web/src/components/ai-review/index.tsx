@@ -5,6 +5,7 @@ import { useLoad, errorText } from "@/lib/hooks";
 import { client, type Client, type Summary, type Student, type Order, type Risk } from "./client";
 import { btn, clock, date, field, levels, Metrics, money, primary, risks, Tag, Window } from "./shared";
 import { SelectAttempts, Settings } from "./setup";
+import { Stages } from "../compute/progress";
 import { Detail } from "./detail";
 
 type Page = "class" | "new" | "orders" | "settings" | "report";
@@ -356,14 +357,17 @@ export function ReviewProvider({
                 {orders.map((o) => (
                   <div
                     key={o.order_id}
-                    className="flex flex-wrap items-center gap-4 rounded-lg border border-line p-3"
+                    className="space-y-3 rounded-xl border border-line bg-surface p-3"
                   >
-                    <strong>{date(o.created_at)}</strong>
-                    <span>{o.status === "paid" && !o.amount_kop ? "Принят" : names[o.status]}</span>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <strong>{date(o.created_at)} · №{o.order_id.slice(-6)}</strong>
+                    <span>{o.status === "queued" ? (o.prepared < o.attempts_count ? "Подготовка записей" : o.checked ? "Идёт проверка" : "Кадры готовы") : o.status === "paid" && !o.amount_kop ? "Принят" : names[o.status]}</span>
                     <span>{money(o.amount_kop)}{!o.amount_kop ? " · свои устройства" : history.data?.test_mode ? " · тест" : ""}</span>
-                    <span>Подготовлено {o.prepared}</span>
-                    <progress className="accent-brand" max={o.attempts_count} value={o.checked} />
-                    Проверено {o.checked} из {o.attempts_count}
+                    {!o.amount_kop && !preview && (
+                      <a className="ml-auto text-brand-text hover:underline" href="/dashboard/compute-devices" target="_blank" rel="noopener">Мои устройства ↗</a>
+                    )}
+                    </div>
+                    <Stages order={o} personal={!o.amount_kop} live={o.status === "queued"} />
                     {o.status === "pending" && history.data?.test_mode && (
                       <button disabled={!!running} className={primary} onClick={() => void launch(o)}>
                         Продолжить без списания

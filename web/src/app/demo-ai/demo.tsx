@@ -337,7 +337,11 @@ const demo: Client = {
 };
 const personal: Client = {
   ...demo,
-  history: async () => ({ test_mode: false, personal_enabled: true, orders: history().filter((o) => !o.amount_kop) }),
+  history: async () => ({ test_mode: false, personal_enabled: true, orders: [
+    ...history().filter((o) => !o.amount_kop),
+    { ...order("718af2", 9), prepared: 4, checked: 0, status: "queued", amount_kop: 0,
+      created_at: "2026-12-25T09:06:20Z" },
+  ] }),
 };
 
 export default function Demo({ personalOnly = false }: { personalOnly?: boolean }) {

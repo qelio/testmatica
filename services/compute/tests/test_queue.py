@@ -60,6 +60,10 @@ async def test_handover(client, monkeypatch):
         u.until = queue.now()-timedelta(minutes=1)
     new = (await client.post("/v1/claim",headers=second[1])).json()
     assert new["position"] == 1 and new["token"] != lease["token"]
+    snapshot = (await client.get("/v1/activity", headers=bearer(owner))).json()
+    assert len(snapshot["work"]) == 1 and snapshot["work"][0]["device"] == second[0]
+    assert snapshot["work"][0]["checked"] == 1
+    assert len(snapshot["decisions"]) == 2
     msg["position"] = 1
     assert (await client.post(path, headers=h,json=msg)).status_code == 409
     msg["token"] = new["token"]
@@ -68,6 +72,11 @@ async def test_handover(client, monkeypatch):
         assert list(await s.scalars(select(Sample.result))) == [None,None]
     res = await client.get("/v1/admin",headers=bearer(owner,["admin"]))
     assert len(res.json()["history"]) == 2
+    data = (await client.get("/v1/activity", headers=bearer(owner))).json()
+    assert not data["work"] and data["orders"][0]["checked"] == 2
+    assert sorted(row["count"] for row in data["history"]) == [1, 1]
+    other = (await client.get("/v1/activity", headers=bearer(uuid4()))).json()
+    assert not any(other[k] for k in ("orders", "devices", "work", "history", "decisions"))
 
 
 async def test_access(client):

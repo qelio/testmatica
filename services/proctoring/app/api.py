@@ -260,3 +260,19 @@ async def history(assignment_id: UUID, response: Response, p: Principal = Depend
         dict(order_id=o.id, status="waiting_mac" if pending else o.status, created_at=o.created_at, expires_at=o.expires_at,
              amount_kop=o.amount_kop, attempts_count=totals["attempts_count"], prepared=ready, checked=done)
         for o, totals, ready, done, pending in rows])
+
+
+@router.get("/personal-orders")
+async def personal_orders(response: Response, p: Principal = Depends(teacher), session=Depends(db.session)):
+    """Подготовка на сервере видна владельцу ещё до отправки задания на компьютеры."""
+    response.headers["Cache-Control"] = "private, no-store"
+    from .distributed import MODEL
+    ready = func.count().filter(Job.status.in_(("prepared", "analyzing", "completed")))
+    done = func.count().filter(Job.status == "completed")
+    rows = await session.execute(select(Order, ready, done, func.count(Job.attempt_id))
+        .join(Job, Job.order_id == Order.id)
+        .where(Order.teacher_id == p.user_id, Order.status == "queued",
+               Order.expires_at > datetime.now(UTC), Job.model_version == MODEL)
+        .group_by(Order.id).order_by(Order.created_at.desc()))
+    return [dict(order_id=o.id, assignment_id=o.assignment_id, created_at=o.created_at,
+                 prepared=r, checked=c, attempts_count=n) for o,r,c,n in rows]

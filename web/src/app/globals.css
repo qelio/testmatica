@@ -1146,3 +1146,13 @@ select:not([multiple]):not([size]) {
 .tm-kumir .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 2.5rem; padding-inline: 0.5rem; }
 .tm-kumir .cm-editor .tm-kumir-step { background: color-mix(in srgb, var(--mint) 22%, transparent); }
 .tm-kumir .cm-editor .tm-kumir-error { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tm-progress-sweep {
+    animation: tm-sweep 2.2s ease-in-out infinite;
+  }
+  @keyframes tm-sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+}
