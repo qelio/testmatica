@@ -17,8 +17,19 @@ from .models import Batch, Choice, Device, Sample, Unit
 from .queue import now
 
 router = APIRouter()
-admin = auth.require(ROLE_ADMIN)
-teacher = auth.require(ROLE_TEACHER, ROLE_ADMIN)
+
+
+def pilot_access(*roles):
+    async def check(p=Depends(auth.require(*roles))):
+        if settings.environment == "prod" and str(p.user_id) != settings.ai_pilot_teacher_id:
+            raise ApiError(403, "closed", "Доступ к устройствам пилота закрыт")
+        return p
+
+    return check
+
+
+admin = pilot_access(ROLE_ADMIN)
+teacher = pilot_access(ROLE_TEACHER, ROLE_ADMIN)
 
 
 class Registration(BaseModel):
