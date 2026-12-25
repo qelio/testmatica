@@ -159,6 +159,12 @@ async def test_production_owner_only(client,monkeypatch):
     monkeypatch.setattr(settings, "proctoring_mode","compute")
     assert (await client.post("/v1/devices", headers=bearer(uuid4(),["admin"]),json=body)).status_code==403
     uid,h = await register(client,owner)
+    other = bearer(uuid4(), ["admin"])
+    assert (await client.get("/v1/admin", headers=other)).status_code == 403
+    assert (await client.get("/v1/devices", headers=other)).status_code == 403
+    assert (await client.post("/v1/devices/"+uid, headers=other, json={"action":"revoke"})).status_code == 403
+    assert (await client.get("/v1/admin", headers=bearer(owner, ["admin"]))).status_code == 200
+    assert (await client.get("/v1/devices", headers=bearer(owner))).status_code == 200
     assert (await client.post("/v1/devices/"+uid,headers=bearer(owner,["admin"]),json={"action":"grant"})).status_code==403
     await setup(owner,1,"network")
     assert (await client.post("/v1/claim?automatic=all",headers=h)).json() is None
