@@ -41,6 +41,7 @@ export function ModuleStep({
   label,
   current,
   done,
+  exam = false,
   disabled,
   select,
   marker,
@@ -49,6 +50,7 @@ export function ModuleStep({
   label: string;
   current: boolean;
   done: boolean;
+  exam?: boolean;
   disabled: boolean;
   select: () => void;
   marker?: ReactNode;
@@ -63,7 +65,10 @@ export function ModuleStep({
       onClick={select}
       className={
         "relative grid size-8 cursor-pointer place-items-center rounded-lg border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 " +
-        (current
+        (exam
+          ? (done ? "bg-sky/30 hover:bg-sky/40 " : "bg-surface hover:bg-muted ") +
+            (current ? "border-sky ring-2 ring-sky text-fg" : "border-line text-fg")
+          : current
           ? done
             ? "border-ok bg-ok/15 text-ok ring-2 ring-sky ring-offset-2"
             : "border-sky bg-sky/15 text-fg ring-1 ring-sky"
