@@ -21,7 +21,14 @@ export function ExamSteps({
 }) {
   return (
     <nav
-      className="flex min-w-0 flex-[1_1_22rem] flex-wrap justify-center gap-1 py-1"
+      className={
+        "mx-auto flex flex-wrap justify-center gap-1 " +
+        (tasks.length === 27
+          ? "max-w-80 @[32rem]:max-w-[31.25rem] @[61rem]:max-w-none"
+          : tasks.length === 16
+            ? "max-w-[17.75rem] @[36rem]:max-w-none"
+            : "")
+      }
       aria-label="Задания варианта"
     >
       {tasks.map(({ task: t, solution_file }, i) => {
@@ -46,7 +53,7 @@ export function ExamSteps({
             label={label}
             index={i}
             current={i === step}
-            done={done && !missing && state !== "error" && state !== "saving"}
+            done={false}
             disabled={disabled}
             select={() => onStep(i)}
             marker={
@@ -59,6 +66,8 @@ export function ExamSteps({
                 >
                   {state === "saving" ? "…" : "!"}
                 </span>
+              ) : done ? (
+                <span aria-hidden="true" className="absolute bottom-0.5 size-1 rounded-full bg-fg-soft" />
               ) : null
             }
           />

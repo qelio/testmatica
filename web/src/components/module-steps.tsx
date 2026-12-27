@@ -5,22 +5,33 @@ export function ModuleStepBar({
   title,
   children,
   actions,
+  stepsBelow = false,
 }: {
   path: ReactNode;
   title: string;
   children: ReactNode;
   actions: ReactNode;
+  stepsBelow?: boolean;
 }) {
   return (
     <div className="tm-card flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-2.5">
-      <div className="min-w-0">
+      <div className={stepsBelow ? "min-w-0 flex-[1_1_16rem]" : "min-w-0"}>
         <nav className="tm-eyebrow truncate text-[11px] leading-tight text-fg-soft">{path}</nav>
         <h1 className="tm-compact-h1 truncate font-semibold text-fg" title={title}>
           {title}
         </h1>
       </div>
-      {children}
-      {actions}
+      {stepsBelow ? (
+        <>
+          {actions}
+          <div className="@container w-full border-t border-line pt-2">{children}</div>
+        </>
+      ) : (
+        <>
+          {children}
+          {actions}
+        </>
+      )}
     </div>
   );
 }

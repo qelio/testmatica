@@ -3,7 +3,7 @@ import { AnswerFields } from "./answer-fields";
 
 import { useAttemptActivity } from "@/lib/attempt-activity";
 import { answeredTask, examSteps } from "@/lib/exam-work";
-import { ModuleStepBar, moduleShortAnswer, moduleTaskCard } from "./module-steps";
+import { ModuleStepBar, moduleTaskCard } from "./module-steps";
 import { ExamSteps } from "@/components/exam-steps";
 import { AdSlot } from "@/components/rsya";
 
@@ -219,7 +219,6 @@ type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
 
 function AnswerInput({
   exam,
-  next,
   active,
   lesson,
   remote,
@@ -234,7 +233,6 @@ function AnswerInput({
   attemptId: string;
   active:boolean;
   exam?: boolean;
-  next?: () => void;
   lesson?: boolean;
   remote?: {version:number;code:string};
   onSave: (answer: Answer, fileIds: string[], teacherVersion:number) => Promise<AttemptTask | undefined>;
@@ -536,7 +534,7 @@ function AnswerInput({
         </fieldset>
       )}
       {task.type === "short" && (
-        <div className={exam ? moduleShortAnswer : "flex flex-wrap items-center gap-2"}>
+        <div className={exam ? "min-w-0" : "flex flex-wrap items-center gap-2"}>
           <AnswerFields task={task} value={text}
             onEnter={canCheck ? () => void checkAnswer() : undefined}
             onChange={(value) => { setText(value); enqueue({ text: value }); }}
@@ -546,7 +544,6 @@ function AnswerInput({
             className={`${lesson ? "h-9 max-w-xs rounded-lg text-sm" : exam ? "h-11 min-w-0 rounded-xl" : "h-11 max-w-sm rounded-xl"} w-full border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20`}
           />
           {checkControls}
-          {next && <Button type="button" onClick={next}>Далее →</Button>}
         </div>
       )}
       {task.type === "long" && (
@@ -1239,12 +1236,12 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
         </div>
       )}
       {exam ? <div ref={bar} className="sticky top-18 z-10 scroll-mt-24">
-        <ModuleStepBar title={attempt.title} path={<>
+        <ModuleStepBar stepsBelow title={attempt.title} path={<>
           <Link className="hover:text-fg" href="/dashboard/assignments?exam=1">Назначенные тесты</Link>
           {" / "}{attempt.tasks[step]?.task.exam_items.map(x=>x.label).join(" · ")}
           {attempt.number>1 ? " / попытка "+attempt.number : ""}
         </>} actions={<div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs tabular-nums text-fg-soft" title="Ответы сохранены">{answered.size} из {total}</span>
+          <span className="text-xs tabular-nums text-fg-soft" title="Ответы сохранены">Отвечено {answered.size} из {total}</span>
           {controls}
         </div>}>
           <ExamSteps tasks={attempt.tasks} step={step} states={saveStates} answered={answered} withFile={withFile} disabled={busy || paused} onStep={changeStep} />
@@ -1313,7 +1310,6 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
             </div>)}
             <AnswerInput
               exam={exam}
-              next={exam && i<total-1 && item.task.type==="short" ? ()=>changeStep(i+1) : undefined}
               active={(!moduleData && !exam) || step === taskIndexes[i]}
               lesson={!!moduleData}
               remote={live.edits[item.task.id]}
@@ -1332,7 +1328,6 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
         {exam && <div className="mr-auto flex gap-2">
           <Button variant="secondary" disabled={busy || step===0} onClick={()=>changeStep(step-1)}>← Назад</Button>
-          {step<total-1 && attempt.tasks[step]?.task.type!=="short" && <Button disabled={busy} onClick={()=>changeStep(step+1)}>Далее →</Button>}
         </div>}
         {perTask && !last ? (
           <Button

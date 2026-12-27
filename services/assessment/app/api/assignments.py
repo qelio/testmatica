@@ -17,6 +17,7 @@ from ..deps import identity, content, auth, classroom, db, media, outbox, plans,
 from ..models import (
     CHECKING,
     CODE,
+    CODE_AFTER,
     CODE_LIVE,
     CHOICE,
     CORRECT,
@@ -983,6 +984,20 @@ async def _attempt(
     raise ApiError(404, "attempt_not_found", "Попытка не найдена")
 
 
+async def _exam_in_progress(session, t: Attempt, a: Assignment, tasks=None) -> bool:
+    """Учитываем фактический вариант. В библиотеке сохраняем самопроверку."""
+    if a.module_session or t.status != IN_PROGRESS or not t.task_order:
+        return False
+    if a.practice_exam_id:
+        return True
+    if tasks is not None:
+        return len(tasks) == len(t.task_order) and all(task.exam_item_ids for task in tasks.values())
+    count = await session.scalar(select(func.count()).select_from(Task).where(
+        Task.id.in_([UUID(i) for i in t.task_order]), func.cardinality(Task.exam_item_ids) > 0,
+    ))
+    return count == len(t.task_order)
+
+
 async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Principal, teacher_view: bool) -> AttemptOut:
     """Попытка: ученику — задания без ответов (до сдачи) и с результатами (после), педагогу — всё, с ключами."""
     teacher_versions = dict((await session.execute(select(CodeRevision.task_id, func.max(CodeRevision.version)).where(
@@ -1016,6 +1031,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
     # «Оценка после проверки педагогом» (решение №49): до проверки ученик не видит ни итога, ни «верно/неверно», ни разбора.
     hidden = not teacher_view and a.defer_results and t.reviewed_at is None
 
+    exam = not teacher_view and await _exam_in_progress(session, t, a, tasks)
     out: list[AttemptTask] = []
     for n, task_id in enumerate(t.task_order):
         task = tasks.get(UUID(task_id))
@@ -1035,6 +1051,9 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
         sub, draft = subs.get(task.id), drafts.get(task.id)
         answer = sub.answer if sub else (draft.answer if draft else None)
         files = sub.files if sub else (draft.files if draft else [])
+        mode = attempts.code_check(a, t.student_id, task_id) if task.type == CODE else None
+        if exam and mode == CODE_LIVE:
+            mode = CODE_AFTER
         out.append(AttemptTask(
             practice_correct=draft.practice_correct if lesson and draft else None,
             practice_best=(
@@ -1045,7 +1064,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
             files=[FileRef(**f, url=urls.get(f["id"])) for f in files],
             locked=submitted or (per_task and n < t.current_index), solution_file=task_id in with_file,
             solution_optional=task_id in (t.learning or {}).get("tags", {}) and task_id not in with_file,
-            code_check=(mode := attempts.code_check(a, t.student_id, task_id)) if task.type == CODE else None,
+            code_check=mode,
             check=_check_out(checks.get(task.id, []), len(task.tests), hidden) if task.type == CODE and mode == CODE_LIVE else None,
             result=views.submission_out(sub, with_log=teacher_view, urls=urls) if sub and not hidden else None,
             earned=attempts._earned(sub, points.get(task_id, 1)) if submitted and (t.checked or teacher_view) else None,
@@ -1214,7 +1233,8 @@ async def check_code(
     if str(task_id) not in t.task_order:
         raise ApiError(404, "task_not_found", "Такого задания нет в работе")
     task = await session.get(Task, task_id)
-    if not task or task.type != CODE or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
+    if (not task or task.type != CODE or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE
+            or await _exam_in_progress(session, t, a)):
         raise ApiError(409, "check_not_allowed", "Эту задачу проверят после сдачи работы")
     if attempts.settings_for(a, t.student_id).get("time_mode") == "per_task" and t.task_order.index(str(task_id)) != t.current_index:
         raise ApiError(409, "task_locked", "К этому заданию уже нельзя вернуться")
@@ -1483,6 +1503,8 @@ async def own_code_runs(attempt_id: UUID, task_id: UUID, offset: int = Query(0, 
     t, a, is_teacher = await _attempt(session, attempt_id, principal)
     if is_teacher or str(task_id) not in t.task_order or attempts.code_check(a, t.student_id, str(task_id)) != CODE_LIVE:
         raise ApiError(404, "missing", "Задание недоступно")
+    if await _exam_in_progress(session, t, a):
+        raise ApiError(403, "hidden", "Результаты откроются после сдачи работы")
     if a.defer_results and t.reviewed_at is None:
         raise ApiError(403, "hidden", "Результаты откроются после проверки")
     runs = (await session.scalars(select(Submission).join(Task, Task.id == Submission.task_id).where(
