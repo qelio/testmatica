@@ -53,7 +53,8 @@ export function ExamSteps({
             label={label}
             index={i}
             current={i === step}
-            done={false}
+            exam
+            done={done && !missing && state !== "error" && state !== "saving"}
             disabled={disabled}
             select={() => onStep(i)}
             marker={
@@ -66,8 +67,6 @@ export function ExamSteps({
                 >
                   {state === "saving" ? "…" : "!"}
                 </span>
-              ) : done ? (
-                <span aria-hidden="true" className="absolute bottom-0.5 size-1 rounded-full bg-fg-soft" />
               ) : null
             }
           />
