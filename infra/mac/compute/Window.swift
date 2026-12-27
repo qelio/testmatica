@@ -55,6 +55,12 @@ struct Panel: View {
           if agent.connected?.network == true && agent.auto {
             Toggle("Также заявки сети", isOn: $agent.shared)
           }
+          if agent.connected?.profiles == true {
+            Toggle("Автоприём паспортов", isOn: $agent.profileAuto)
+              .toggleStyle(.switch).controlSize(.small)
+            Text("Когда нет заявок, Mac разбирает текст открытых задач ЕГЭ и ОГЭ.")
+              .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
           Divider()
           Text("Только на этом Mac").fontWeight(.medium)
           Text(
@@ -132,7 +138,7 @@ struct Panel: View {
       HStack {
         Text(agent.status).foregroundStyle(.secondary)
         Spacer()
-        Text("0.8.1").foregroundStyle(.secondary)
+        Text("0.9.0").foregroundStyle(.secondary)
       }
     }.padding(20).frame(minWidth: 760, minHeight: 480).tint(.green)
       .alert("Забыть подключение?", isPresented: $forget) {

@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from testmatica_common.auth import ROLE_ADMIN, ROLE_TEACHER
 from testmatica_common.errors import ApiError
 
-from . import queue
+from . import profiles, queue
 from .config import settings
 from .deps import auth, db, outbox, proctoring
 from .models import Batch, Choice, Device, Sample, Unit
@@ -90,7 +90,10 @@ async def heartbeat(data: Heartbeat, d=Depends(device), s=Depends(db.session)):
     d.auto = data.auto
     d.seen, d.chip, d.ram, d.version = now(), data.chip, data.ram, data.version
     await s.commit()
-    return dict(name=d.name, network=d.network, paused=d.paused)
+    signal = dict(name=d.name, network=d.network, paused=d.paused)
+    if profiles.trusted(d):
+        signal["profiles"] = True
+    return signal
 
 
 async def change(s, d, action, actor):
@@ -247,3 +250,22 @@ async def activity(response: Response, p=Depends(teacher), s=Depends(db.session)
         .group_by(Unit.batch))
     orders = [dict(order=b, frames=f, checked=c) for b,f,c in totals]
     return dict(at=at, devices=devices, history=history, work=work, decisions=decisions, orders=orders)
+
+
+@router.post("/profiles/claim")
+async def claim_profile(response: Response, d=Depends(device), s=Depends(db.session)):
+    response.headers["Cache-Control"] = "no-store"
+    return await profiles.claim(s, d)
+
+
+@router.post("/profiles/release")
+async def release_profile(data: profiles.Lease, d=Depends(device), s=Depends(db.session)):
+    profiles.release(await profiles.leased(s, d, data.token))
+    await s.commit()
+    return {"ok": True}
+
+
+@router.post("/profiles/submit")
+async def submit_profile(data: profiles.Answer, d=Depends(device), s=Depends(db.session)):
+    await profiles.submit(s, d, data)
+    return {"ok": True}

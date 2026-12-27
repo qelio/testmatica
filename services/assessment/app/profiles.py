@@ -2,18 +2,21 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import any_, delete, select, update
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from sqlalchemy import any_, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from testmatica_common.errors import ApiError
 
 from .config import settings
 from .deps import db, outbox
-from .models import Exam, ExamItem, REMOVED, Task, TaskProfile
+from .models import BankEntry, Exam, ExamItem, PUBLISHED, REMOVED, Task, TaskProfile
 from .skill_sources import LINK, load_sources
-from .skill_suggestion import SKILLS, enrich, refine, request, suggest
+from .skill_suggestion import SKILLS, enrich, prompt_digest, public_prompt, refine, request, suggest, verify_profile
 
 QUEUE = "assessment.profiles"
-
+RESULTS = "assessment.profile_results"
+COMPUTE = "compute.profiles"
+MAX_REQUESTS = 3
 
 
 def computing(subject):
@@ -63,6 +66,8 @@ async def maintain():
                    .order_by(Task.id, ExamItem.id).limit(30).with_for_update(of=Task, skip_locked=True))
         for row in (await session.execute(missing)).all():
             await stage(session, *row)
+        if network_enabled():
+            await schedule_public(session)
         if settings.environment == "dev":
             due = select(TaskProfile).where(TaskProfile.retry_at <= datetime.now(UTC)).limit(10).with_for_update(skip_locked=True)
             for profile in await session.scalars(due):
@@ -112,3 +117,102 @@ async def analyze(envelope, session):
             values.update(retries=data.retries+1, retry_at=datetime.now(UTC)+timedelta(seconds=delay[data.retries]))
     # Пока работала модель, условие могло измениться или задача могла быть удалена.
     await session.execute(update(TaskProfile).where(*match).values(**values))
+
+
+def network_enabled():
+    return settings.environment == "prod" and settings.task_profile_compute and bool(settings.ai_pilot_teacher_id)
+
+
+class Reference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task: UUID
+    item: UUID
+    revision: UUID
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ProfileResult(Reference):
+    indices: list[StrictInt] = Field(min_length=1, max_length=3)
+    evidence: StrictInt = Field(ge=1, le=128)
+
+
+def public_candidates():
+    """Одно правило для планирования, выдачи и записи. Из задачи читается только условие."""
+    return (select(TaskProfile, Task.statement, Exam.kind, ExamItem.number)
+            .select_from(TaskProfile)
+            .join(Task, Task.id == TaskProfile.task_id)
+            .join(ExamItem, ExamItem.id == TaskProfile.item_id)
+            .join(Exam, Exam.id == ExamItem.exam_id)
+            .where(Task.status == PUBLISHED, func.cardinality(Task.exam_item_ids) == 1,
+                   Task.exam_item_ids[1] == ExamItem.id,
+                   or_(Task.subject_id.is_(None), Task.subject_id == Exam.subject_id),
+                   func.lower(func.trim(Exam.subject_name)).in_(("информатика", "информатика и икт")),
+                   tuple_(Exam.kind, ExamItem.number).in_(list(SKILLS)),
+                   TaskProfile.source.in_(("catalog", "rules")),
+                   ~select(BankEntry.task_id).where(BankEntry.task_id == Task.id).exists()))
+
+
+async def schedule_public(session):
+    """Публикация может произойти после создания паспорта. Подбираем и старые задачи."""
+    now = datetime.now(UTC)
+    await session.execute(update(TaskProfile).where(
+        TaskProfile.retry_at <= now, TaskProfile.retries >= MAX_REQUESTS
+    ).values(retry_at=None))
+    due = (public_candidates()
+           .where(TaskProfile.retries < MAX_REQUESTS,
+                  or_(TaskProfile.retry_at.is_(None), TaskProfile.retry_at <= now))
+           .order_by(TaskProfile.retry_at.asc().nullsfirst(), TaskProfile.task_id)
+           .limit(10).with_for_update(of=TaskProfile, skip_locked=True))
+    for profile, statement, kind, number in await session.execute(due):
+        prompt = public_prompt(kind, number, statement)
+        if not prompt:
+            profile.retries, profile.retry_at = MAX_REQUESTS, None
+            continue
+        profile.revision = uuid4()
+        profile.retries += 1
+        profile.retry_at = now + timedelta(hours=2)
+        ref = Reference(task=profile.task_id, item=profile.item_id, revision=profile.revision,
+                        digest=prompt_digest(prompt))
+        await outbox.command(session, COMPUTE, "compute.profile.enqueue", {
+            **ref.model_dump(mode="json"), "expires": profile.retry_at.isoformat(),
+            "choices": len(prompt["choices"]), "fragments": len(prompt["fragments"]),
+        })
+
+
+async def resolve(session, ref, *, lock=False):
+    if not network_enabled():
+        return None
+    query = public_candidates().where(
+        TaskProfile.task_id == ref.task, TaskProfile.item_id == ref.item,
+        TaskProfile.revision == ref.revision, TaskProfile.retry_at > datetime.now(UTC),
+    )
+    if lock:
+        query = query.with_for_update(of=(Task, TaskProfile))
+    row = (await session.execute(query)).first()
+    if not row:
+        return None
+    profile, statement, kind, number = row
+    prompt = public_prompt(kind, number, statement)
+    if not prompt or prompt_digest(prompt) != ref.digest:
+        return None
+    return profile, prompt
+
+
+async def accept_result(event, session):
+    if (not network_enabled() or event.producer != "compute" or event.version != 1
+            or event.type != "assessment.profile.submit"):
+        return
+    try:
+        result = ProfileResult.model_validate(event.data)
+    except ValidationError:
+        return
+    resolved = await resolve(session, result, lock=True)
+    if not resolved:
+        return
+    profile, prompt = resolved
+    labels = verify_profile(prompt, result.indices, result.evidence)
+    # Воздержание модели или противоречие базовым правилам оставляет исходный паспорт.
+    if labels and set(profile.skills).issubset(labels):
+        profile.skills, profile.source, profile.files = labels, "model", 0
+    profile.retries, profile.retry_at = MAX_REQUESTS, None
+    profile.revision = uuid4()

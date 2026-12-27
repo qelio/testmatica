@@ -20,7 +20,7 @@ function Trail({ slot }: { slot: Slot }) {
     <section className="space-y-1.5">
       <h4 className="flex items-center gap-1 font-semibold">
         <History size={13} />
-        История №{slot.n}
+        {slot.targeted ? "История подтипа" : "История №" + slot.n}
         <span className="ml-auto text-[10px] font-normal text-fg-soft">Первые попытки</span>
       </h4>
       {earlier && (
@@ -97,7 +97,15 @@ export function Reason({
   info: x,
   current: t,
   exam,
+  timer,
+  personal,
+  edited,
+  count,
 }: {
+  timer: number;
+  personal: boolean;
+  edited: boolean;
+  count: number;
   info: Slot;
   current: Candidate;
   exam: Pick<Exam, "id" | "kind" | "subject_name">;
@@ -115,8 +123,20 @@ export function Reason({
             {c.minutes} мин
           </span>
         </div>
-        {x.focus && <h4 className="text-sm font-semibold first-letter:uppercase">{x.focus}</h4>}
+        <h4 className="text-sm font-semibold">
+          №{t.number} · {x.subtype || t.title}
+        </h4>
+        <p className="text-[11px] text-fg-soft">
+          {edited ? "Выбрано вручную" : personal ? "Индивидуальный подбор" : "Номер выбран педагогом"} · В
+          варианте №{t.number} × {count}
+        </p>
         <p className="text-[11px] leading-relaxed">
+          {x.targeted
+            ? "По этому подтипу есть история. "
+            : x.subtype && x.last
+              ? "По этому подтипу нет результата, учтены другие задания номера. "
+              : ""}
+          {x.focus && <b>Навык · {x.focus}. </b>}
           {x.evidence} {c.rationale}
         </p>
         <div className="grid grid-cols-3 gap-1 border-t border-brand/15 pt-1.5 text-[11px] tabular-nums">
@@ -195,8 +215,8 @@ export function Reason({
         <summary className="cursor-pointer font-medium">Оценка времени · {c.minutes} мин</summary>
         <p className="mt-1">
           {c.timing}. {t.minutes && "ФИПИ " + guide.year + " · " + t.minutes + " мин. "}Медианы успешных
-          решений по номеру — ученик {time(x.ms)}, класс {time(x.base)}. Это ориентир для подбора, таймер не
-          включается.
+          решений — ученик {time(x.ms)}, класс по номеру {time(x.base)}. На всю работу отведено {timer} мин.
+          Отдельного таймера на задание нет.
         </p>
       </details>
     </>

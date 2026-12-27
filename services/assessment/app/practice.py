@@ -10,6 +10,7 @@ from .models import PUBLISHED, REMOVED, Assignment, AssignmentStudent, Attempt, 
 
 
 PER_LEVEL = 40
+CATALOG_LEVEL = 120
 HISTORY_LIMIT = 2000
 
 
@@ -120,6 +121,8 @@ def ranked_tasks(exam, owner, history):
     used_texts = set().union(*history.texts.values()) - all_texts
     pool = (select(Task.id, Task.exam_item_ids[1].label("item"), Task.difficulty,
                    Task.updated_at, (Task.owner_id == owner).label("mine"),
+                   func.substring(func.array_to_string(Task.tags, "\n"),
+                                  r"(?:^|\n)шаблон:([^\n]+)").label("family"),
                    TaskProfile.skills, _exact().label("exact"))
             .outerjoin(TaskProfile, (TaskProfile.task_id == Task.id) & (TaskProfile.item_id == Task.exam_item_ids[1]))
             .where(*available(exam, owner))).cte("pool").prefix_with("MATERIALIZED")
@@ -130,11 +133,14 @@ def ranked_tasks(exam, owner, history):
     order = (done, used, pool.c.mine.desc(), pool.c.updated_at.desc(), pool.c.id)
     cell = (pool.c.item, pool.c.difficulty)
     copies = func.row_number().over(partition_by=(*cell, pool.c.exact), order_by=order)
-    by_skill = func.row_number().over(partition_by=(*cell, pool.c.skills), order_by=order)
+    by_skill = func.row_number().over(partition_by=(*cell, pool.c.family, pool.c.skills), order_by=order)
     indexed = select(pool, done.label("done"), used.label("used"), copies.label("copy"),
                      by_skill.label("turn")).subquery()
     rank = func.row_number().over(
         partition_by=(indexed.c.item, indexed.c.difficulty),
         order_by=(indexed.c.done, indexed.c.copy, indexed.c.turn, indexed.c.used, indexed.c.mine.desc(),
                   indexed.c.updated_at.desc(), indexed.c.id))
-    return select(indexed.c.id, rank.label("rank")).subquery()
+    # Даём редакционным наборам запас для нескольких работ по одному и тому же подтипу.
+    # Ограничение для обычных условий сохраняется, в том числе при большом числе дублей.
+    limit = case((indexed.c.family.is_not(None), CATALOG_LEVEL), else_=PER_LEVEL)
+    return select(indexed.c.id, rank.label("rank"), limit.label("capacity")).subquery()

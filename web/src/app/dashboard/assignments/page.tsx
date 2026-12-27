@@ -40,7 +40,7 @@ function TeacherView() {
         <h1 className="text-2xl font-semibold tracking-tight">Назначение тестов</h1>
         <div className="flex flex-wrap gap-2">
           <Link href="/dashboard/exams?view=training" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-brand-text hover:bg-muted">
-            Тренировки ЕГЭ и ОГЭ
+            Работы ЕГЭ и ОГЭ
           </Link>
           <Link href="/dashboard/tests" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
             Мои тесты

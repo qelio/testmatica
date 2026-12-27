@@ -385,3 +385,56 @@ async def test_screen_practice_without_ai(client, fakes):
     assert (await client.post(url, headers=student(pupils[0]))).json()["error"]["code"] == "consent_required"
     started = (await client.post(url, headers=student(pupils[0]), json={"consent": True})).json()
     assert started["proctoring"] and not started["ai_proctoring"]
+
+
+async def test_exact_minutes_repeated_number_and_subtypes(client, fakes):
+    from datetime import datetime
+
+    path, body, owner, pupils, tasks = await setup(client, fakes)
+    auth = bearer(owner)
+    ids = [tasks[i]["id"] for i in [0, 2]]
+    async with db.sessionmaker() as s, s.begin():
+        for key in ids:
+            task = await s.get(Task, UUID(key))
+            task.tags = ["шаблон:Кратчайший код", "Заметка"]
+    pool = (await client.get(path, headers=auth, params={"group": body["group"]})).json()
+    assert [t["subtype"] for t in pool["tasks"] if t["number"] == 1] == ["Кратчайший код"] * 2
+    body["selections"] = [dict(student=str(uid), tasks=ids) for uid in pupils[:2]]
+    for value in (0, 361, 1.5, True):
+        assert (await client.post(path, headers=auth, json=body | {"minutes": value})).status_code == 422
+    body["minutes"] = 37
+    response = await client.post(path, headers=auth, json=body)
+    assert response.status_code == 201, response.text
+    assert (await client.post(path, headers=auth, json=body)).json() == response.json()
+    assert (await client.post(path, headers=auth, json=body | {"minutes": 38})).status_code == 409
+    aid, = response.json()["assignments"]
+    for uid in pupils[:2]:
+        attempt = (await client.post(f"/assignments/{aid}/start", headers=student(uid))).json()
+        assert len(attempt["tasks"]) == 2 and "Кратчайший код" not in str(attempt)
+        assert attempt["settings"]["time_limit_s"] == 37 * 60
+        assert (datetime.fromisoformat(attempt["ends_at"]) -
+                datetime.fromisoformat(attempt["started_at"])).total_seconds() == 37 * 60
+        await client.post(f"/attempts/{attempt['id']}/submit", headers=student(uid))
+    batch, = (await client.get("/practice-history", headers=auth)).json()
+    assert batch["minutes"] == 37 and batch["counts"] == [2]
+    report = (await client.get("/practice-history/" + batch["id"], headers=auth)).json()
+    assert [r["subtype"] for r in report] == ["Кратчайший код"] * 4
+
+
+async def test_old_subtype_cannot_follow_changed_or_private_task(client, fakes):
+    from app.learning import identity, previous_subtypes
+
+    _, _, owner, _, tasks = await setup(client, fakes)
+    key = tasks[0]["id"]
+    tags = ["шаблон:длина дороги"]
+    family = identity("Пример", tags)[1]
+    old = {"tags": {key: {"passport": {"family": family}}}}
+    async with db.sessionmaker() as s, s.begin():
+        task = await s.get(Task, UUID(key))
+        task.tags = tags
+        await s.flush()
+        assert await previous_subtypes(s, [old], owner) == {(key, family): "длина дороги"}
+        assert not await previous_subtypes(s, [old], uuid4())
+        task.tags = ["шаблон:сумма длин"]
+        await s.flush()
+        assert not await previous_subtypes(s, [old], owner)

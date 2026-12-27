@@ -1362,7 +1362,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           </span>
         ) : (
           <Link href={`/dashboard/assignments/${attempt.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">
-            Вернуться позже — ответы сохранены
+            {attempt.ends_at && !paused ? "Выйти из работы · таймер продолжит идти" : "Вернуться позже — ответы сохранены"}
           </Link>
         )}
       </div>

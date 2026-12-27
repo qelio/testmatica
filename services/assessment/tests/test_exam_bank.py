@@ -6,6 +6,32 @@ from .conftest import SHORT, bearer, student
 from .test_profiles import create
 
 
+async def test_family_counts_are_scoped_and_match_tag_search(client):
+    teacher, other = uuid4(), uuid4()
+    _, first, body = await create(client, teacher, multi=True)
+    a, b = body["exam_item_ids"]
+    auth = bearer(teacher)
+    async with db.sessionmaker() as s, s.begin():
+        task = await s.get(Task, UUID(first))
+        task.tags = ["шаблон:пары", "обычный тег", "навык:делимость"]
+        task.status = PUBLISHED
+    for owner, family in [(teacher, "пары"), (teacher, "тройки"), (other, "скрытый")]:
+        r = await client.post("/tasks", headers=bearer(owner), json=body | dict(
+            exam_item_ids=[a], tags=["шаблон:" + family, "обычный тег"]
+        ))
+        assert r.is_success, r.text
+    for scope, expected in [("public", {"пары": 1}), ("mine", {"пары": 2, "тройки": 1})]:
+        index = (await client.get("/tasks/exam-index", params={"scope": scope}, headers=auth)).json()
+        assert index[a]["families"] == expected
+        assert index[a]["count"] == sum(expected.values())
+        assert index[b]["families"] == {"пары": 1}
+        for family, count in expected.items():
+            params = dict(scope=scope, bank="exam", exam_item_id=a, tag="шаблон:" + family)
+            page = (await client.get("/tasks", params=params, headers=auth)).json()
+            assert page["total"] == count
+    assert (await client.get("/tasks/exam-index", headers=student(uuid4()))).status_code == 403
+
+
 async def test_partition_and_profiles(client):
     owner = uuid4()
     auth = bearer(owner)

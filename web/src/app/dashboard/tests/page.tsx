@@ -30,7 +30,7 @@ export default function TestsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Тесты</h1>
         <div className="flex flex-wrap gap-2">
           {canAssign && <Link href="/dashboard/exams?view=practice" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-brand-text hover:bg-muted">
-            Тренировки ЕГЭ и ОГЭ
+            Создать работу ЕГЭ и ОГЭ
           </Link>}
           <Link href="/dashboard/tasks" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
             Банк задач

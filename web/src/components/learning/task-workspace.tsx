@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Markdown } from "@/components/markdown";
+import { AnswerFields } from "@/components/answer-fields";
 import { CodeEditor } from "@/components/code-editor";
 import { RobotCanvas } from "@/components/robot/robot-canvas";
 import type { TaskFull } from "@/lib/api";
@@ -26,10 +27,17 @@ const box = "min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4";
 const title = "flex flex-wrap items-center gap-2 text-sm font-semibold";
 const tool = button + " inline-flex items-center gap-1.5 text-xs";
 
-function Statement({ t }: { t: TaskFull }) {
+export function Statement({ t, compact = false }: { t: TaskFull; compact?: boolean }) {
   const field = t.robot_config?.fields.find((f) => !f.hidden);
   return (
-    <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+    <div
+      className={
+        "min-w-0 space-y-3 [overflow-wrap:anywhere] " +
+        (compact
+          ? "[&_.prose-tm]:text-sm! [&_.prose-tm]:leading-relaxed! [&_table]:text-xs [&_td]:px-2! [&_th]:px-2!"
+          : "")
+      }
+    >
       <div className="overflow-x-auto [&_table]:[overflow-wrap:normal] max-sm:[&_table]:text-xs max-sm:[&_table_th]:px-1.5 max-sm:[&_table_td]:px-1.5">
         <Markdown text={t.statement} />
       </div>
@@ -45,9 +53,13 @@ function Statement({ t }: { t: TaskFull }) {
           ))}
         </ol>
       )}
-      {t.type === "code" && t.starter_code && (
-        <CodeEditor value={t.starter_code} readOnly minHeight="60px" label="Заготовка" />
-      )}
+      {t.type === "code" &&
+        t.starter_code &&
+        (compact ? (
+          <pre className="max-h-60 overflow-auto rounded-lg bg-muted p-2 text-xs">{t.starter_code}</pre>
+        ) : (
+          <CodeEditor value={t.starter_code} readOnly minHeight="60px" label="Заготовка" />
+        ))}
       {field && (
         <div className="mx-auto max-w-lg">
           <RobotCanvas
@@ -67,12 +79,19 @@ function Statement({ t }: { t: TaskFull }) {
   );
 }
 
-function Presentation({ t }: { t: TaskFull }) {
+export function Presentation({ t }: { t: TaskFull }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [scale, zoom] = useState(125);
+  const [shown, show] = useState(false);
   return (
     <>
-      <button className={tool} onClick={() => ref.current?.showModal()}>
+      <button
+        className={tool}
+        onClick={() => {
+          show(true);
+          ref.current?.showModal();
+        }}
+      >
         <Monitor size={14} />
         Показать классу
       </button>
@@ -80,6 +99,7 @@ function Presentation({ t }: { t: TaskFull }) {
         aria-label="Условие для класса"
         className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-surface text-fg"
         ref={ref}
+        onClose={() => show(false)}
       >
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3">
           <b className="mr-auto">Задача №{t.number}</b>
@@ -106,14 +126,33 @@ function Presentation({ t }: { t: TaskFull }) {
           </button>
         </div>
         <div className="p-5 sm:p-10" style={{ zoom: scale / 100 }}>
-          <Statement t={t} />
+          {shown && <Statement t={t} />}
         </div>
       </dialog>
     </>
   );
 }
 
-function Solution({ t }: { t: TaskFull }) {
+function explanationWithoutRepeatedKey(t: TaskFull) {
+  // В наборе редакции эталон добавлен также в конец разбора. Не дублируем
+  // его, только если он целиком совпадает с отдельно показанным ключом.
+  const text = t.explanation.trimEnd();
+  if (!t.passports?.some((p) => p.edition) || t.answers?.length !== 1 || t.answers[0].mode !== "exact")
+    return text;
+  const value = t.answers[0].value;
+  for (const ending of ["\n\n**Ответ:** `" + value + "`.", "\n\n**Ответ.** `" + value + "`"]) {
+    if (text.endsWith(ending)) return text.slice(0, -ending.length);
+  }
+  const mark = "\n\n**Ответ.**\n\n|";
+  const start = text.lastIndexOf(mark);
+  if (start < 0 || !t.answer_layout) return text;
+  const lines = text.slice(start + mark.length).split("\n");
+  if (lines[1] !== "| ---: | ---: |") return text;
+  const rows = value.split("\n").map((row) => "| " + row.split(" ").join(" | ") + " |");
+  return lines.slice(2).join("\n") === rows.join("\n") ? text.slice(0, start) : text;
+}
+
+export function Solution({ t, compact = false }: { t: TaskFull; compact?: boolean }) {
   const [open, toggle] = useState(false);
   const right = t.options.flatMap((o, i) => (o.is_correct ? [i + 1] : []));
   if (
@@ -125,9 +164,12 @@ function Solution({ t }: { t: TaskFull }) {
   )
     return null;
   return (
-    <section className={box}>
+    <section className={compact ? "space-y-2 border-t border-line pt-2.5" : box}>
       <button
-        className={title + " w-full text-brand-text"}
+        className={
+          (compact ? "flex flex-wrap items-center gap-1.5 text-xs font-medium" : title) +
+          " w-full text-brand-text"
+        }
         aria-expanded={open}
         onClick={() => toggle(!open)}
       >
@@ -147,19 +189,23 @@ function Solution({ t }: { t: TaskFull }) {
       {open && (
         <div className="space-y-3 border-t border-line pt-3 text-sm [overflow-wrap:anywhere]">
           {!!t.answers?.length && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={t.answer_layout ? "space-y-2" : "flex flex-wrap items-center gap-2"}>
               <b>Ответ</b>
-              {t.answers.map((a, i) => (
-                <code key={i} className="rounded-md bg-ok/10 px-2 py-1 font-semibold text-ok">
-                  {a.mode === "regex" ? "/" + a.value + "/" : a.value}
-                </code>
-              ))}
+              {t.answers.map((a, i) =>
+                t.answer_layout && a.mode === "exact" && /[\s;&]/.test(a.value.trim()) ? (
+                  <AnswerFields task={t} value={a.value.replace(/[;&]+/g, " ")} key={i} />
+                ) : (
+                  <code key={i} className="rounded-md bg-ok/10 px-2 py-1 font-semibold text-ok">
+                    {a.mode === "regex" ? "/" + a.value + "/" : a.value}
+                  </code>
+                ),
+              )}
             </div>
           )}
           {!!right.length && <p>Верные варианты · {right.join(", ")}</p>}
           {t.explanation && (
-            <div className="overflow-x-auto">
-              <Markdown text={t.explanation} />
+            <div className={"overflow-x-auto " + (compact ? "[&_.prose-tm]:text-sm!" : "")}>
+              <Markdown text={explanationWithoutRepeatedKey(t)} />
             </div>
           )}
           {!!t.tests?.length && (
@@ -250,7 +296,7 @@ function Parameters({ t }: { t: TaskFull }) {
         <SlidersHorizontal size={15} />
         Параметры задания
       </h2>
-      <dl className="grid gap-x-5 gap-y-2 text-xs sm:grid-cols-2">
+      <dl className="grid gap-x-5 gap-y-2 text-xs">
         {rows.map(([k, v]) =>
           v ? (
             <div
@@ -296,7 +342,6 @@ export function TaskWorkspace({
           <Statement t={t} />
         </section>
         <Solution t={t} />
-        {author && <Parameters t={t} />}
         {teacher && t.status !== "removed" && (
           <div className="flex flex-wrap gap-2 text-xs">
             <Link
@@ -317,6 +362,7 @@ export function TaskWorkspace({
       {author && (
         <aside aria-label="Методические материалы" className="min-w-0 space-y-3">
           <TaskPassports task={t} expanded />
+          <Parameters t={t} />
           {t.exam_items.length === 1 && t.status !== "removed" && <SimilarTasks id={t.id} showEmpty />}
           {!t.exam_items.length && (
             <section className={box}>

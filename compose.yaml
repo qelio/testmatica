@@ -461,6 +461,8 @@ services:
     environment: &compute-env
       <<: *python-env
       ROOT_PATH: /api/compute
+      TASK_PROFILE_COMPUTE: "${TASK_PROFILE_COMPUTE:-false}"
+      TASK_PROFILE_DEVICE_IDS: "${TASK_PROFILE_DEVICE_IDS:-}"
       DATABASE_URL: postgresql+asyncpg://compute:compute_dev@postgres:5432/compute
       TEST_DATABASE_URL: postgresql+asyncpg://compute:compute_dev@postgres:5432/compute_test
     volumes:
@@ -616,6 +618,7 @@ services:
     environment:
       <<: *python-env
       ROOT_PATH: /api/assessment
+      TASK_PROFILE_COMPUTE: "${TASK_PROFILE_COMPUTE:-false}"
       AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment
       TEST_DATABASE_URL: postgresql+asyncpg://assessment:assessment_dev@postgres:5432/assessment_test

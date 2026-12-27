@@ -77,3 +77,22 @@ class Sample(Base):
     recorded: Mapped[datetime] = mapped_column(stamp, server_default=func.now(), index=True)
     elapsed_ms: Mapped[int]
     result: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class ProfileJob(Base):
+    """Текстовый паспорт банка. В очереди нет условий, ключей, вложений и учеников."""
+
+    __tablename__ = "profile_jobs"
+    __table_args__ = (Index("ix_profile_jobs_available", "expires", "until"),)
+
+    revision: Mapped[UUID] = mapped_column(primary_key=True)
+    task: Mapped[UUID]
+    item: Mapped[UUID]
+    digest: Mapped[str]
+    choices: Mapped[int]
+    fragments: Mapped[int]
+    expires: Mapped[datetime] = mapped_column(stamp)
+    device: Mapped[UUID | None] = mapped_column(ForeignKey("devices.id"), index=True)
+    token: Mapped[UUID | None] = mapped_column(unique=True)
+    until: Mapped[datetime | None] = mapped_column(stamp)
+    tries: Mapped[int] = mapped_column(default=0)

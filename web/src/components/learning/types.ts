@@ -7,6 +7,7 @@ export type Observation = {
   at: number;
 };
 export type Item = {
+  subtype?: string;
   peers?: { duration?: number; timed?: number; correct?: number; graded?: number };
   id: string;
   title: string;
@@ -87,6 +88,7 @@ const shortDate = new Intl.DateTimeFormat("ru-RU", {
 export const day = (at: string) => shortDate.format(new Date(at));
 export function time(ms?: number | null) {
   if (ms == null) return "—";
+  if (ms > 0 && ms < 1000) return "<1 с";
   const s = Math.floor(ms / 1000);
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }

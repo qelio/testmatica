@@ -12,6 +12,7 @@ export type ResultCell = {
   answered: boolean;
   credit: number;
   skills: string[];
+  subtype?: string | null;
   ms: number | null;
 };
 export type Repeat = { number: number; students: string[]; group: string; exam: string };
@@ -33,12 +34,8 @@ export function ResultPane({ batch, repeat }: { batch: TrainingBatch; repeat: (c
   if (!data) return <p role="status">Собираем результаты первых попыток…</p>;
   if (!data.length)
     return <p className="text-fg-soft">Разбор по номерам появится после проверки первых попыток.</p>;
-  const unique = new Set<string>();
   const byNumber = new Map<number, ResultCell[]>();
   for (const t of data) {
-    const key = t.student + "|" + t.number;
-    if (unique.has(key)) continue;
-    unique.add(key);
     if (!byNumber.has(t.number)) byNumber.set(t.number, []);
     byNumber.get(t.number)!.push(t);
   }
@@ -52,6 +49,7 @@ export function ResultPane({ batch, repeat }: { batch: TrainingBatch; repeat: (c
     .sort((a, b) => a.n - b.n);
   const chosen =
     rows.find((r) => r.n === number) ?? [...rows].sort((a, b) => b.mistakes.length - a.mistakes.length)[0];
+  const recipients = [...new Set(chosen.mistakes.map((t) => t.student))];
   const display = chosen.items
     .slice()
     .sort((a, b) => a.credit - b.credit || a.name.localeCompare(b.name, "ru"));
@@ -59,7 +57,7 @@ export function ResultPane({ batch, repeat }: { batch: TrainingBatch; repeat: (c
     <section className={box + " space-y-2 p-3"}>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <h4 className="font-semibold">Результаты по номерам</h4>
-        <span className="text-[11px] text-fg-soft">Полный балл / проверенные первые попытки</span>
+        <span className="text-[11px] text-fg-soft">Верно / всего заданий в проверенных первых попытках</span>
       </div>
       <div className="flex flex-wrap gap-1">
         {rows.map((r) => (
@@ -100,19 +98,22 @@ export function ResultPane({ batch, repeat }: { batch: TrainingBatch; repeat: (c
             onClick={() =>
               repeat({
                 number: chosen.n,
-                students: chosen.mistakes.map((t) => t.student),
+                students: recipients,
                 group: batch.group_id,
                 exam: batch.exam_id,
               })
             }
           >
-            Подобрать повторение · {chosen.mistakes.length}
+            Создать работу · учеников {recipients.length}
           </button>
         )}
       </div>
       <div className="grid max-h-40 gap-x-3 overflow-y-auto md:grid-cols-2">
-        {display.map((t) => (
-          <div key={t.student} className="flex items-center gap-2 border-t border-line py-1 text-[11px]">
+        {display.map((t, i) => (
+          <div
+            key={t.student + "-" + i}
+            className="flex items-center gap-2 border-t border-line py-1 text-[11px]"
+          >
             <span className="w-28 shrink-0 truncate" title={t.name}>
               {t.name}
             </span>
@@ -125,7 +126,7 @@ export function ResultPane({ batch, repeat }: { batch: TrainingBatch; repeat: (c
               {t.answered ? Math.round(t.credit * 100) + "%" : "Пропуск"}
             </b>
             <span className="min-w-0 flex-1 truncate text-fg-soft" title={t.skills.join(", ")}>
-              {t.skills.join(", ") || "Без меток"}
+              {t.subtype || t.skills.join(", ") || "—"}
             </span>
             <span className="tabular-nums">{time(t.ms)}</span>
           </div>

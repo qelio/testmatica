@@ -12,7 +12,15 @@ type Match = {
   shared: string[];
   changed: boolean;
 };
-export function SimilarTasks({ id, showEmpty = false }: { id: string; showEmpty?: boolean }) {
+export function SimilarTasks({
+  id,
+  showEmpty = false,
+  back = "",
+}: {
+  id: string;
+  showEmpty?: boolean;
+  back?: string;
+}) {
   const { data, error, reload } = useLoad(
     () => api<Match[]>("/api/assessment/tasks/" + id + "/similar"),
     [id],
@@ -33,10 +41,15 @@ export function SimilarTasks({ id, showEmpty = false }: { id: string; showEmpty?
       <h3 className="mb-2 font-semibold">Похожие задания · {data.length}</h3>
       <div className="divide-y divide-line">
         {data.map((m) => (
-          <Link className="block py-2 hover:text-brand-text" key={m.id} href={"/dashboard/exam-bank/" + m.id}>
+          <Link
+            prefetch={false}
+            className="block py-2 [overflow-wrap:anywhere] hover:text-brand-text"
+            key={m.id}
+            href={"/dashboard/exam-bank/" + m.id + back}
+          >
             <b className="text-brand-text">№{m.code}</b> {m.title}
             <p className="mt-1 text-[11px] text-fg-soft">
-              {DIFFICULTY_LABELS[m.level]} · {m.changed ? "Другой шаблон" : "Тот же шаблон"} ·{" "}
+              {DIFFICULTY_LABELS[m.level]} · {m.changed ? "Другой подтип" : "Тот же подтип"} ·{" "}
               {m.shared.join(", ") || "Совпадает номер экзамена"}
             </p>
           </Link>

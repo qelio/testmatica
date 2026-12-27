@@ -75,7 +75,7 @@ if [ "$action" != disable ]; then
     test -z "$assigned"
   else
     test "$assigned" = "$owner" && test "$has_compute" = 1 || exit 1
-    test "$(sql compute 'SELECT version_num FROM alembic_version')" = df4f04a91a98
+    test "$(sql compute 'SELECT version_num FROM alembic_version')" = 6889cce93776
   fi
   test "$(sql assessment 'SELECT version_num FROM alembic_version')" = 68e9179789da
   test "$(sql proctoring 'SELECT version_num FROM alembic_version')" = 002d42ccf670

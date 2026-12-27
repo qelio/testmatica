@@ -1,4 +1,7 @@
 "use client";
+import Link from "next/link";
+import { SubtypeTable } from "./subtype-table";
+import { examUrl } from "./exam-links";
 import { useState, useMemo, useRef, useEffect, type ReactNode } from "react";
 import {
   UsersRound,
@@ -126,7 +129,7 @@ export function ClassPage({ demo, startForecast }: { demo?: Demo; startForecast?
           ))}
         </select>
       </header>
-      <LoadClass
+      <ClassWorkspace
         key={selected.id}
         current={selected}
         groups={data}
@@ -136,8 +139,8 @@ export function ClassPage({ demo, startForecast }: { demo?: Demo; startForecast?
     </main>
   );
 }
-type Context = { startForecast?: boolean; current: Person; groups: Person[]; demo?: Demo };
-function LoadClass(props: Context) {
+type Context = { examId?: string; startForecast?: boolean; current: Person; groups: Person[]; demo?: Demo };
+export function ClassWorkspace(props: Context) {
   const { current, demo } = props;
   const { data, error, reload } = useLoad(async () =>
     demo ? demo[current.id].data : api<Classroom>(root + "/" + current.id),
@@ -156,6 +159,7 @@ function LoadClass(props: Context) {
   return <Dashboard {...props} data={data} reload={reload} />;
 }
 function Dashboard({
+  examId,
   startForecast,
   current,
   groups,
@@ -172,15 +176,24 @@ function Dashboard({
     [number, select] = useState(0),
     [person, pick] = useState(""),
     [detail, show] = useState<{ person: Person; entry?: Entry } | null>(null);
-  const active = options.has(examFilter) ? examFilter : [...options.keys()][0];
+  const active = examId
+    ? ([...options.keys()].find((k) => JSON.parse(k)[2] === examId) ?? "")
+    : options.has(examFilter)
+      ? examFilter
+      : [...options.keys()][0];
   const settings = useMemo(() => ({ exam: active, kind, count, first }), [active, kind, count, first]);
   const view = useMemo(() => summarize(data, settings), [data, settings]);
   const { columns, students, summary: s, works, half } = view;
   const exam = examOf(s.items[0]);
-  if (!options.size)
+  if (!active)
     return (
-      <p>
-        Нет завершённых работ с привязкой к номерам ЕГЭ или ОГЭ.
+      <p className={box + " p-4"}>
+        По этому экзамену пока нет сданных работ.
+        {examId && (
+          <Link className="ml-2 font-medium text-brand-text" href={examUrl("practice", current.id, examId)}>
+            Создать работу →
+          </Link>
+        )}
         {data.limited && " Проверены последние 60 назначений."}
       </p>
     );
@@ -211,30 +224,32 @@ function Dashboard({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          className={field}
-          aria-label="Экзамен и предмет"
-          value={active}
-          onChange={(e) => {
-            choose(e.target.value);
-            if (
-              tab === 4 &&
-              !examOf(
-                data.rows
-                  .flatMap((r) => r.tasks)
-                  .find((t) => JSON.stringify([t.exam, t.subject, t.exam_id]) === e.target.value),
+        {!examId && (
+          <select
+            className={field}
+            aria-label="Экзамен и предмет"
+            value={active}
+            onChange={(e) => {
+              choose(e.target.value);
+              if (
+                tab === 4 &&
+                !examOf(
+                  data.rows
+                    .flatMap((r) => r.tasks)
+                    .find((t) => JSON.stringify([t.exam, t.subject, t.exam_id]) === e.target.value),
+                )
               )
-            )
-              switchTo(0);
-            select(0);
-          }}
-        >
-          {[...options].map(([id, label]) => (
-            <option value={id} key={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+                switchTo(0);
+              select(0);
+            }}
+          >
+            {[...options].map(([id, label]) => (
+              <option value={id} key={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           className={field}
           aria-label="Вид работы"
@@ -305,7 +320,11 @@ function Dashboard({
             ))}
           </section>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Switch items={exam ? [...tabs, "Прогноз"] : tabs} active={tab} set={switchTo} />
+            <Switch
+              items={[...tabs, ...(exam ? ["Прогноз"] : []), ...(examId ? ["Подтипы"] : [])]}
+              active={tab}
+              set={switchTo}
+            />
             <span className="text-[11px] text-fg-soft">
               {day(works[0].at)} — {day(works.at(-1)!.at)} ·{" "}
               {half ? "периоды по " + half + " раб." : "нет пары периодов"}
@@ -366,6 +385,22 @@ function Dashboard({
             <Works
               view={view}
               open={(entry) => show({ person: students.find((x) => x.id === entry.row.student)!, entry })}
+            />
+          )}
+          {examId && tab === (exam ? 5 : 4) && (
+            <SubtypeTable
+              groupId={current.id}
+              examId={examId}
+              facts={s.items.map((e) => ({
+                number: e.number,
+                subtype: e.passport?.subtype,
+                student: e.row.student,
+                work: e.row.assignment,
+                at: e.row.at,
+                correct: e.correct,
+                answered: e.answered,
+                ms: e.ms,
+              }))}
             />
           )}
           {tab === 4 && exam && (

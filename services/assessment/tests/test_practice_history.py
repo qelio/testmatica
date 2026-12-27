@@ -72,3 +72,13 @@ async def test_batch_results_use_owned_graded_first_attempts_and_actual_numbers(
     assert sorted((r["number"], r["answered"], r["credit"]) for r in report) == [
         (1, False, 0), (2, True, 1), (2, True, 1)]
     assert "3.5" not in str(report)
+
+
+async def test_header_counts_all_parts_not_just_first_variant(client, fakes):
+    path, body, owner, pupils, tasks = await setup(client, fakes)
+    auth = bearer(owner)
+    body["selections"][1]["tasks"] = [tasks[1]["id"]]
+    body["selections"][-1]["tasks"] = [t["id"] for t in tasks[:3]]
+    assert (await client.post(path, headers=auth, json=body)).status_code == 201
+    batch, = (await client.get("/practice-history", headers=auth)).json()
+    assert batch["counts"] == [1, 2, 3] and batch["minutes"] is None

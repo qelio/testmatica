@@ -19,7 +19,7 @@ import { errorText, useLoad } from "@/lib/hooks";
 
 export function TaskDetail({ id, back }: { id: string; back?: string }) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, activeRole } = useAuth();
   const task = useLoad(() => assessment.task(id), [id]);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string>();
@@ -38,11 +38,16 @@ export function TaskDetail({ id, back }: { id: string; back?: string }) {
   const t = task.data;
   if (!t) return <Spinner />;
   const mine = t.owner_id === user?.id;
-  const staff = !!user?.roles.some((r) => r === "moderator" || r === "admin");
+  const staff = activeRole === "moderator" || activeRole === "admin";
 
-  const teacher = !!user?.roles.includes("teacher");
+  const teacher = activeRole === "teacher";
   const bank = t.exam_items.length
-    ? (back ?? "/dashboard/exam-bank" + (t.status === "published" ? "" : "?scope=mine"))
+    ? (back ??
+      "/dashboard/exam-bank?scope=" +
+        (t.status === "published" ? "public" : "mine") +
+        (t.passports?.length === 1
+          ? "&exam=" + t.passports[0].exam_id + "&item=" + t.passports[0].item_id
+          : ""))
     : "/dashboard/tasks";
   if (editing) {
     return (
@@ -135,7 +140,11 @@ export function TaskDetail({ id, back }: { id: string; back?: string }) {
           <Button
             variant="secondary"
             onClick={() =>
-              act(async () => router.push(`/dashboard/tasks/${(await assessment.copy(t.id)).id}`))
+              act(async () =>
+                router.push(
+                  `/dashboard/${t.exam_items.length ? "exam-bank" : "tasks"}/${(await assessment.copy(t.id)).id}`,
+                ),
+              )
             }
           >
             Взять за основу

@@ -4,6 +4,7 @@ from testmatica_common.config import CommonSettings
 class Settings(CommonSettings):
     service_name: str = "assessment"
     ai_pilot_teacher_id: str = ""
+    task_profile_compute: bool = False
 
     code_runner_url: str = "http://code-runner:8000"
     media_url: str = "http://media:8000"
