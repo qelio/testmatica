@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import { ExamChips } from "@/components/exams";
+import { ExamChips, ExamItemSelect } from "@/components/exams";
+import { Pager } from "@/components/pager";
 import { TaskEditor } from "@/components/task-editor";
 import { TaskNumber } from "@/components/task-number";
 import { PreviewToggle, TaskPreview } from "@/components/task-preview";
@@ -20,7 +21,7 @@ export function TaskPicker({
   exclude = [],
 }: {
   selected: string | null;
-  onSelect: (id: string, title: string, type: TaskType) => void;
+  onSelect: (id: string, title: string, type: TaskType, exam: boolean) => void;
   autoOnly?: boolean;
   exclude?: string[];
 }) {
@@ -38,11 +39,21 @@ export function TaskPicker({
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [topic, setTopic] = useState("");
-  const topics = useLoad(() => assessment.topics(), []);
-  const tasks = useLoad(
-    () => assessment.search({ scope, q: search, auto_only: autoOnly, ...topicFilter(topic), limit: 30 }),
-    [scope, search, topic, autoOnly],
-  );
+  const [bank, setBank] = useState<"exam" | "general">("general");
+  const [item, setItem] = useState("");
+  const exams = useLoad(() => (bank === "exam" ? assessment.exams() : Promise.resolve([])), [bank]);
+  const topics = useLoad(() => assessment.topics(scope, bank), [scope, bank]);
+  const query = {
+    scope,
+    bank,
+    q: search,
+    auto_only: autoOnly,
+    ...(bank === "exam" ? { exam_item_id: item } : topicFilter(topic)),
+  };
+  const filter = JSON.stringify(query);
+  const [cursor, setCursor] = useState({ filter, n: 0 });
+  const page = cursor.filter === filter ? cursor.n : 0;
+  const [version, refresh] = useState(0);
 
   return (
     <div className="space-y-3 rounded-xl border border-line p-3">
@@ -53,7 +64,10 @@ export function TaskPicker({
               key={s}
               type="button"
               aria-pressed={scope === s}
-              onClick={() => setScope(s)}
+              onClick={() => {
+                setScope(s);
+                setTopic("");
+              }}
               className={`rounded-md px-3 py-1 font-medium ${scope === s ? "bg-surface shadow-sm" : "text-fg-soft"}`}
             >
               {s === "mine" ? "Мои задачи" : "Банк задач"}
@@ -78,61 +92,139 @@ export function TaskPicker({
           + Новая задача
         </Button>
       </div>
-      <TopicSelect rubric={buildRubric(topics.data ?? [])} value={topic} onChange={setTopic} label="Раздел или тема" empty="Все разделы" />
+      <div className="flex items-end gap-2">
+        <select
+          aria-label="Банк"
+          className="h-11 max-w-[42%] rounded-xl border border-line bg-surface px-2 text-sm"
+          value={bank}
+          onChange={(e) => setBank(e.target.value === "exam" ? "exam" : "general")}
+        >
+          <option value="general">Общий банк</option>
+          <option value="exam">ЕГЭ и ОГЭ</option>
+        </select>
+        <div className="min-w-0 flex-1">
+          {bank === "exam" ? (
+            <ExamItemSelect
+              exams={exams.data ?? []}
+              value={item}
+              onChange={setItem}
+              label="Номер"
+              empty="Все номера"
+            />
+          ) : (
+            <TopicSelect
+              rubric={buildRubric(topics.data ?? [])}
+              value={topic}
+              onChange={setTopic}
+              label="Раздел или тема"
+              empty="Все разделы"
+            />
+          )}
+        </div>
+      </div>
       {autoOnly && (
-        <p className="text-xs text-fg-soft">В курсы добавляются только задачи с автопроверкой: выбор ответа, короткий ответ, код.</p>
+        <p className="text-xs text-fg-soft">
+          В курсы добавляются только задачи с автопроверкой: выбор ответа, короткий ответ, код.
+        </p>
       )}
-      {!tasks.data ? (
-        <Spinner />
-      ) : tasks.data.items.length === 0 ? (
-        <p className="py-3 text-center text-sm text-fg-soft">{scope === "mine" ? "У вас пока нет задач — создайте первую." : "Ничего не найдено."}</p>
-      ) : (
-        <ul className="max-h-96 divide-y divide-line overflow-y-auto">
-          {tasks.data.items.filter((t) => !exclude.includes(t.id)).map((t) => (
-            <li key={t.id} className={selected === t.id ? "bg-brand/10" : ""}>
-              <div className="flex items-center gap-1 pr-1">
-              <button
-                type="button"
-                onClick={() => onSelect(t.id, t.title, t.type)}
-                aria-pressed={selected === t.id}
-                title="Добавить"
-                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left text-sm hover:bg-muted"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
-                    <TaskNumber n={t.number} />
-                    {t.title}
-                  </span>
-                  {t.topic_path.length > 0 && <span className="block truncate text-xs text-fg-soft">{topicLabel(t.topic_path)}</span>}
-                </span>
-                <ExamChips labels={t.exam_items} />
-                <Badge>{TASK_TYPE_LABELS[t.type]}</Badge>
-                <span className="hidden text-xs text-fg-soft sm:inline">{DIFFICULTY_LABELS[t.difficulty]}</span>
-                {scope === "public" && <span className="hidden max-w-32 truncate text-xs text-fg-soft sm:inline">{t.author_name}</span>}
-              </button>
-              <PreviewToggle open={opened.has(t.id)} onToggle={() => toggle(t.id)} />
-              </div>
-              {opened.has(t.id) && (
-                <div className="px-2 pb-2">
-                  <TaskPreview taskId={t.id} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <PickerResults
+        key={filter + ":" + page + ":" + version}
+        load={() => assessment.search({ ...query, limit: 30, offset: page * 30 })}
+      >
+        {(data) => (
+          <>
+            {data.items.length === 0 ? (
+              <p className="py-3 text-center text-sm text-fg-soft">
+                {scope === "mine" ? "У вас пока нет задач — создайте первую." : "Ничего не найдено."}
+              </p>
+            ) : (
+              <ul className="max-h-96 divide-y divide-line overflow-y-auto">
+                {data.items
+                  .filter((t) => !exclude.includes(t.id))
+                  .map((t) => (
+                    <li key={t.id} className={selected === t.id ? "bg-brand/10" : ""}>
+                      <div className="flex items-center gap-1 pr-1">
+                        <button
+                          type="button"
+                          onClick={() => onSelect(t.id, t.title, t.type, t.exam_items?.length === 1)}
+                          aria-pressed={selected === t.id}
+                          title="Добавить"
+                          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left text-sm hover:bg-muted"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">
+                              <TaskNumber n={t.number} />
+                              {t.title}
+                            </span>
+                            {t.topic_path.length > 0 && (
+                              <span className="block truncate text-xs text-fg-soft">
+                                {topicLabel(t.topic_path)}
+                              </span>
+                            )}
+                          </span>
+                          <ExamChips labels={t.exam_items} />
+                          <Badge>{TASK_TYPE_LABELS[t.type]}</Badge>
+                          <span className="hidden text-xs text-fg-soft sm:inline">
+                            {DIFFICULTY_LABELS[t.difficulty]}
+                          </span>
+                          {scope === "public" && (
+                            <span className="hidden max-w-32 truncate text-xs text-fg-soft sm:inline">
+                              {t.author_name}
+                            </span>
+                          )}
+                        </button>
+                        <PreviewToggle open={opened.has(t.id)} onToggle={() => toggle(t.id)} />
+                      </div>
+                      {opened.has(t.id) && (
+                        <div className="px-2 pb-2">
+                          <TaskPreview taskId={t.id} />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <Pager
+              page={page}
+              hasNext={data.total > (page + 1) * 30}
+              onPage={(n) => setCursor({ filter, n })}
+            />
+          </>
+        )}
+      </PickerResults>
       <Modal open={creating} onClose={() => setCreating(false)} title="Новая задача">
         <TaskEditor
+          examBank={bank === "exam" ? { item } : undefined}
           types={autoOnly ? ["choice", "short", "code", "robot"] : undefined}
           onCancel={() => setCreating(false)}
           onSaved={(t) => {
             setCreating(false);
             setScope("mine");
-            tasks.reload();
-            onSelect(t.id, t.title, t.type);
+            setBank(t.exam_items.length ? "exam" : "general");
+            setItem("");
+            setTopic("");
+            refresh((v) => v + 1);
+            onSelect(t.id, t.title, t.type, t.exam_items?.length === 1);
           }}
         />
       </Modal>
     </div>
   );
+}
+
+function PickerResults({
+  load,
+  children,
+}: {
+  load: () => ReturnType<typeof assessment.search>;
+  children: (data: Awaited<ReturnType<typeof assessment.search>>) => React.ReactNode;
+}) {
+  const { data, error, reload } = useLoad(load);
+  if (error)
+    return (
+      <button type="button" className="text-sm text-danger" onClick={reload}>
+        {error} · Повторить
+      </button>
+    );
+  return data ? children(data) : <Spinner />;
 }

@@ -26,7 +26,11 @@ run() {
     -e DATABASE_URL="postgresql+asyncpg://$db:temporary@postgres/$db" "testmatica-$db" "${@:2}"
 }
 schema() { pg "$db" -c 'select version_num from alembic_version'; }
-for spec in identity:e82930d311ce:8ba7f962e7b6 assessment:dd4de725f08b:1766da08e69c media:dc7795b519db:ba704788c305 content:e2af3d2debb1:84b071571c54 proctoring:base:002d42ccf670; do
+specs="identity:e82930d311ce:8ba7f962e7b6 assessment:dd4de725f08b:68e9179789da media:dc7795b519db:ba704788c305 content:e2af3d2debb1:84b071571c54 proctoring:base:002d42ccf670 analytics:base:0597ab610b8a"
+if [ "$base" = "5939b29af64fb36d3aa09c828658dd2a7b8ed11a" ]; then
+  specs="assessment:1766da08e69c:68e9179789da analytics:base:0597ab610b8a"
+fi
+for spec in $specs; do
   IFS=: read -r db old new <<<"$spec"
   echo "Проверка $db $old → $new"
   pg postgres -c "CREATE ROLE $db LOGIN PASSWORD 'temporary'"

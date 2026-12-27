@@ -172,8 +172,25 @@ class TaskSummary(BaseModel):
     updated_at: datetime
 
 
+class TaskPassport(BaseModel):
+    item_id: UUID
+    exam_id: UUID
+    kind: str
+    subject_name: str
+    title: str
+    number: int
+    skills: list[str]
+    source: str
+    edition: str | None
+    files: int
+    students: int
+    percent: int | None
+
+
 class TaskOut(TaskSummary):
     """Полная задача: для автора и педагогов — с ответами и тест-кейсами."""
+
+    passports: list[TaskPassport] = Field(default_factory=list, exclude_if=lambda value: not value)
 
     statement: str
     explanation: str
@@ -388,7 +405,7 @@ class ItemTaskProgress(BaseModel):
 class QuizItemIn(BaseModel):
     task_id: UUID
     points: int = Field(1, ge=1, le=100)
-    solution_file: bool = Field(False, description="Ученик прикрепляет файл с решением (короткий ответ и выбор); проверяет педагог")
+    solution_file: bool = Field(False, description="Ученик прикрепляет файл с решением (задание экзамена, короткий ответ или выбор); проверяет педагог")
     code_check: Literal["after", "live", "manual"] = Field(
         "after", description="Задача с кодом: after — тесты после сдачи; live — ученик проверяет сам по кнопке (в оценку — лучшая "
                              "проверка); manual — проверяет педагог",
@@ -670,6 +687,8 @@ class AssignmentStudentOut(BaseModel):
 
 
 class AssignmentOut(BaseModel):
+    practice_exam_id: UUID | None = None
+    practice_batch_id: UUID | None = None
     id: UUID
     test_id: UUID | None
     is_module: bool = False
@@ -725,6 +744,7 @@ class AttemptTask(BaseModel):
     answer: dict[str, Any] | None
     files: list[FileRef]
     locked: bool = Field(description="Таймер на задание: время вышло или задание пройдено")
+    solution_optional: bool = False
     solution_file: bool = Field(False, description="Нужно прикрепить файл с решением")
     code_check: str | None = Field(None, description="Задача с кодом: after, live или manual (решение №49)")
     check: "CodeCheckOut | None" = Field(None, description="Проверка по кнопке: последняя и сколько всего")

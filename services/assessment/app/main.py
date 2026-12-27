@@ -6,8 +6,8 @@ from testmatica_common.logging import configure_logging
 from testmatica_common.messaging import COMMANDS_EXCHANGE, EVENTS_EXCHANGE
 from testmatica_common.service import ServiceRuntime, health_router
 
-from . import activity, attempts, handlers, rubric, runner, subjects_sync
-from .api import admin, assignments, course_tests, drafts, exams, game, internal, quizzes, solving, tasks, topics
+from . import activity, attempts, handlers, profiles, rubric, runner, subjects_sync
+from .api import admin, bank_quality, assignments, course_tests, drafts, exams, game, internal, practice, practice_history, quizzes, solving, tasks, topics
 from .config import settings
 from .deps import db
 
@@ -28,6 +28,8 @@ runtime.consumer("assessment.schedule", [(EVENTS_EXCHANGE, "schedule.lesson.dele
 runtime.consumer("assessment.moderation", [(EVENTS_EXCHANGE, "moderation.decision.made")], handlers.on_moderation_decision)
 # Проверка кода — по одной за раз на экземпляр: песочница выполняет запуски последовательно.
 runtime.consumer("assessment.code", [(COMMANDS_EXCHANGE, "assessment.code")], runner.on_code_check, prefetch=1)
+runtime.consumer(profiles.QUEUE, [(COMMANDS_EXCHANGE, profiles.QUEUE)], profiles.analyze, prefetch=1)
+runtime.every("task_profiles", 30, profiles.maintain)
 runtime.every("default_topics", 300, rubric.ensure_default_topics)
 # Сдать попытки с истёкшим таймером или дедлайном, даже если ученик закрыл вкладку.
 runtime.every("expire_activity", 3600, activity.expire)
@@ -49,6 +51,8 @@ install_error_handlers(app)
 app.include_router(health_router(db))
 app.include_router(topics.router)
 app.include_router(exams.router)
+app.include_router(practice.router)
+app.include_router(practice_history.router)
 app.include_router(game.router)
 app.include_router(quizzes.router)
 app.include_router(assignments.router)
@@ -58,3 +62,4 @@ app.include_router(tasks.router)
 app.include_router(solving.router)
 app.include_router(internal.router)
 app.include_router(admin.router)
+app.include_router(bank_quality.router)

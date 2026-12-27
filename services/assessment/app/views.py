@@ -74,8 +74,15 @@ async def full(session: AsyncSession, t: Task, p: Principal | None, key: bool | 
     await session.refresh(t)
     key = access.can_see_key(t, p) if key is None else key
     authors = await names(session, [t.owner_id])
+    details = summary(t, authors, await topic_paths(session, [t.topic_id]), await exam_labels(session, t.exam_item_ids))
+    return render(t, p, details, key)
+
+
+def render(t: Task, p: Principal | None, details: TaskSummary, key: bool) -> TaskOut:
+    if not key:
+        details.tags = [x for x in details.tags if not x.startswith(("шаблон:", "навык:"))]
     return TaskOut(
-        **summary(t, authors, await topic_paths(session, [t.topic_id]), await exam_labels(session, t.exam_item_ids)).model_dump(),
+        **details.model_dump(),
         statement=t.statement,
         explanation=t.explanation if key else "",
         theory_material_id=t.theory_material_id,

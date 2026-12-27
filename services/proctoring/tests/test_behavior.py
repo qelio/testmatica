@@ -189,3 +189,138 @@ async def test_length_hint_does_not_hide_later_semantic_sequence():
     risk, details = report([SOLUTION, TASK, REQUEST, SOLUTION], events=events)
     assert risk == "high" and "sequence" in details["behavior"]["reasons"]
     assert [f["at_ms"] for f in details["evidence"][:2]] == [4000, 6000]
+
+
+def test_lab():
+    from app.laboratory import suite
+    from app.recognition import fragment
+    items = suite()
+    assert len({c["id"] for c in items}) == len(items) >= 30
+    assert all(c["predicted"] == c["expected"] for c in items)
+    assert identify("https://example.com@chatgpt.com")[0] == ""
+    assert fragment("=СУММ(A1:A5)", "formula") == "=СУММ(A1:A5)"
+    assert fragment("for i in range(20):", "loop")
+    for secret in ("token = 321", "password=1", "x = 'hello'", "print(123456789)"):
+        assert not fragment(secret, "code")
+
+
+async def test_editor_beside_task_is_visible_work():
+    split = dict(TASK, alongside="VS Code")
+    risk, details = report([TASK, split, split, TASK], stamps=[0, 42000, 84000, 126000],
+                           events=[dict(kind="answer_delta", size=4, at_ms=125000)])
+    behavior = details["behavior"]
+    assert risk == "clean" and not behavior["answer_only"]
+    assert behavior["workspaces"] == [
+        dict(application="VS Code", first_ms=42000, last_ms=84000, frames=2)
+    ]
+
+
+@pytest.mark.parametrize("snippet,expected", [("", ""), ("180", ""), ("=A1+B1", "formula")])
+async def test_formula_requires_visible_expression(snippet, expected):
+    item = dict(scene("LibreOffice Calc", "workspace"), method="formula", snippet=snippet)
+    observation = inference.Observation(**item, frame_id="1", at_ms=1000)
+    from app.recognition import normalize
+    assert normalize(observation).method == expected
+
+
+@pytest.mark.parametrize("item", [scene("LibreOffice", "idle"), scene("ТестМатика", "workspace")])
+async def test_empty_office_or_task_is_not_editor_use(item):
+    _, d = report([TASK, item, TASK])
+    assert not d["behavior"]["workspaces"]
+
+
+async def test_formula_from_device_does_not_require_transcription():
+    from app.recognition import normalize
+    item = dict(scene("LibreOffice Calc", "workspace"), method="formula", formula_visible=True)
+    obs = inference.Observation(**item, frame_id="1", at_ms=1000)
+    assert normalize(normalize(obs)).method == "formula"
+    assert not normalize(obs).snippet
+    assert "formula_visible" not in inference.response_schema()["$defs"]["Observation"]["properties"]
+    with pytest.raises(ValueError):
+        inference.validated(json.dumps(dict(risk="clean", explanation="Тест", observations=[obs.model_dump()])),
+                            [dict(media_id="1", at_ms=1000)])
+
+
+async def test_open_solution_site_does_not_prove_a_request():
+    _, data = report([scene("Решу ЕГЭ", "request", "normal", "open"), TASK])
+    assert data["behavior"]["reasons"] == ["restricted_window"]
+
+
+def entry(kind, at, size=None):
+    return dict(kind=kind, at_ms=at, size=size)
+
+
+async def test_whole_journey_still_contains_paste_after_confirmed_sequence():
+    events = [entry("focus_lost", 1200), entry("focus_back", 4900), entry("paste", 5400, 7),
+              entry("answer_saved", 6099), entry("answer_delta", 6100, 7),
+              entry("answer_saved", 7300), entry("answer_delta", 7300, -1)]
+    _, d = report([TASK, REQUEST, SOLUTION, TASK, TASK], stamps=[0, 2000, 4000, 5000, 8100], events=events)
+    j = d["behavior"]["journey"]
+    assert j["visits"][0]["saves"] == 2 and j["visits"][0]["edits"] == 2
+    p, = j["inserts"]
+    assert (p["source"], p["return_ms"], p["saved_ms"]) == ("ChatGPT", 5000, 6099)
+    assert p["saved_growth"] and p["changed_later"]
+    assert "sequence" in d["behavior"]["reasons"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"intervals": [[0, 3000], [3000, 9000]]}, {"gaps": [[2100, 2400]]}, {"damaged": [[2600, 3100]]},
+])
+async def test_journey_does_not_join_visits_or_broken_recordings(kwargs):
+    events = [entry("paste", 5500, 7), entry("answer_saved", 6200), entry("answer_delta", 6200, 7)]
+    _, d = report([SOLUTION, TASK, TASK], events=events, stamps=[2000, 4000, 8000], **kwargs)
+    p, = d["behavior"]["journey"]["inserts"]
+    assert p["source"] is None and p["saved_growth"]
+
+
+@pytest.mark.parametrize("late,explicit,expected", [(700, True, True), (700, False, False), (1700, True, False)])
+async def test_late_autosave_is_separate(late, explicit, expected):
+    events = [entry("paste", 1100, 3)] + ([entry("task_leave", 1500)] if explicit else [])
+    events.extend([entry("answer_saved", 1100 + late), entry("answer_delta", 1100 + late, 3)])
+    _, d = report([TASK], intervals=[[0, 1500]], events=events)
+    j = d["behavior"]["journey"]
+    p, = j["inserts"]
+    assert j["outside_saves"] == 1 and not p["saved_growth"] and p["saved_ms"] is None
+    assert bool(p.get("late_same_length")) == expected
+
+
+async def test_overlapping_clipboard_events_and_changed_size():
+    events = [entry("paste", 1000, 7), entry("paste", 1300, 8), entry("answer_saved", 2000),
+              entry("answer_delta", 2000, 7)]
+    _, d = report([TASK, TASK], events=events)
+    first, last = d["behavior"]["journey"]["inserts"]
+    assert first["saved_ms"] is None and not last["same_length"]
+    assert not last["saved_growth"] and last["saved_ms"] == 2000
+
+
+async def test_intermediate_editor_breaks_source_chain():
+    risk, d = report([REQUEST, scene("VS Code", "workspace"), SOLUTION, TASK])
+    assert risk == "questions" and "sequence" not in d["behavior"]["reasons"]
+
+
+async def test_history_in_middle_of_long_visit_stays_on_server():
+    from app.sequences import reconstruct
+    events = [entry("focus_back", i * 100) for i in range(110)]
+    events[32:35] = [entry("paste", 3200, 7), entry("answer_saved", 3300), entry("answer_delta", 3301, 7)]
+    ctx = dict(events=events[:20] + events[-60:], _events=events, intervals=[[0, 12000]])
+    j = reconstruct(ctx, [], {})
+    assert len(j["visits"][0]["steps"]) == 110 and j["inserts"][0]["saved_growth"]
+
+
+async def test_edit_without_confirmation_is_not_saved_transfer():
+    events = [entry("paste", 2400, 7), entry("answer_delta", 3100, 7)]
+    _, d = report([SOLUTION, TASK, TASK], stamps=[0, 2000, 4000], events=events)
+    assert "transfer" not in d["behavior"]["reasons"]
+    assert not d["behavior"]["journey"]["inserts"][0]["saved_growth"]
+
+
+def test_control_sample_ignores_risk_and_old_recordings():
+    from app.laboratory import control_sample
+    frames = [dict(media_id=str(i), at_ms=i, observation=dict(category="normal")) for i in range(10)]
+    ctx = dict(_started_at="2026-12-27T09:00:00+03:00")
+    selected = control_sample(ctx, frames)
+    for f in frames:
+        f["observation"]["category"] = "solutions"
+    assert control_sample(ctx, frames[::-1]) == dict(selected, predicted="solutions")
+    assert control_sample(ctx, []) is None
+    assert control_sample(dict(_started_at="2026-12-25T18:00:00+03:00"), frames) is None

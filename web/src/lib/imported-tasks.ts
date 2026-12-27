@@ -2,7 +2,7 @@ import type { TaskSummary } from "@/lib/api";
 
 export const IMPORTED_TASKS_KEY = "testmatica:imported-tasks";
 
-export type ImportedTask = Pick<TaskSummary, "id" | "title" | "type" | "subject_id" | "subject_name">;
+export type ImportedTask = Pick<TaskSummary, "id" | "title" | "type" | "subject_id" | "subject_name"> & Partial<Pick<TaskSummary, "number" | "exam_items">>;
 
 export function readImportedTasks(): ImportedTask[] {
   try {

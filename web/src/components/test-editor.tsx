@@ -25,6 +25,7 @@ type Item = {
   title: string;
   task?: Pick<TaskSummary, "type" | "subject_id" | "subject_name"> & Partial<Pick<TaskSummary, "number" | "exam_items">>;
   type?: TaskType;
+  exam?: boolean;
 };
 
 /** Как проверяется код в тесте (решение №49). */
@@ -46,7 +47,7 @@ function isCode(item: Item): boolean {
 
 function canAskFile(item: Item): boolean {
   const type = item.task?.type ?? item.type;
-  return !!type && SOLUTION_TYPES.has(type);
+  return !!item.exam || item.task?.exam_items?.length === 1 || (!!type && SOLUTION_TYPES.has(type));
 }
 
 /** Редактор теста: задачи из банка, баллы, порядок, перемешивание, таймер. Назначают тест в разделе «Назначение тестов».
@@ -311,7 +312,7 @@ export function TestEditor({ test, preset, initialTasks = [] }: { test?: Quiz; p
                       onChange={(e) => change(setItems)(items.map((x, n) => (n === i ? { ...x, solution_file: e.target.checked } : x)))}
                       className="h-4 w-4 accent-brand"
                     />
-                    файл с решением
+                    файл с решением{(item.exam || item.task?.exam_items?.length === 1) && " обязателен"}
                   </label>
                 )}
                 {isCode(item) && (
@@ -379,7 +380,7 @@ export function TestEditor({ test, preset, initialTasks = [] }: { test?: Quiz; p
               selected={null}
               autoOnly={false}
               exclude={items.map((i) => i.task_id)}
-              onSelect={(id, taskTitle, type) => change(setItems)([...items, { task_id: id, points: 1, solution_file: false, code_check: "after", title: taskTitle, type }])}
+              onSelect={(id, taskTitle, type, exam) => change(setItems)([...items, { task_id: id, points: 1, solution_file: false, code_check: "after", title: taskTitle, type, exam }])}
             />
             <Button type="button" variant="ghost" onClick={() => setPicking(false)}>
               Готово

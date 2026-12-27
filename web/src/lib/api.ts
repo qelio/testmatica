@@ -1,6 +1,8 @@
 // Клиент API. Все запросы идут на тот же домен: Traefik направляет /api/<сервис>/... в нужный сервис.
 // Access-токен хранится только в памяти; refresh-токен — в httpOnly-cookie, JS его не видит.
 
+import { monitoringFlags } from "./exam-work";
+
 /** Имя по частям (решение №35); full_name — «Фамилия Имя Отчество» для показа. */
 export type PersonName = { last_name: string; first_name: string; middle_name: string };
 
@@ -1132,7 +1134,12 @@ export type TaskSummary = {
   updated_at: string;
 };
 
+export type TaskPassport = {
+  item_id: string; exam_id: string; kind: ExamKind; subject_name: string; title: string; number: number;
+  skills: string[]; source: string; edition: string | null; files: number; students: number; percent: number | null;
+};
 export type TaskFull = TaskSummary & {
+  passports?: TaskPassport[];
   statement: string;
   explanation: string;
   theory_material_id: string | null;
@@ -1467,6 +1474,8 @@ export type AttemptBrief = {
   task_statuses?: TaskDotStatus[] | null;
 };
 export type Assignment = {
+  practice_exam_id?: string | null;
+  practice_batch_id?: string | null;
   is_module: boolean;
   hands_enabled: boolean;
   paused_at: string | null;
@@ -1580,6 +1589,7 @@ export type AssignInput = {
   /** Вручную: ученик → номер варианта; остальным — поровну автоматически. */
   variants?: Record<string, number>;
 };
+export type Monitoring = "off" | "screen" | "optional" | "required";
 export type AttemptTask = {
   practice_correct?: boolean | null;
   practice_best?: boolean | null;
@@ -1591,6 +1601,7 @@ export type AttemptTask = {
   locked: boolean;
   /** Нужно прикрепить файл с решением. */
   solution_file: boolean;
+  solution_optional?: boolean;
   /** Задача с кодом: как проверяется (решение №49). */
   code_check: CodeCheckMode | null;
   /** Проверка по кнопке: последняя — сколько тестов не прошло; сколько раз проверял. */
@@ -1679,10 +1690,9 @@ export type LiveState = {enabled:boolean; hand:boolean; paused:boolean; finished
 export const assessment = {
   portraits:(id:string)=>api<Portraits>(`${AS}/assignments/${id}/portraits`),
   grants:(id:string)=>api<{id:string;title:string}[]>(`${AS}/colleagues/${id}/access`),
-  moduleLesson: (id: string, target_id: string, mode: "off" | "optional" | "required" = "off") =>
+  moduleLesson: (id: string, target_id: string, mode: Monitoring = "off") =>
     api<Assignment>(`${AS}/modules/${id}/sessions`, { method: "POST", body: {
-      target_id, target_type: "group", proctoring: mode !== "off",
-      ai_proctoring: mode !== "off", ai_proctoring_required: mode === "required",
+      target_id, target_type: "group", ...monitoringFlags(mode),
     } }),
   control: (id:string, param:string) => api<void>(`${AS}/assignments/${id}/control?${param}`, {method:"PUT"}),
   guide: (id:string) => api<TaskFull[][]>(`${AS}/assignments/${id}/guide`),
@@ -1711,6 +1721,8 @@ export const assessment = {
     // full: true — ещё и полные задачи (условие, ответы, разбор) в details.
     return api<{ items: TaskSummary[]; total: number; details: TaskFull[] | null }>(`${AS}/tasks?${qs}`);
   },
+  examIndex: (scope: "mine" | "public") =>
+    api<Record<string, { count: number; skills: string[] }>>(`${AS}/tasks/exam-index?scope=${scope}`),
   task: (id: string) => api<TaskFull>(`${AS}/tasks/${id}`),
   create: (data: TaskInput) => api<TaskFull>(`${AS}/tasks`, { method: "POST", body: data }),
   update: (id: string, data: TaskInput) => api<TaskFull>(`${AS}/tasks/${id}`, { method: "PUT", body: data }),
@@ -1737,7 +1749,8 @@ export const assessment = {
     api<Submission[]>(`${AS}/students/${studentId}/submissions${taskId ? `?task_id=${taskId}` : ""}`),
   moveTask: (id: string, topicId: string) => api<TaskFull>(`${AS}/tasks/${id}/topic`, { method: "POST", body: { topic_id: topicId } }),
 
-  topics: (scope: "mine" | "public" = "public") => api<Topic[]>(`${AS}/topics?scope=${scope}`),
+  topics: (scope: "mine" | "public" = "public", bank?: "general" | "exam") =>
+    api<Topic[]>(`${AS}/topics?scope=${scope}${bank ? "&bank=" + bank : ""}`),
   createTopic: (data: { title: string; parent_id?: string | null; subject_id?: string; subject_name?: string }) =>
     api<Topic>(`${AS}/topics`, { method: "POST", body: data }),
   updateTopic: (id: string, data: { title?: string; position?: number }) =>
@@ -1794,6 +1807,8 @@ export const assessment = {
       offset?: number;
       limit?: number;
       modules?: boolean;
+      exam?: boolean;
+      practice?: boolean;
       /** Педагогу: mine — выданные им; class — все работы класса target_id от всех его педагогов (решение №61). */
       scope?: "mine" | "class";
     } = {},
@@ -1825,6 +1840,8 @@ export const assessment = {
   updateAssignment: (id: string, data: AssignmentUpdate) => api<Assignment>(`${AS}/assignments/${id}`, { method: "PATCH", body: data }),
   assignmentParts: (id: string) => api<AssignmentPart[]>(`${AS}/assignments/${id}/parts`),
   closeAssignment: (id: string) => api<Assignment>(`${AS}/assignments/${id}/close`, { method: "POST" }),
+  visit: (id: string, task?: string) =>
+    api<{ok: boolean}>(`${AS}/attempts/${id}/visit` + (task ? "?task_id=" + task : ""), {method: "POST"}),
   activity: (id: string, session_id: string, events: ActivitySignal[]) =>
     api<{enabled: boolean}>(`${AS}/attempts/${id}/activity`, { method: "POST", body: {session_id, events} }),
   start: (assignmentId: string, consent = false, ai_consent_id?: string | null) =>

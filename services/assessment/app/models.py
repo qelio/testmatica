@@ -286,6 +286,8 @@ class Test(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    # Принадлежность варианта сохраняется и при изменении каталога экзаменов.
+    practice_exam_id: Mapped[UUID | None]
     owner_id: Mapped[UUID]
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -362,6 +364,9 @@ class Assignment(Base):
     hands_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     module_session: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     test_id: Mapped[UUID | None] = mapped_column(ForeignKey("tests.id", ondelete="RESTRICT"))
+    # У всех назначений одной выдачи общий идентификатор, независимо от названия.
+    practice_exam_id: Mapped[UUID | None]
+    practice_batch_id: Mapped[UUID | None]
     teacher_id: Mapped[UUID]
     # Название назначения («ДЗ к уроку 12 марта») — его видят ученики; test_title — каким был тест при назначении.
     title: Mapped[str] = mapped_column(String(200))
@@ -465,6 +470,7 @@ class Attempt(Base):
     grade_override: Mapped[int | None] = mapped_column(SmallInteger)
     ai_consent_id: Mapped[UUID | None] = mapped_column(index=True)
     ai_consent_version: Mapped[str | None] = mapped_column(String(20))
+    learning: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     ai_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     proctor_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # согласие на мониторинг
     # Прокторинг: показывает ли ученик экран — по данным сервера видеосвязи (событие video.proctor.screen).
@@ -569,3 +575,31 @@ class ActivityEvent(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     kind: Mapped[str] = mapped_column(String(32))
     size: Mapped[int | None]
+
+
+class TaskProfile(Base):
+    """Автоматические признаки задачи отдельно от авторских тегов и ответов."""
+    __tablename__ = "task_profiles"
+    __table_args__ = (Index("ix_task_profiles_due", "retry_at"),)
+
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(ForeignKey("exam_items.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[UUID] = mapped_column(default=uuid7)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(String(40)), default=list)
+    source: Mapped[str] = mapped_column(String(16))
+    files: Mapped[int] = mapped_column(SmallInteger, default=0)
+    retries: Mapped[int] = mapped_column(SmallInteger, default=0)
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BankEntry(Base):
+    """Происхождение редакционной задачи и её состояние на момент импорта."""
+
+    __tablename__ = "bank_entries"
+    __table_args__ = (UniqueConstraint("edition", "key", name="uq_bank_entries_edition_key"),)
+
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    edition: Mapped[str] = mapped_column(String(48))
+    key: Mapped[str] = mapped_column(String(32))
+    digest: Mapped[str] = mapped_column(String(64))
+    original_update: Mapped[datetime] = mapped_column(DateTime(timezone=True))

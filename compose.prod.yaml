@@ -89,7 +89,7 @@ services:
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
       # Русская сортировка (как ru_RU.UTF-8 в Managed PostgreSQL): «Ё» после «Е», строчные вместе с заглавными.
       POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=ru-RU --encoding=UTF8
-      SERVICE_DATABASES: &pg-databases compute proctoring identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
+      SERVICE_DATABASES: &pg-databases analytics compute proctoring identity notification audit classroom schedule academic chat media content moderation assessment marketplace billing video whiteboard
       PG_PASSWORD_IDENTITY: ${PG_PASSWORD_IDENTITY:?}
       PG_PASSWORD_NOTIFICATION: ${PG_PASSWORD_NOTIFICATION:?}
       PG_PASSWORD_AUDIT: ${PG_PASSWORD_AUDIT:?}
@@ -99,6 +99,7 @@ services:
       PG_PASSWORD_CHAT: ${PG_PASSWORD_CHAT:?}
       PG_PASSWORD_MEDIA: ${PG_PASSWORD_MEDIA:?}
       PG_PASSWORD_CONTENT: ${PG_PASSWORD_CONTENT:?}
+      PG_PASSWORD_ANALYTICS: ${PG_PASSWORD_ANALYTICS:?}
       PG_PASSWORD_COMPUTE: ${PG_PASSWORD_COMPUTE:?}
       PG_PASSWORD_PROCTORING: ${PG_PASSWORD_PROCTORING:?}
       PG_PASSWORD_MODERATION: ${PG_PASSWORD_MODERATION:?}
@@ -357,6 +358,19 @@ services:
       - traefik.http.middlewares.moderation-strip.stripprefix.prefixes=/api/moderation
       - traefik.http.services.moderation.loadbalancer.server.port=8000
 
+  analytics:
+    <<: *python-service
+    image: ${REGISTRY:?}/analytics:${TAG:-latest}
+    environment: &analytics-env
+      <<: *python-env
+      ROOT_PATH: /api/analytics
+      DATABASE_URL: postgresql+asyncpg://analytics:${PG_PASSWORD_ANALYTICS:?}@postgres:5432/analytics
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.analytics.rule=PathPrefix(`/api/analytics`) && !PathPrefix(`/api/analytics/internal`)
+      - traefik.http.routers.analytics.middlewares=analytics-strip,api-ratelimit@docker
+      - traefik.http.middlewares.analytics-strip.stripprefix.prefixes=/api/analytics
+      - traefik.http.services.analytics.loadbalancer.server.port=8000
   compute:
     <<: *python-service
     image: ${REGISTRY:?}/compute:${TAG:-latest}

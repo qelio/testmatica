@@ -11,7 +11,6 @@ import { AddStudentModal } from "@/components/add-student";
 import { BillingSelect, PaidBadge } from "@/components/billing";
 import { ClassWorks } from "@/components/class-works";
 import { SubjectSelect } from "@/components/subject-select";
-import { ExamBoardView } from "@/components/exams";
 import { Alert, Badge, Button, EmptyState, Field, Modal, Select, Spinner } from "@/components/ui";
 import { classroom, colleagues, type GroupDetail, SHARE_PERMISSIONS, type SharePermission } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -203,13 +202,6 @@ export default function GroupPage() {
       )}
 
       {showWorks && <ClassWorks groupId={g.id} />}
-
-      {g.members.length > 0 && (
-        <details className="space-y-3 rounded-2xl border border-line bg-surface p-4">
-          <summary className="cursor-pointer font-medium">Подготовка к экзаменам</summary>
-          <ExamBoardView targetType="group" targetId={g.id} />
-        </details>
-      )}
 
       <div className="border-t border-line pt-4">
         {own ? (

@@ -56,7 +56,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      SERVICE_DATABASES: compute proctoring identity notification audit classroom schedule academic chat media content moderation assessment video marketplace billing whiteboard
+      SERVICE_DATABASES: analytics compute proctoring identity notification audit classroom schedule academic chat media content moderation assessment video marketplace billing whiteboard
     ports:
       - "5433:5432"
     volumes:
@@ -423,6 +423,31 @@ services:
       - traefik.http.middlewares.moderation-strip.stripprefix.prefixes=/api/moderation
       - traefik.http.services.moderation.loadbalancer.server.port=8000
 
+  analytics:
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: { SERVICE: analytics, DEV: "1" }
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+             --reload-dir /app/app --reload-dir /libs/platform-common/src
+             --proxy-headers --forwarded-allow-ips='*'"
+    environment: &analytics-env
+      <<: *python-env
+      ROOT_PATH: /api/analytics
+      DATABASE_URL: postgresql+asyncpg://analytics:analytics_dev@postgres:5432/analytics
+      TEST_DATABASE_URL: postgresql+asyncpg://analytics:analytics_dev@postgres:5432/analytics_test
+    volumes:
+      - ./services/analytics:/app
+      - *libs-volume
+    depends_on: *python-depends
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.analytics.rule=PathPrefix(`/api/analytics`) && !PathPrefix(`/api/analytics/internal`)
+      - traefik.http.routers.analytics.middlewares=analytics-strip,api-ratelimit@docker
+      - traefik.http.middlewares.analytics-strip.stripprefix.prefixes=/api/analytics
+      - traefik.http.services.analytics.loadbalancer.server.port=8000
   compute:
     build:
       context: .

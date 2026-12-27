@@ -17,6 +17,13 @@ import type { Client, Frame, Report, Task, Verdict } from "./client";
 import { btn, clock, date, field, levels, Metrics, primary, risks, Tag, Window } from "./shared";
 
 const labels: Record<string, string> = {
+  tool: "Инструмент",
+  task: "ТестМатика",
+  source: "Открыт сервис",
+  request: "Запрос по заданию",
+  solution: "Возможно решение",
+  copied: "Признак копирования",
+  unknown: "Окно не определено",
   focus_lost: "Смена окна",
   focus_back: "Возврат в окно",
   tab_hidden: "Уход со вкладки",
@@ -34,7 +41,7 @@ const labels: Record<string, string> = {
   task_view: "Просмотр задания",
   task_switch: "Переход к заданию",
 };
-function Shot({ load, large = false }: { load: () => Promise<Blob>; large?: boolean }) {
+export function Shot({ load, large = false }: { load: () => Promise<Blob>; large?: boolean }) {
   const { data, error, reload } = useLoad(load);
   const [src, set] = useState("");
   useEffect(() => {
@@ -68,7 +75,18 @@ function Shot({ load, large = false }: { load: () => Promise<Blob>; large?: bool
   );
 }
 // В хронологии может быть несколько сотен событий. Загружаем только видимую часть.
-function Thumbnail({ load }: { load: () => Promise<Blob> }) {
+const episodeLabels: Record<string, string> = {
+  source: "Только окно", request: "Запрос по условию", solution: "Возможно решение",
+  copied: "Возможно копирование", unrelated: "Связь с условием не подтверждена",
+  unresolved: "Адрес не подтверждён", ambiguous: "Число не удалось сверить",
+  matched: "Число совпало со сданным", possible: "Совпадение требует сверки",
+  different: "Сдан другой ответ",
+};
+const imageLabels: Record<string, string> = {
+  source: "Окно", request: "Запрос", solution: "Решение", copied: "Фрагмент",
+  task: "Возврат", unknown: "Сверить",
+};
+function Thumbnail({ load, wide }: { load: () => Promise<Blob>; wide?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, show] = useState(false);
   useEffect(() => {
@@ -79,7 +97,8 @@ function Thumbnail({ load }: { load: () => Promise<Blob> }) {
   return (
     <span
       ref={ref}
-      className="hidden h-6 w-11 shrink-0 overflow-hidden rounded border border-line bg-muted sm:block"
+      className={wide ? "block aspect-video overflow-hidden rounded bg-muted" :
+        "hidden h-6 w-11 shrink-0 overflow-hidden rounded border border-line bg-muted sm:block"}
     >
       {visible && <Shot load={load} />}
     </span>
@@ -326,7 +345,8 @@ function Analysis({
   const selected = frames.find((f) => f.media_id === focus) ?? frames[0];
   const select = (f: Frame) => set(f.media_id);
   const b = t.behavior,
-    match = b?.numeric_match;
+    match = b?.numeric_match,
+    journey = b?.journey;
   const [filter, change] = useState("all");
   const timeline = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -428,6 +448,84 @@ function Analysis({
               {t.frame_count && !t.evidence_available ? "Срок доступа к кадрам истёк" : "Нет кадров для проверки"}
             </div>
           )}
+          {!!b?.episodes?.length && (
+            <details open className="rounded-lg border border-line p-2">
+              <summary className="cursor-pointer font-semibold">Эпизоды для проверки · {b.episodes.length}</summary>
+              <div className="mt-1 max-h-80 divide-y divide-line overflow-y-auto">
+                {b.episodes.map((episode, i) => (
+                  <section key={i} className="space-y-1.5 py-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <strong>{episode.source || "Источник не определён"}</strong>
+                      <span className="text-fg-soft">Посещение {episode.visit}</span>
+                      <span className="ml-auto rounded bg-muted px-1.5 py-0.5 font-medium">
+                        {episodeLabels[episode.status] ?? "Сверьте кадр"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {episode.images.map(({ at, kind }) => {
+                        const frame = frames.find(f => f.at_ms === at);
+                        return (
+                          <button key={at + kind} disabled={!frame} onClick={() => frame && select(frame)}
+                            aria-pressed={!!frame && selected === frame}
+                            className="min-w-0 rounded-md border border-line p-1 text-[11px] tabular-nums enabled:hover:border-brand aria-pressed:border-brand aria-pressed:text-brand-text">
+                            {frame && <Thumbnail key={frame.media_id} wide load={() => loadFrame(frame)} />}
+                            {imageLabels[kind]} {clock(at)}{!frame && " · нет кадра"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {episode.saved_ms != null && (
+                      <div>{episode.paste_ms != null ? <>Вставка {stamp(episode.paste_ms)}</> :
+                        "Вставка не зафиксирована"} · Сохранение {stamp(episode.saved_ms)}</div>
+                    )}
+                  </section>
+                ))}
+              </div>
+              <p className="text-[11px] text-fg-soft">Кадры и события показывают порядок действий. Способ получения ответа требует проверки.</p>
+            </details>
+          )}
+          {journey && (
+            <details open={journey.inserts.length > 0} className="rounded-lg border border-line p-2">
+              <summary className="cursor-pointer font-semibold">
+                Ход решения · посещений {journey.visits.length} · вставок {journey.inserts.length + journey.outside_pastes}
+              </summary>
+              <div className="mt-2 max-h-64 space-y-2 overflow-auto text-xs">
+                {journey.submitted_ms != null && <div>Ответ отправлен вместе с работой · {clock(journey.submitted_ms)}</div>}
+                {journey.inserts.map((p, i) => (
+                  <div key={i} className="rounded-md bg-muted p-2 leading-5">
+                    <div className="font-semibold">
+                      Вставка · {p.size} симв. · {p.saved_growth ? "Сохранён прирост той же длины" :
+                        p.saved_ms != null ? "Есть сохранение, длина не подтверждена" : p.late_save_ms != null ? "Позднее сохранение" : "Связь с сохранением не установлена"}
+                    </div>
+                    {p.seen_ms != null && p.return_ms != null && (
+                      <>{p.source} {stamp(p.seen_ms)} → возврат {stamp(p.return_ms)} → </>
+                    )}
+                    вставка {stamp(p.paste_ms)}
+                    {p.saved_ms != null && <> → сохранение {stamp(p.saved_ms)}</>}
+                    {p.late_save_ms != null && <div>Сервер подтвердил сохранение этого задания в {clock(p.late_save_ms)} после выхода. {p.late_same_length ? "Прирост той же длины." : "Длина отличается."}</div>}
+                    {p.changed_later && <div>Позже в этом посещении ответ изменился.</div>}
+                  </div>
+                ))}
+                {journey.inserts.length > 0 && <p className="text-fg-soft">Содержимое буфера не записывается. Длина и время не доказывают источник ответа.</p>}
+                {(journey.outside_saves > 0 || journey.outside_pastes > 0) && (
+                  <p>Вне подтверждённых интервалов · сохранений {journey.outside_saves}, вставок {journey.outside_pastes}</p>
+                )}
+                {journey.visits.map((v, i) => (
+                  <details key={i} open={journey.visits.length === 1} className="border-t border-line pt-1.5">
+                    <summary className="cursor-pointer tabular-nums">
+                      №{i + 1} · {clock(v.start)}–{clock(v.end)} · правок {v.edits} · сохранений {v.saves}
+                    </summary>
+                    {v.steps.map((s, j) => (
+                      <div key={j} className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                        {stamp(s.at)} <span>{labels[s.kind] ?? s.kind}{s.value != null && s.value !== "" ? " · " + s.value : ""}</span>
+                      </div>
+                    ))}
+                    {!v.steps.length && <span className="text-fg-soft">В интервале нет кадров и событий ввода.</span>}
+                  </details>
+                ))}
+              </div>
+            </details>
+          )}
           <details className="rounded-lg border border-line p-2">
             <summary className="cursor-pointer font-semibold">Метрики и посещения · {t.intervals.length}</summary>
             <div className="mt-2 grid grid-cols-2 gap-2 text-fg-soft">
@@ -459,7 +557,7 @@ function Analysis({
               <div className="font-medium">
                 Число совпало · {match.source} · {stamp(match.seen_ms)} → {stamp(match.saved_ms)} ·{" "}
                 {((match.saved_ms - match.seen_ms) / 1000).toLocaleString("ru-RU")} с ·{" "}
-                {match.confirmed_twice ? "два чтения" : "нужна сверка"}
+                {match.method === "ocr" ? "Qwen и распознавание текста на Mac" : match.confirmed_twice ? "два чтения" : "нужна сверка"}
               </div>
             )}
             {t.limitations.map((l) => (

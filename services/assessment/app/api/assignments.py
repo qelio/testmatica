@@ -5,13 +5,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import delete, func, select
+from sqlalchemy import Uuid, cast, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 from testmatica_common.plans import BASIC
 
 from .. import access, activity, attempts, class_access, sharing, views
+from .. import learning
 from ..deps import identity, content, auth, classroom, db, media, outbox, plans, schedule
 from ..models import (
     CHECKING,
@@ -214,7 +215,17 @@ async def _issue(test, body, principal, session, module=None):
             raise ApiError(422, "screen_required", "Включите прокторинг с показом экрана")
         await activity.snapshot(session, snapshot["items"], variants)
 
+    a = await stage_assignment(session, principal, body, snapshot, target_title, student_ids,
+                               numbers, variants, module=module)
+    await session.commit()
+    return await assignment_out(session, a, principal, teacher_view=True)
+
+
+async def stage_assignment(session, principal, body, snapshot, target_title, student_ids, numbers,
+                           variants, *, module=None, assignment_id=None, practice_exam_id=None, practice_batch_id=None):
+    """Сохранить проверенное назначение и событие. Транзакцией управляет вызывающий код."""
     a = Assignment(
+        practice_exam_id=practice_exam_id, practice_batch_id=practice_batch_id,
         ai_proctoring=body.ai_proctoring, ai_proctoring_required=body.ai_proctoring_required,
         **snapshot, teacher_id=principal.user_id, title=body.title or snapshot["test_title"], kind=LIVE if module else body.kind,
         hands_enabled=body.hands_enabled,
@@ -225,6 +236,8 @@ async def _issue(test, body, principal, session, module=None):
         proctoring=body.proctoring, variants=variants, result_after_review=body.result_after_review,
         students=[AssignmentStudent(student_id=s, allowed_attempts=body.max_attempts or 1, variant=numbers.get(s)) for s in student_ids],
     )
+    if assignment_id is not None:
+        a.id = assignment_id
     session.add(a)
     await session.flush()
     await outbox.event(
@@ -235,8 +248,7 @@ async def _issue(test, body, principal, session, module=None):
          "lesson_id": str(a.lesson_id) if a.lesson_id else None},
         actor_id=principal.user_id,
     )
-    await session.commit()
-    return await assignment_out(session, a, principal, teacher_view=True)
+    return a
 
 
 async def _answered(session: AsyncSession, attempt_ids: list[UUID]) -> dict[UUID, int]:
@@ -428,9 +440,14 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
             a.closed_at is None and not a.paused_at and not not_open_yet and not (deadline and now >= deadline)
             and not any(t.status == IN_PROGRESS for t in mine) and (limit is None or len(mine) < limit)
         )
+    test_id, test_title = a.test_id, a.test_title
+    if own is not None and a.practice_exam_id and a.variants:
+        variant = a.variants[attempts.variant_of(a, p.user_id) - 1]
+        test_id, test_title = variant["test_id"], variant["test_title"]
     return AssignmentOut(
+        practice_exam_id=a.practice_exam_id, practice_batch_id=a.practice_batch_id if teacher_view else None,
         paused_at=a.paused_at, hands_enabled=a.hands_enabled, is_module=a.module_session is not None,
-        id=a.id, test_id=a.test_id, title=a.title, test_title=a.test_title, grade_level=a.grade_level,
+        id=a.id, test_id=test_id, title=a.title, test_title=test_title, grade_level=a.grade_level,
         description=a.description, kind=a.kind,
         ai_proctoring_required=show_ai and a.ai_proctoring_required,
         ai_proctoring=show_ai, proctoring=a.proctoring, target_type=a.target_type,
@@ -456,6 +473,8 @@ async def assignment_out(session: AsyncSession, a: Assignment, p: Principal, tea
 
 @router.get("/assignments", response_model=list[AssignmentOut])
 async def list_assignments(
+    exam: bool | None = Query(None, description="Ученику — варианты ЕГЭ и ОГЭ или остальные работы"),
+    practice: bool | None = Query(None, description="Фильтр индивидуальных экзаменационных работ"),
     modules: bool | None = None,
     role: str = Query("student", pattern="^(teacher|student)$"),
     scope: str = Query("mine", pattern="^(mine|class)$",
@@ -487,7 +506,24 @@ async def list_assignments(
             query = select(Assignment).where(Assignment.teacher_id == principal.user_id)
     else:
         query = select(Assignment).join(AssignmentStudent).where(AssignmentStudent.student_id == principal.user_id)
+        if exam is not None:
+            # В одном назначении ученикам могут достаться разные наборы задач.
+            # Проверяем только свой вариант до пагинации, не раскрывая чужие номера.
+            number = func.coalesce(AssignmentStudent.variant, 1) - 1
+            items = func.coalesce(Assignment.variants[number]["items"], Assignment.items)
+            row = func.jsonb_array_elements(items).table_valued("value").alias("position")
+            missing = (
+                select(1).select_from(row)
+                .outerjoin(Task, Task.id == cast(row.c.value.op("->>")("task_id"), Uuid))
+                .where(func.coalesce(func.cardinality(Task.exam_item_ids), 0) == 0)
+                .correlate(Assignment, AssignmentStudent).exists()
+            )
+            is_exam = (Assignment.practice_exam_id.is_not(None) |
+                       (Assignment.test_id.is_not(None) & (func.jsonb_array_length(items) > 0) & ~missing))
+            query = query.where(is_exam if exam else ~is_exam)
     query = query.where(Assignment.kind != SELF)  # самостоятельные — под модулем курса и в карточке ученика
+    if practice is not None:
+        query = query.where(Assignment.practice_exam_id.is_not(None) if practice else Assignment.practice_exam_id.is_(None))
     if modules is not None:
         query = query.where(Assignment.test_id.is_(None) if modules else Assignment.test_id.is_not(None))
     if lesson_id:
@@ -510,7 +546,8 @@ async def assignment_targets(principal: Principal = Depends(teacher), session: A
     """Кому педагог назначал работы — для фильтра списка (группы и ученики)."""
     rows = (await session.execute(
         select(Assignment.target_type, Assignment.target_id, func.max(Assignment.target_title))
-        .where(Assignment.teacher_id == principal.user_id, Assignment.kind != SELF)
+        .where(Assignment.teacher_id == principal.user_id, Assignment.kind != SELF,
+               Assignment.practice_exam_id.is_(None))
         .group_by(Assignment.target_type, Assignment.target_id)
     )).all()
     names = await views.names(session, [r[1] for r in rows if r[0] == "student"])
@@ -628,6 +665,7 @@ async def _drop_attempts(session: AsyncSession, a: Assignment, student_ids: set[
         await session.execute(delete(Submission).where(Submission.context_type.in_(("assignment", "check")),
                                                        Submission.context_id.in_([t.id for t in tried])))
         for t in tried:
+            await outbox.event(session, "assessment.attempt.removed", {"attempt_id": str(t.id)})
             await session.delete(t)
 
 
@@ -904,6 +942,7 @@ async def start(
         current = Attempt(
             assignment_id=a.id, student_id=principal.user_id, number=len(mine) + 1, status=IN_PROGRESS, started_at=now,
             ends_at=now + timedelta(seconds=limit) if settings.get("time_mode") == "total" else None,
+            learning={"tags": await learning.tags(session, [UUID(i) for i in order], snapshot=True)},
             task_order=order, option_orders=option_orders,
             current_started_at=now if settings.get("time_mode") == "per_task" else None,
             proctor_consent_at=now if a.proctoring else None,
@@ -1005,6 +1044,7 @@ async def attempt_out(session: AsyncSession, t: Attempt, a: Assignment, p: Princ
             teacher_version=teacher_versions.get(task.id, 0), task=view, points=points.get(task_id, 1), answer=answer,
             files=[FileRef(**f, url=urls.get(f["id"])) for f in files],
             locked=submitted or (per_task and n < t.current_index), solution_file=task_id in with_file,
+            solution_optional=task_id in (t.learning or {}).get("tags", {}) and task_id not in with_file,
             code_check=(mode := attempts.code_check(a, t.student_id, task_id)) if task.type == CODE else None,
             check=_check_out(checks.get(task.id, []), len(task.tests), hidden) if task.type == CODE and mode == CODE_LIVE else None,
             result=views.submission_out(sub, with_log=teacher_view, urls=urls) if sub and not hidden else None,
@@ -1087,7 +1127,7 @@ async def save_answer(
 
     files = [f for f in draft.files if UUID(f["id"]) in body.file_ids]
     new_ids = [i for i in body.file_ids if str(i) not in {f["id"] for f in files}]
-    files_allowed = (task.type == LONG and task.file_mode != "none") or str(task_id) in attempts.solution_tasks(a, t.student_id)
+    files_allowed = str(task_id) in (t.learning or {}).get("tags", {}) or (task.type == LONG and task.file_mode != "none") or str(task_id) in attempts.solution_tasks(a, t.student_id)
     if (new_ids or files) and not files_allowed:
         raise ApiError(422, "files_not_allowed", "К этому заданию нельзя прикрепить файл")
     if new_ids:
@@ -1101,6 +1141,7 @@ async def save_answer(
     incoming = body.answer.model_dump(exclude_none=True, mode="json")
     if incoming != draft.answer:
         draft.practice_correct = None
+    learning.saved(t, task_id, draft.answer, incoming)
     if activity.enabled(a):
         activity.saved(session, t, task_id, draft.answer, incoming)
     draft.answer = incoming
@@ -1189,6 +1230,7 @@ async def check_code(
     now = datetime.now(UTC)
     draft = await session.get(AttemptAnswer, (t.id, task_id)) or AttemptAnswer(attempt_id=t.id, task_id=task_id, files=[])
     await _student_code(session, t, task_id, body.teacher_version, body.code)
+    learning.saved(t, task_id, draft.answer, {"code": body.code})
     if activity.enabled(a):
         activity.saved(session, t, task_id, draft.answer, {"code": body.code})
         activity.record(session, t, "code_run", task_id)
@@ -1240,6 +1282,11 @@ async def next_task(attempt_id: UUID, principal: Principal = Depends(auth.princi
     if await _synced(session, t, a):
         if not _screen_ok(t, a):
             raise SCREEN_REQUIRED
+        current = t.task_order[t.current_index]
+        if current in attempts.solution_tasks(a, t.student_id) and current in (t.learning or {}).get("tags", {}):
+            draft = await session.get(AttemptAnswer, (t.id, UUID(current)))
+            if not draft or not draft.files:
+                raise ApiError(422, "file_required", "Приложите файл с решением перед переходом")
         t.current_index += 1
         t.current_started_at = datetime.now(UTC)
         if t.current_index >= len(t.task_order):
@@ -1283,6 +1330,15 @@ async def submit(attempt_id: UUID, principal: Principal = Depends(auth.principal
     if t.status != IN_PROGRESS:
         raise ApiError(409, "already_submitted", "Работа уже сдана")
     if await _synced(session, t, a):
+        required = attempts.solution_tasks(a, t.student_id) & set((t.learning or {}).get("tags", {}))
+        if attempts.per_task_limit(a, t.student_id):
+            required &= {t.task_order[t.current_index]}
+        if required:
+            present = {str(d.task_id) for d in await session.scalars(
+                select(AttemptAnswer).where(AttemptAnswer.attempt_id == t.id)) if d.files}
+            missing = [str(n) for n, k in enumerate(t.task_order, 1) if k in required - present]
+            if missing:
+                raise ApiError(422, "file_required", "Приложите решение к заданиям № " + ", ".join(missing))
         await attempts.finalize(session, t, a, auto=False)
     await session.commit()
     return await attempt_out(session, t, a, principal, teacher_view=False)
@@ -1530,6 +1586,8 @@ async def control(assignment_id: UUID, paused: bool | None = None, hands: bool |
                 t.hand_up = False
     if paused and not a.paused_at:
         await _sync_open(session, a, active)
+        for t in active:
+            learning.touch(t, None, now)
         a.paused_at = now
     elif paused is False and a.paused_at:
         delta = now - a.paused_at
@@ -1594,3 +1652,17 @@ async def activity_batch(attempt_id: UUID, body: activity.Batch, principal: Prin
         await activity.append(session, t, body)
         await session.commit()
     return {"enabled": True}
+
+
+@router.post("/attempts/{attempt_id}/visit")
+async def visit(attempt_id: UUID, task_id: UUID | None = None, principal: Principal = Depends(auth.principal),
+                session: AsyncSession = Depends(db.session)):
+    t, a, staff = await _attempt(session, attempt_id, principal, lock=True)
+    if staff or t.student_id != principal.user_id:
+        raise ApiError(403, "forbidden", "Только автор попытки может отметить переход")
+    if task_id and str(task_id) not in t.task_order:
+        raise ApiError(422, "invalid_task", "Нет такого задания")
+    if t.status == IN_PROGRESS and not a.paused_at:
+        learning.touch(t, str(task_id) if task_id else None, datetime.now(UTC))
+        await session.commit()
+    return {"ok": True}

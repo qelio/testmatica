@@ -40,7 +40,7 @@ case "$*" in
       *"identity"*"FROM alembic_version"*) echo "${IDENTITY_REV:-e82930d311ce}" ;;
       *"content"*"FROM alembic_version"*) echo e2af3d2debb1 ;;
       *"media"*"FROM alembic_version"*) echo dc7795b519db ;;
-      *"assessment"*"FROM alembic_version"*) echo 1766da08e69c ;;
+      *"assessment"*"FROM alembic_version"*) echo 68e9179789da ;;
       *"compute"*"FROM alembic_version"*) echo df4f04a91a98 ;;
       *"proctoring"*"FROM alembic_version"*) echo 002d42ccf670 ;;
       *) exit 2 ;;
@@ -103,4 +103,17 @@ assert "proctoring" not in s'
 switch "$new" "releases/$new" "$old" rollback
 closed
 cmp incoming/compose.prod.yaml compose.prod.yaml
+previous=5939b29af64fb36d3aa09c828658dd2a7b8ed11a
+mkdir -p previous
+git -C "$root" show "$previous:compose.prod.yaml" > previous/compose.prod.yaml
+for file in deploy.sh postgres-init.sh postgres-backup.sh; do
+  git -C "$root" show "$previous:infra/prod/$file" > "previous/$file"
+done
+switch "$previous" previous "$new" rollback
+closed
+docker compose -f compose.prod.yaml config --format json | python3 -c '
+import sys,json
+s=json.load(sys.stdin)["services"]
+assert s["assessment"]["command"][:2]==["uvicorn","app.main:app"]
+assert "analytics" not in s'
 echo "Переключение, ограничения и возврат проверены"

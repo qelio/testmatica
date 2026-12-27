@@ -82,15 +82,16 @@ export default function ImportEgePage() {
     setSaving(true);
     try {
       const saved = await assessment.saveEgeTasks(tasks);
-      const selection = saved.map(({ id, title, type, subject_id, subject_name }) => ({ id, title, type, subject_id, subject_name }));
+      const bank = saved.some((t) => t.exam_items.length) ? "/dashboard/exam-bank" : "/dashboard/tasks";
+      const selection = saved.map(({ id, number, title, type, subject_id, subject_name, exam_items }) => ({ id, number, title, type, subject_id, subject_name, exam_items }));
       try {
         sessionStorage.setItem(IMPORTED_TASKS_KEY, JSON.stringify(selection));
       } catch {
         // Задачи уже сохранены. Возвращаемся в банк и при недоступном хранилище браузера.
-        router.replace("/dashboard/tasks");
+        router.replace(bank + "?scope=mine");
         return;
       }
-      router.replace("/dashboard/tasks?imported=1");
+      router.replace(bank + "?imported=1");
       return;
     } catch (err) {
       const fields = err instanceof ApiError && Array.isArray(err.details.fields) ? err.details.fields : [];

@@ -13,7 +13,7 @@ TARGET="${DEPLOY_TARGET:-deploy@testmatica.ru}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/testmatica}"
 SITE="${DEPLOY_SITE:-https://testmatica.ru}"
 R=ghcr.io/qelio/testmatica # имя образов на сервере — как раньше в реестре GitHub, compose.prod.yaml не меняется
-PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation compute proctoring assessment marketplace billing video"
+PY="identity mcp notification audit classroom schedule academic chat whiteboard media content moderation analytics compute proctoring assessment marketplace billing video"
 ALL_SERVICES="$PY code-runner web"
 PROD_FILES="compose.prod.yaml infra/prod/deploy.sh infra/prod/postgres-init.sh infra/prod/postgres-backup.sh"
 
@@ -23,15 +23,18 @@ fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 has() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
 ready() {
-  remote 'cd /opt/testmatica && docker compose -f compose.prod.yaml exec -T assessment python -' <<'PYTHON'
+  remote 'cd /opt/testmatica && docker compose -f compose.prod.yaml exec -T assessment python - "$(grep -c "^  analytics:$" compose.prod.yaml)"' <<'PYTHON'
 import json
 from urllib.request import urlopen
 
 import os
 
-services = ["identity", "assessment", "content", "media", "video", "billing"]
+services = ["identity", "assessment", "analytics", "content", "media", "video", "billing"]
 if "AI_PILOT_TEACHER_ID" in os.environ:
     services.append("proctoring")
+import sys
+if sys.argv[1] == "0":
+    services.remove("analytics")
 for service in services:
     with urlopen(f"http://{service}:8000/ready", timeout=3) as response:
         if json.load(response).get("status") != "ready":
@@ -116,6 +119,8 @@ echo "Собрать:$( for s in $BUILD; do printf ' %s' "$s"; done)"
 # До переноса файлов проверяем новую БД на действующем комплекте Compose.
 remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-proctoring.sh ||
   fail "Сначала подготовьте БД proctoring по docs/ai-proctoring/load-test.md."
+remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-analytics.sh ||
+  fail "Сначала подготовьте БД analytics по docs/ai-proctoring/learning.md."
 remote 'set -e; cd /opt/testmatica; script=$(mktemp); trap "rm -f $script" EXIT; cat > "$script"; sh "$script"' < infra/prod/prepare-compute.sh ||
   fail "Сначала подготовьте БД compute по docs/ai-proctoring/compute.md."
 # 3. Сборка под архитектуру сервера.

@@ -505,15 +505,25 @@ async def test_compute_order(client, case, monkeypatch, env):
     assert (await client.get("/personal-orders", headers=bearer(uuid4()))).status_code == 403
     tid, aid = str(uuid4()), str(work[1])
     frame = dict(media_id=str(uuid4()), at_ms=1000, signals=[])
-    group = dict(number=18, duration_ms=5000, rule_version=1, frames=[frame])
+    first = dict(media_id=str(uuid4()), at_ms=100, signals=[])
+    group = dict(number=18, duration_ms=5000, rule_version=1, frames=[first, frame])
     await worker.finish(*work[:3], dict(tasks={tid: group}, parts=[], expires_at=case["parts"][0]["expires_at"]))
-    now = datetime.now(UTC)
+    now = datetime(2026, 12, 27, tzinfo=UTC)
     finish = (now + timedelta(seconds=5)).isoformat()
     timeline = dict(started_at=now.isoformat(), submitted_at=finish, events=[],
                     intervals=[dict(task_id=tid, start=now.isoformat(), end=finish)],
-                    tasks={tid: dict(statement="Задача")})
+                    tasks={tid: dict(statement="Задача", learning=True, exam="oge")})
+
+    compared = []
+    timeline["events"] = [dict(kind=kind, at=(now + timedelta(milliseconds=ms)).isoformat(),
+                               size=size, task_id=tid)
+                          for kind, ms, size in [("focus_back", 1800, None), ("answer_delta", 3500, 4),
+                                                  ("answer_saved", 3500, None)]]
 
     def handle(req):
+        if req.url.path.endswith("/compare-number"):
+            compared.append(json.loads(req.content)["digits"])
+            return httpx.Response(200, json={"matched": True})
         if req.url.path.endswith("report-access"):
             return httpx.Response(200, json=[case["attempts"][0]["student_id"]])
         if req.url.path.endswith("/timeline"):
@@ -524,20 +534,79 @@ async def test_compute_order(client, case, monkeypatch, env):
     for service in (deps.assessment, deps.media):
         monkeypatch.setattr(service, "transport", httpx.MockTransport(handle))
     answer = dict(application="LibreOffice Calc", category="normal", action="use",
-                  activity="workspace", alongside="", external_digits="", risk="clean")
+                  activity="workspace", method="formula", snippet="=A1+B1", alongside="", external_digits="", risk="clean")
     batch = (await outbox("compute.enqueue"))[0]["data"]
     assert batch["scope"] == "personal" and len(batch["units"]) == 1
-    args = dict(order_id=oid, attempt=aid, task=tid, position=0)
+    args = dict(order_id=oid, attempt=aid, task=tid, position=1)
     url = "/internal/compute/frame"
     assert (await client.post(url, json=args)).status_code == 403
     headers = {"X-Internal-Token": settings.internal_token}
     payload = (await client.post(url, headers=headers, json=args)).json()
     assert "messages" in payload and aid not in str(payload)
-    obs = (await client.post(url, headers=headers, json=dict(**args, observation=json.dumps(answer)))).json()
+    assert payload["screen_evidence"] == 1 and payload["verify_number"] is True
+    reading = dict(answer, application="Алиса AI", activity="solution", category="ai_chat",
+                   external_digits="0263", visual_check="number")
+    other = dict(args, position=0)
+    await client.post(url, headers=headers, json=dict(**other, observation=json.dumps(reading)))
+    assert not compared
+    for digits in ("0263", "1156"):
+        res = await client.post(url, headers=headers, json=dict(**args, observation=json.dumps(
+            dict(reading, external_digits=digits))))
+        assert res.status_code == 200 and digits not in res.text and "matched" not in res.text
+    assert compared == ["0263"]
+    assert "formula_visible" not in str(payload["response_format"])
+    checked = dict(answer, snippet="", formula_visible=True)
+    evidence = await client.post(url, headers=headers, json=dict(**args, observation=json.dumps(checked)))
+    assert evidence.json()["method"] == "formula" and not evidence.json()["snippet"]
+    solution = res.json()
+    answer["visual_check"] = "plain"
+    edited = (await client.post(url, headers=headers, json=dict(**other, observation=json.dumps(answer)))).json()
     for _ in range(2):
         from testmatica_common.testing import make_envelope
         async with deps.db.sessionmaker() as s, s.begin():
             await distributed.receive(make_envelope("proctoring.observations.submit", dict(
-                order_id=oid, attempt=aid, task=tid, results=[obs]), producer="compute"), s)
+                order_id=oid, attempt=aid, task=tid, results=[edited, solution]), producer="compute"), s)
     report = (await client.get(f"/attempts/{aid}/report", headers=bearer(case["user"]))).json()
-    assert report["model"] == distributed.MODEL and report["tasks"][0]["applications"] == ["LibreOffice Calc"]
+    assert report["model"] == distributed.MODEL
+    assert report["tasks"][0]["applications"] == ["LibreOffice Calc", "Алиса AI"]
+    assert report["tasks"][0]["behavior"]["episodes"][0]["status"] == "matched"
+    assert report["risk"] == "questions" and "external_digits" not in str(report)
+    owner = bearer(case["user"], ("admin", "teacher"))
+    path = "/admin/lab/attempts"
+    assert (await client.get(path, headers=bearer(case["user"]))).status_code == 403
+    assert (await client.get(path, headers=bearer(uuid4(), ("admin", "teacher")))).status_code == 403
+    listing = (await client.get(path, headers=owner)).json()
+    assert listing[0]["id"] == aid and listing[0]["order"] == oid
+    control = "/admin/lab/control/"+oid
+    assert "control" not in report["tasks"][0]
+    assert (await client.get(control, headers=bearer(case["user"]))).status_code == 403
+    result = await client.get(control, headers=owner)
+    assert "no-store" in result.headers["cache-control"]
+    sample, = result.json()["samples"]
+    assert "predicted" not in sample and not result.json()["complete"]
+    url = control+"/"+sample["id"]+"/"
+    label = dict(category="normal")
+    assert (await client.put(url+str(uuid4()), headers=owner, json=label)).status_code == 404
+    url += sample["media_id"]
+    assert (await client.put(url, headers=bearer(case["user"]), json=label)).status_code == 403
+    for _ in range(2):
+        assert (await client.put(url, headers=owner, json=label)).is_success
+    assert (await client.put(url, headers=owner, json=dict(category="search"))).status_code == 409
+    final = (await client.get(control, headers=owner)).json()
+    assert final["complete"] and final["samples"][0]["predicted"] in {"ai_chat", "normal"}
+    assert final["samples"][0]["label"] == "normal"
+    mark = "/admin/lab/"+report["tasks"][0]["id"]+"/"
+    assert (await client.put(mark+str(uuid4()), headers=owner, json={"category":"normal"})).status_code == 404
+    assert (await client.put(mark+frame["media_id"], headers=owner, json={"category":"normal"})).is_success
+    saved = (await client.get(f"/attempts/{aid}/report", headers=owner)).json()
+    assert saved["tasks"][0]["frame_labels"] == {frame["media_id"]: "normal"}
+    assert report["risk"] == saved["risk"]
+    body = dict(attempts=[aid], student=case["attempts"][0]["student_id"], teacher=None)
+    summary = await client.post("/internal/compute/learning", headers=headers, json=body)
+    assert summary.json()[0]["observations"][0]["tool"] == "LibreOffice Calc"
+    assert "risk" not in summary.text and "frame_labels" not in summary.text
+    [technique] = await outbox("analytics.techniques")
+    assert technique["data"]["tools"] == [dict(tool="LibreOffice Calc", method="formula", at=100)]
+    assert "snippet" not in str(technique)
+    assert summary.json()[0]["observations"][0]["snippet"] == "=A1+B1"
+    assert report["tasks"][0]["exam"] == "oge"

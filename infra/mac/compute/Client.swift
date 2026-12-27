@@ -129,13 +129,19 @@ final class LocalEngine {
       host + "/api/chat",
       [
         "model": modelName, "messages": input,
-        "stream": false, "format": schema, "options": ["temperature": 0, "num_predict": 256],
+        "stream": false, "format": schema, "options": ["temperature": 0, "num_predict": min(512, max(256, obj["max_tokens"] as? Int ?? 256))],
       ], timeout: 180)
     guard let result = try JSONSerialization.jsonObject(with: answer) as? Object,
       result["done_reason"] as? String == "stop",
       let content = (result["message"] as? Object)?["content"] as? String
     else { throw Failure.invalid }
-    return content
+    guard obj["screen_evidence"] as? Int == 1,
+      let jpeg = Data(base64Encoded: String(image.dropFirst("data:image/jpeg;base64,".count)))
+    else { return content }
+    let verify = obj["verify_number"] as? Bool
+    return await Task.detached(priority: .utility) {
+      ScreenEvidence.check(content, jpeg: jpeg, task: text, verify: verify)
+    }.value
   }
 }
 

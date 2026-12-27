@@ -172,7 +172,7 @@ function data(id: string) {
       id: tid,
       number,
       risk: status,
-      analysis_version: 3,
+      analysis_version: 6,
       rule_version: 1,
       duration_ms,
       away_ms: change ? saved - 3000 - a - 9000 : 0,
@@ -198,6 +198,24 @@ function data(id: string) {
       comment: review?.comment ?? null,
       reviewed_at: review?.reviewed_at ?? null,
       behavior: {
+        episodes: high ? [{
+          visit: 1, source: "ГигаЧат", status: "matched", paste_ms: saved - 1550, saved_ms: saved,
+          images: [{ at: seen - 14000, kind: "request" }, { at: seen, kind: "solution" },
+            { at: saved - 2900, kind: "task" }],
+        }] : [],
+        journey: {
+          outside_saves: 0, outside_pastes: 0,
+          visits: [{ start: a, end, saves: 1, edits: 1, steps: [
+            ...events.map(e => ({ at: e.at_ms, kind: e.kind, value: "size" in e ? e.size ?? null : null })),
+            ...reel.filter((f, index) => !index || f.observation?.application !== reel[index - 1].observation?.application || f.observation?.activity !== reel[index - 1].observation?.activity).map(f => ({ at: f.at_ms,
+              kind: f.observation?.application === "ТестМатика" ? "task" :
+                f.observation?.activity === "workspace" ? "tool" : f.observation?.activity ?? "unknown",
+              value: f.observation?.application === "ТестМатика" ? null : f.observation?.application ?? null })),
+          ].sort((a,b) => a.at - b.at) }],
+          inserts: high || asked ? [{ visit: 1, paste_ms: saved - 1550, size: 7, saved_growth: true,
+            changed_later: false, source: high ? "ГигаЧат" : null, seen_ms: high ? seen : null,
+            return_ms: high ? saved - 2900 : null, saved_ms: saved, edit_ms: saved }] : [],
+        },
         active_before_change_ms: saved - a,
         changes: 1,
         pastes: counts.paste ?? 0,
@@ -215,7 +233,7 @@ function data(id: string) {
               ]
             : [],
         numeric_match: high
-          ? { source: "ГигаЧат", seen_ms: seen, saved_ms: saved, confirmed_twice: true, corroborated: true }
+          ? { source: "ГигаЧат", seen_ms: seen, saved_ms: saved, method: "ocr", confirmed_twice: true, corroborated: false }
           : undefined,
       },
     };

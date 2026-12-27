@@ -207,3 +207,149 @@ async def report_access(body: EligibilityIn, session: AsyncSession = Depends(db.
     if not assignment or not activity.enabled(assignment) or assignment.teacher_id != body.teacher_id:
         raise ApiError(404, "assignment_not_found", "Назначение не найдено")
     return [member.student_id for member in assignment.students]
+
+
+@router.get("/learning")
+async def learning_history(viewer: UUID, teacher: bool, student: UUID | None = None,
+                           attempt: UUID | None = None, session: AsyncSession = Depends(db.session)):
+    """Автор работы либо сам ученик. Членство и отложенные оценки проверяются при каждом чтении."""
+    from .. import learning
+    from ..models import AssignmentStudent, SUBMITTED
+
+    enrolled = AssignmentStudent
+    q = (select(Attempt, Assignment, enrolled.variant)
+         .join(Assignment, Assignment.id == Attempt.assignment_id)
+         .join(enrolled, (enrolled.assignment_id == Assignment.id) & (enrolled.student_id == Attempt.student_id))
+         .where(Attempt.status == SUBMITTED))
+    if teacher:
+        q = q.where(Assignment.teacher_id == viewer, Assignment.kind != "self")
+    else:
+        q = q.where(Attempt.student_id == viewer)
+    if not student:
+        ids = list(await session.scalars(q.with_only_columns(Attempt.student_id).distinct()))
+        names = await views.names(session, ids)
+        return sorted([dict(id=x, name=names.get(x, "Ученик")) for x in ids], key=lambda x: x["name"])
+    q = q.where(Attempt.student_id == student)
+    if attempt:
+        q = q.where(Attempt.id == attempt)
+    rows = (await session.execute(q.order_by(Attempt.submitted_at, Attempt.id))).all()
+    if not rows:
+        return []
+    ids = {UUID(i) for t, _, _ in rows for i in t.task_order}
+    tags = await learning.tags(session, ids) if any("tags" not in (t.learning or {}) for t, _, _ in rows) else {}
+    names = dict((await session.execute(select(Task.id, Task.title).where(Task.id.in_(ids)))).all())
+    submissions = {(aid, str(tid)): (status, score, files, marked)
+                   for aid, tid, status, score, files, marked in await session.execute(
+                       select(Submission.context_id, Submission.task_id, Submission.status, Submission.score,
+                              func.jsonb_array_length(Submission.files),
+                              func.greatest(Submission.reviewed_at, Submission.checked_at))
+                       .where(Submission.context_type == "assignment",
+                              Submission.student_id == student,
+                              Submission.context_id.in_([t.id for t, _, _ in rows]))
+                       .order_by(Submission.created_at, Submission.id))}
+    peers = await learning.peer_stats(session, rows, student) if teacher and not attempt else {}
+    result = []
+    for t, a, variant in rows:
+        state = t.learning or {}
+        visible = teacher or not ((a.defer_results and not t.reviewed_at) or (a.module_session and not a.closed_at))
+        items = []
+        for pos, k in enumerate(t.task_order, 1):
+            tag = state.get("tags", tags).get(k, {})
+            status, score, files, marked = submissions.get((t.id, k), (None, None, 0, None))
+            correct = learning.outcome(status, score) if visible else None
+            items.append(dict(id=k, pos=pos, title=tag.get("title") or names.get(UUID(k), "Задание"),
+                              subject=tag.get("subject") or a.subject_name or "Без предмета",
+                              exam=tag.get("exam", "regular"), exam_id=tag.get("exam_id"),
+                              number=tag.get("number"), files=files or 0, correct=correct,
+                              credit=learning.credit(status, score) if visible and t.checked else None,
+                              marked=marked if visible and t.checked else None, answered=status is not None, **state.get("saves", {}).get(k, {})))
+            if peer := peers.get((a.id, t.number, k)):
+                items[-1]["peers"] = peer
+        result.append(dict(id=t.id, assignment=a.id, name=a.title, kind=a.kind, variant=variant,
+                           number=t.number, at=t.submitted_at, started=t.started_at, size=len(t.task_order),
+                           reviewed=t.reviewed_at if visible else None, tasks=items, visits=state.get("visits", []),
+                           truncated=state.get("truncated", False)))
+    return result
+
+
+@router.get("/learning/classes")
+async def learning_classes(viewer: UUID, group: UUID | None = None,
+                           session: AsyncSession = Depends(db.session)):
+    """Сводка автора по составу выданных работ. Без ответов, файлов и исходных событий."""
+    from collections import Counter
+
+    from .. import learning
+    from ..models import AssignmentStudent, SUBMITTED
+
+    owned = (select(Assignment.id, Assignment.target_id, Assignment.target_title, Assignment.title,
+                    Assignment.kind, Assignment.created_at)
+             .where(Assignment.teacher_id == viewer, Assignment.target_type == "group", Assignment.kind != "self")
+             .order_by(Assignment.created_at.desc(), Assignment.id.desc()))
+    if group is None:
+        groups = {}
+        for a in await session.execute(owned):
+            groups.setdefault(a.target_id, dict(id=a.target_id, name=a.target_title))
+        return list(groups.values())
+
+    assignments = (await session.execute(owned.where(Assignment.target_id == group).limit(61))).all()
+    if not assignments:
+        raise ApiError(404, "missing", "Класс не найден")
+    works = {a.id: dict(id=a.id, name=a.title, kind=a.kind, at=a.created_at, members=[])
+             for a in reversed(assignments[:60])}
+    member = AssignmentStudent
+    students = set()
+    for aid, uid in await session.execute(select(member.assignment_id, member.student_id)
+                                          .where(member.assignment_id.in_(works.keys()))):
+        works[aid]["members"].append(uid)
+        students.add(uid)
+    names = await views.names(session, students)
+    attempts_query = (select(Attempt.id, Attempt.student_id, Attempt.assignment_id, Attempt.number,
+                             Attempt.submitted_at, Attempt.task_order, Attempt.learning,
+                             Attempt.checked, Attempt.started_at, Attempt.reviewed_at)
+                      .join(member, (Attempt.assignment_id == member.assignment_id) &
+                            (Attempt.student_id == member.student_id))
+                      .where(Attempt.assignment_id.in_(works.keys()), Attempt.status == SUBMITTED)
+                      .order_by(Attempt.submitted_at, Attempt.id))
+    rows = (await session.execute(attempts_query)).all()
+    missing = {UUID(k) for row in rows if "tags" not in (row.learning or {}) for k in row.task_order}
+    tags = await learning.tags(session, missing) if missing else {}
+    answers = (select(Submission.context_id, Submission.task_id, Submission.status, Submission.score,
+                      func.greatest(Submission.reviewed_at, Submission.checked_at))
+               .where(Submission.context_type == "assignment",
+                      tuple_(Submission.context_id, Submission.student_id).in_(
+                          attempts_query.with_only_columns(Attempt.id, Attempt.student_id).order_by(None)))
+               .order_by(Submission.created_at, Submission.id))
+    latest = {(aid, str(tid)): (status, score, marked)
+              for aid, tid, status, score, marked in await session.execute(answers)}
+    results = []
+    for row in rows:
+        state = row.learning or {}
+        duration, visits, order = Counter(), Counter(), {}
+        previous = None
+        if not state.get("truncated"):
+            for key, start, end in state.get("visits", []):
+                duration[key] += max(0, end - start)
+                if previous != key:
+                    visits[key] += 1
+                    order.setdefault(key, len(order) + 1)
+                previous = key
+        tasks = []
+        for key in row.task_order:
+            tag = state.get("tags", tags).get(key, {})
+            if tag.get("exam") not in ("ege", "oge") or not tag.get("number"):
+                continue
+            status, score, marked = latest.get((row.id, key), (None, None, None))
+            tasks.append(dict(id=key, exam=tag["exam"], subject=tag["subject"], exam_id=tag["exam_id"],
+                              number=tag["number"], correct=learning.outcome(status, score),
+                              credit=learning.credit(status, score) if row.checked else None,
+                              marked=marked if row.checked else None,
+                              answered=(row.id, key) in latest, ms=duration[key] or None,
+                              position=order.get(key), returns=visits[key]-1 if visits[key] else None))
+            if "passport" in tag:
+                tasks[-1]["passport"] = tag["passport"]
+        if tasks:
+            results.append(dict(id=row.id, student=row.student_id, assignment=row.assignment_id,
+                                at=row.submitted_at, started=row.started_at, size=len(row.task_order),
+                                reviewed=row.reviewed_at, number=row.number, tasks=tasks))
+    return dict(works=list(works.values()), rows=results, limited=len(assignments) > 60,
+                students=[dict(id=uid, name=names.get(uid, "Ученик")) for uid in sorted(students)])

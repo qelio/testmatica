@@ -28,7 +28,10 @@ export default function TestsPage() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Тесты</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {canAssign && <Link href="/dashboard/exams?view=practice" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-brand-text hover:bg-muted">
+            Тренировки ЕГЭ и ОГЭ
+          </Link>}
           <Link href="/dashboard/tasks" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
             Банк задач
           </Link>

@@ -4,6 +4,7 @@ import { useLessonNav } from "@/lib/lesson-nav";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { examSteps } from "@/lib/exam-work";
 import { AttemptView } from "@/components/attempt-view";
 import { ProctorGuard, ProctorLog } from "@/components/proctor-guard";
 import { ThemeScope } from "@/components/theme-scope";
@@ -26,11 +27,12 @@ export default function AttemptPage() {
   if (!attempt.data) return <Spinner />;
   const teacher = attempt.data.student_id !== user?.id;
   const lesson = attempt.data.module_session && attempt.data.status === "in_progress" && !teacher;
+  const exam = !teacher && attempt.data.status==="in_progress" && examSteps(attempt.data) && attempt.data.settings.time_mode!=="per_task";
   // Оформление работы — из теста при назначении (решение №42); педагог видит работу так же, как ученик.
   return (
-    <ThemeScope page theme={attempt.data.settings.theme} className={lesson ? "w-full" : "tm-test mx-auto max-w-3xl"}>
+    <ThemeScope page theme={attempt.data.settings.theme} className={lesson ? "w-full" : exam ? "w-full lg:-mt-3" : examSteps(attempt.data) ? "tm-test w-full" : "tm-test mx-auto max-w-3xl"}>
     <div className="space-y-5">
-      {!lesson && <>
+      {!lesson && !exam && <>
       <Link href={`/dashboard/assignments/${attempt.data.assignment_id}`} className="text-sm text-fg-soft hover:text-fg">
         ← К заданию
       </Link>

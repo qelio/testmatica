@@ -1,6 +1,9 @@
 "use client";
 
 import { useAttemptActivity } from "@/lib/attempt-activity";
+import { answeredTask, examSteps } from "@/lib/exam-work";
+import { ModuleStepBar, moduleShortAnswer, moduleTaskCard } from "./module-steps";
+import { ExamSteps } from "@/components/exam-steps";
 import { AdSlot } from "@/components/rsya";
 
 import Link from "next/link";
@@ -214,6 +217,8 @@ function isNetworkOrTransient(e: unknown): boolean {
 type PendingSave = { answer: Answer; fileIds: string[]; rev: number };
 
 function AnswerInput({
+  exam,
+  next,
   active,
   lesson,
   remote,
@@ -227,6 +232,8 @@ function AnswerInput({
   item: AttemptTask;
   attemptId: string;
   active:boolean;
+  exam?: boolean;
+  next?: () => void;
   lesson?: boolean;
   remote?: {version:number;code:string};
   onSave: (answer: Answer, fileIds: string[], teacherVersion:number) => Promise<AttemptTask | undefined>;
@@ -266,7 +273,7 @@ function AnswerInput({
   );
 
   // Файлы: развёрнутый ответ (если задача разрешает) или файл с решением, который запросил педагог.
-  const withFiles = (task.type === "long" && task.file_mode !== "none") || item.solution_file;
+  const withFiles = (task.type === "long" && task.file_mode !== "none") || item.solution_file || !!item.solution_optional;
 
   // Строгая версионность и последовательная отправка:
   // «Ответ сохранён» показывается ТОЛЬКО когда сервер подтвердил самую последнюю ревизию (savedRev === latestRev).
@@ -490,6 +497,7 @@ function AnswerInput({
     }
   }
 
+  const grid = exam && task.options.every(({text})=>text.length<=40&&!/[\n$]|!\[|```/.test(text));
   const checkControls = canCheck && (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <Button type="button" className="h-9! px-3! text-sm!" disabled={empty} loading={evaluating} onClick={checkAnswer}>
@@ -504,10 +512,10 @@ function AnswerInput({
   return (
     <div className="space-y-2">
       {task.type === "choice" && (
-        <fieldset className={lesson ? "grid min-w-0 gap-2 md:grid-cols-2" : "space-y-2"}>
+        <fieldset className={lesson || grid ? "grid min-w-0 gap-2 md:grid-cols-2" : "space-y-2"}>
           <legend className="mb-1 text-sm text-fg-soft">{task.multiple ? "Выберите все верные варианты" : "Выберите один вариант"}</legend>
           {task.options.map((o) => (
-            <label key={o.id} className={`tm-opt flex cursor-pointer gap-3 rounded-xl border ${lesson ? "items-center px-3 py-2 text-sm" : "items-start px-4 py-3"} ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
+            <label key={o.id} className={`tm-opt flex cursor-pointer gap-3 rounded-xl border ${lesson || exam ? "items-center px-3 py-2 text-sm" : "items-start px-4 py-3"} ${selected.includes(o.id) ? "tm-opt-on border-brand bg-brand/5" : "border-line hover:bg-muted"}`}>
               <input
                 type={task.multiple ? "checkbox" : "radio"}
                 name={`task-${task.id}`}
@@ -520,14 +528,14 @@ function AnswerInput({
                 className={lesson ? "accent-brand" : "mt-1 accent-brand"}
               />
               <span className="min-w-0 flex-1">
-                <Markdown text={o.text} compact={lesson} />
+                <Markdown text={o.text} compact={lesson || exam} />
               </span>
             </label>
           ))}
         </fieldset>
       )}
       {task.type === "short" && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={exam ? moduleShortAnswer : "flex flex-wrap items-center gap-2"}>
           <input
             onKeyDown={(e) => {
               if (canCheck && e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -546,9 +554,10 @@ function AnswerInput({
             }}
             placeholder="Ваш ответ"
             aria-label="Ответ"
-            className={`${lesson ? "h-9 max-w-xs rounded-lg text-sm" : "h-11 max-w-sm rounded-xl"} w-full border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20`}
+            className={`${lesson ? "h-9 max-w-xs rounded-lg text-sm" : exam ? "h-11 min-w-0 rounded-xl" : "h-11 max-w-sm rounded-xl"} w-full border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20`}
           />
           {checkControls}
+          {next && <Button type="button" onClick={next}>Далее →</Button>}
         </div>
       )}
       {task.type === "long" && (
@@ -699,7 +708,7 @@ export function AttemptView({ attempt, teacher, reload }: { attempt: Attempt; te
   // Самостоятельную работу (решение №44) педагоги ученика только смотрят.
   const reviewing = teacher && attempt.status === "submitted" && !attempt.self_study;
 
-  if (inProgress && !teacher) return <Solving attempt={attempt} offset={offset} reload={reload} />;
+  if (inProgress && !teacher) return <Solving key={attempt.id} attempt={attempt} offset={offset} reload={reload} />;
 
   return (
     <div className="space-y-5">
@@ -985,7 +994,24 @@ function ResultHeader({ attempt, teacher }: { attempt: Attempt; teacher: boolean
 function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number; reload: () => void }) {
   const perTask = attempt.settings.time_mode === "per_task";
   const moduleData=attempt.module_session;
-  const [step,setStep]=useState(0);
+  const exam = !perTask && examSteps(attempt);
+  const positionKey = "tm:attempt-step:" + attempt.id;
+  const [step,setStep]=useState(() => {
+    if (!exam) return 0;
+    try {
+      const id = sessionStorage.getItem(positionKey);
+      return Math.max(0, attempt.tasks.findIndex(t=>t.task.id===id));
+    } catch { return 0; }
+  });
+  const [visited, setVisited] = useState(() => {
+    const loaded = new Set([step]);
+    // Восстановить и отправить также черновики с других номеров после перезагрузки.
+    if (exam) attempt.tasks.forEach(({task}, i) => {
+      if (readLocalDraft(attempt.id, task.id)) loaded.add(i);
+    });
+    return loaded;
+  });
+  const bar = useRef<HTMLDivElement>(null);
   // В пошаговом курсе подраздел может содержать только теорию.
   const numbered = moduleData?.layout === "steps";
   const lessons = moduleData?.materials ?? [];
@@ -1028,12 +1054,20 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
   },[attempt.id,attempt.self_study,paused,reload,hasCode]);
   const visible = perTask ? attempt.tasks.filter((t) => !t.locked) : attempt.tasks;
   const [focused, setFocused] = useState<string>();
-  const currentTask = moduleData ? visible[taskIndexes.indexOf(step)]?.task.id
+  const currentTask = moduleData || exam ? visible[taskIndexes.indexOf(step)]?.task.id
     : perTask ? visible[0]?.task.id : focused ?? visible[0]?.task.id;
+  useEffect(() => {
+    if (paused || attempt.status !== "in_progress") return;
+    const pulse = () => { void assessment.visit(attempt.id, currentTask).catch(() => undefined); };
+    pulse();
+    const timer = setInterval(pulse, 10000);
+    return () => clearInterval(timer);
+  }, [attempt.id, attempt.status, paused, currentTask]);
+  useEffect(() => () => { void assessment.visit(attempt.id).catch(() => undefined); }, [attempt.id]);
   const activity = useAttemptActivity(attempt.id, !!attempt.ai_proctoring && !paused, currentTask);
   const taskList = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    if (attempt.self_study || moduleData || perTask) return;
+    if (moduleData || perTask || exam) return;
     const items = Array.from(taskList.current?.children ?? []) as HTMLElement[];
     function track() {
       // Прокрутка внутри редактора не должна переключать задание на соседнее.
@@ -1053,7 +1087,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     track();
     window.addEventListener("scroll", track, true);
     return () => window.removeEventListener("scroll", track, true);
-  }, [attempt.self_study, moduleData, perTask]);
+  }, [moduleData, perTask, exam]);
   useEffect(() => {
     if (attempt.self_study) return;
     const report = () => {
@@ -1068,7 +1102,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
       document.removeEventListener("visibilitychange", report);
     };
   }, [attempt.id, attempt.self_study, currentTask]);
-  const [answered, setAnswered] = useState(() => new Set(attempt.tasks.filter((t) => t.answer || t.files.length).map((t) => t.task.id)));
+  const [answered, setAnswered] = useState(() => new Set(attempt.tasks.filter(answeredTask).map((t) => t.task.id)));
   const [withFile, setWithFile] = useState(() => new Set(attempt.tasks.filter((t) => t.files.length).map((t) => t.task.id)));
   const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({});
   const [offline, setOffline] = useState(() => (typeof navigator !== "undefined" ? !navigator.onLine : false));
@@ -1123,8 +1157,13 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     try {
       const res = await assessment.saveAnswer(attempt.id, taskId, answer, fileIds,version);
       if (res.status !== "in_progress") reload();
-      setAnswered((s) => new Set(s).add(taskId));
       const saved = res.tasks.find((t) => t.task.id === taskId);
+      setAnswered(previous => {
+        const next = new Set(previous);
+        if (saved && answeredTask(saved)) next.add(taskId);
+        else next.delete(taskId);
+        return next;
+      });
       setWithFile((s) => {
         const next = new Set(s);
         if (saved?.files.length) next.add(taskId);
@@ -1162,15 +1201,32 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
     }
   }
 
+  function changeStep(index: number) {
+    if (!exam || paused || busy || index === step || !attempt.tasks[index]) return;
+    if (currentTask) void flushersRef.current.get(currentTask)?.();
+    try { sessionStorage.setItem(positionKey, attempt.tasks[index].task.id); } catch { /* Переход доступен без хранилища. */ }
+    setVisited(old => new Set(old).add(index));
+    setStep(index);
+    requestAnimationFrame(() => bar.current?.scrollIntoView({block:"start"}));
+  }
+
   const last = perTask && attempt.current_index >= attempt.tasks.length - 1;
   const firstNumber = perTask ? attempt.current_index + 1 : 1;
 
+  const controls = (<span className="ml-auto flex items-center gap-2">
+          {!attempt.self_study && live.enabled && <button aria-pressed={live.hand} className="rounded-xl border border-line px-3 py-2 text-sm aria-pressed:bg-sun/25" onClick={async()=>{
+            try {const hand=await assessment.hand(attempt.id,!live.hand);setLive(prev=>({...prev,hand}));}catch(err){setError(errorText(err));}
+          }}>✋ {live.hand?"Опустить руку":"Поднять руку"}</button>}
+          {!paused && attempt.current_ends_at && <Countdown until={attempt.current_ends_at} offset={offset} label="Осталось на задание" onExpire={reload} />}
+          {!paused && attempt.ends_at && <Countdown until={attempt.ends_at} offset={offset} label="Осталось времени" onExpire={reload} />}
+        </span>);
+  const notice = <p className="my-2 text-[11px] text-fg-soft">В аналитике сохраняются время на заданиях, переходы и изменения ответов.</p>;
   return (
     <div>
       {paused && <div role="alert" className="fixed inset-0 z-[100] m-0 grid place-items-center bg-bg/80 backdrop-blur-xl">
         <div className="text-center"><h2 className="text-3xl font-semibold">Внимание на доску</h2><p className="mt-3 text-fg-soft">Время остановлено. Педагог продолжит работу.</p></div>
       </div>}
-      <div inert={paused} className="space-y-4">
+      <div inert={paused} className={exam?"space-y-3":"space-y-4"}>
       {moduleData && (
         <div className="tm-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-2.5">
           <div className="min-w-0">
@@ -1193,21 +1249,27 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           </nav>
         </div>
       )}
-      <div key={version} className="tm-bar sticky top-18 z-10 -mx-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
+      {exam ? <div ref={bar} className="sticky top-18 z-10 scroll-mt-24">
+        <ModuleStepBar title={attempt.title} path={<>
+          <Link className="hover:text-fg" href="/dashboard/assignments?exam=1">Назначенные тесты</Link>
+          {" / "}{attempt.tasks[step]?.task.exam_items.map(x=>x.label).join(" · ")}
+          {attempt.number>1 ? " / попытка "+attempt.number : ""}
+        </>} actions={<div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs tabular-nums text-fg-soft" title="Ответы сохранены">{answered.size} из {total}</span>
+          {controls}
+        </div>}>
+          <ExamSteps tasks={attempt.tasks} step={step} states={saveStates} answered={answered} withFile={withFile} disabled={busy || paused} onStep={changeStep} />
+        </ModuleStepBar>
+      </div> : (
+      <div ref={bar} key={version} className="tm-bar scroll-mt-24 sticky top-18 z-10 -mx-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <span className="text-sm text-fg-soft">
           {moduleData ? `Шаг ${step+1} из ${stepCount}` : perTask ? `Задание ${attempt.current_index + 1} из ${total}` : `Отвечено: ${answered.size} из ${total}`}
         </span>
         {savingCount > 0 && errorCount === 0 && (
           <span className="text-xs text-fg-soft">· сохраняю…</span>
         )}
-        <span className="ml-auto flex items-center gap-2">
-          {!attempt.self_study && live.enabled && <button aria-pressed={live.hand} className="rounded-xl border border-line px-3 py-2 text-sm aria-pressed:bg-sun/25" onClick={async()=>{
-            try {const hand=await assessment.hand(attempt.id,!live.hand);setLive(prev=>({...prev,hand}));}catch(err){setError(errorText(err));}
-          }}>✋ {live.hand?"Опустить руку":"Поднять руку"}</button>}
-          {!paused && attempt.current_ends_at && <Countdown until={attempt.current_ends_at} offset={offset} label="Осталось на задание" onExpire={reload} />}
-          {!paused && attempt.ends_at && <Countdown until={attempt.ends_at} offset={offset} label="Осталось времени" onExpire={reload} />}
-        </span>
-      </div>
+        {controls}
+      </div>)}
       {(offline || errorCount > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
           <span>
@@ -1234,27 +1296,36 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           </details>
         );
       })}
-      <ol ref={taskList} className="space-y-4">
-        {visible.map((item, i) => (
+      {!exam && notice}
+      <ol ref={taskList} className={exam?"":"space-y-4"}>
+        {/* Пройденные номера остаются смонтированными до сдачи для сохранения черновиков и файлов. */}
+        {visible.map((item, i) => exam && !visited.has(i) ? null : (
           <li key={item.task.id} data-task={item.task.id}
             onPasteCapture={e => activity.paste(item.task.id, e.clipboardData)}
             onInputCapture={() => setFocused(item.task.id)}
             onFocus={() => setFocused(item.task.id)}
             onPointerDown={() => setFocused(item.task.id)}
-            hidden={!!moduleData && step !== taskIndexes[i]} className="tm-side-row">
-            <div className={item.task.type==="code" ? "space-y-2" : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
-            {item.task.type==="code" && !moduleData && <TaskHead item={item} n={firstNumber+i}/>}
+            hidden={(!!moduleData || exam) && step !== taskIndexes[i]} className="tm-side-row">
+            <div className={item.task.type==="code" ? "space-y-2" : exam ? moduleTaskCard : "tm-card space-y-3 rounded-2xl border border-line bg-surface p-5"}>
+            {exam && <div className="flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto min-w-0 text-base font-semibold leading-snug text-fg">{item.task.title}</h2>
+              {item.solution_file && <Badge tone="warn">Нужен файл с решением</Badge>}
+              <span className="text-xs text-fg-soft">{item.points} {item.points===1?"балл":item.points<5?"балла":"баллов"}</span>
+            </div>}
+            {item.task.type==="code" && !moduleData && !exam && <TaskHead item={item} n={firstNumber+i}/>}
             {item.task.type!=="code" && (
             <div className="min-w-0 space-y-2">
-              {moduleData ? <h2 className="text-base font-semibold">{item.task.title}</h2> : <TaskHead item={item} n={firstNumber + i} />}
-              <Markdown text={item.task.statement} compact={!!moduleData} />
+              {exam ? null : moduleData ? <h2 className="text-base font-semibold">{item.task.title}</h2> : <TaskHead item={item} n={firstNumber + i} />}
+              <Markdown text={item.task.statement} compact={!!moduleData || exam} />
               {moduleData && item.task.explanation && <details>
                 <summary className="cursor-pointer text-sm text-brand-text">Разбор задачи</summary>
                 <Markdown text={item.task.explanation} compact/>
               </details>}
             </div>)}
             <AnswerInput
-              active={!moduleData || step === taskIndexes[i]}
+              exam={exam}
+              next={exam && i<total-1 && item.task.type==="short" ? ()=>changeStep(i+1) : undefined}
+              active={(!moduleData && !exam) || step === taskIndexes[i]}
               lesson={!!moduleData}
               remote={live.edits[item.task.id]}
               item={item}
@@ -1265,11 +1336,15 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
               registerFlusher={registerFlusher}
             />
             </div>
-            {!attempt.proctoring && !paused && (!moduleData || (step === taskIndexes[i] && item.task.type !== "code")) && <AdSlot format="side" />}
+            {!attempt.proctoring && !paused && !exam && (!moduleData || (step === taskIndexes[i] && item.task.type !== "code")) && <AdSlot format="side" />}
           </li>
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        {exam && <div className="mr-auto flex gap-2">
+          <Button variant="secondary" disabled={busy || step===0} onClick={()=>changeStep(step-1)}>← Назад</Button>
+          {step<total-1 && attempt.tasks[step]?.task.type!=="short" && <Button disabled={busy} onClick={()=>changeStep(step+1)}>Далее →</Button>}
+        </div>}
         {perTask && !last ? (
           <Button
             loading={busy}
@@ -1283,6 +1358,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           </Button>
         ) : moduleData ? <span className="text-sm text-fg-soft">Урок завершит педагог</span> : (
           <Button
+            variant={exam && step<total-1 ? "secondary" : "primary"}
             loading={busy}
             onClick={() => {
               const missing = total - answered.size;
@@ -1306,6 +1382,7 @@ function Solving({ attempt, offset, reload }: { attempt: Attempt; offset: number
           </Link>
         )}
       </div>
+      {exam && notice}
     </div>
       </div>
   );

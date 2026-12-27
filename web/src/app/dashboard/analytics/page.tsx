@@ -36,7 +36,11 @@ export default function AnalyticsPage() {
   ];
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight">Аналитика</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Аналитика</h1>
+        <Link href="/dashboard/exams?view=class" className="ml-auto text-sm font-medium text-brand-text">ЕГЭ и ОГЭ ↗</Link>
+        <Link href="/dashboard/solutions" className="rounded-lg bg-brand-fill px-3 py-2 text-sm text-on-brand">Аналитика решений ↗</Link>
+      </div>
       <div className="flex rounded-xl border border-line bg-muted p-1 text-sm sm:w-fit" role="tablist">
         {tabs.map(([key, title]) => (
           <button

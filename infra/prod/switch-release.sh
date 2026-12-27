@@ -31,7 +31,7 @@ grep -q '^  proctoring:$' "$candidate" && new=1
 baseline=5e3e79b5d75df7ecda61483126b04d2cf3acc650
 if [ "$old$new" = 01 ]; then
   test "$current" = "$baseline" || fail "Повторите репетицию для текущего релиза"
-  for pair in identity:e82930d311ce:8ba7f962e7b6 assessment:dd4de725f08b:1766da08e69c media:dc7795b519db:ba704788c305 content:e2af3d2debb1:84b071571c54; do
+  for pair in identity:e82930d311ce:8ba7f962e7b6 assessment:dd4de725f08b:68e9179789da media:dc7795b519db:ba704788c305 content:e2af3d2debb1:84b071571c54; do
     db=${pair%%:*}
     revisions=${pair#*:}
     rev=$(sql "$db" 'SELECT version_num FROM alembic_version')
@@ -53,6 +53,22 @@ if [ "$old$new" = 10 ]; then
       count++
     }
     END {if (count != 4) exit 1}
+  ' "$source_dir/compose.prod.yaml" > "$candidate"
+fi
+# Старый assessment не знает ревизии аналитики. Откат приложения сохраняет
+# новые таблицы и ответы, поэтому пропускаем его запуск Alembic.
+if [ "$old$new" = 11 ] && grep -q '^  analytics:$' compose.prod.yaml && ! grep -q '^  analytics:$' "$candidate"; then
+  test "$mode" = rollback && test "$target" = 5939b29af64fb36d3aa09c828658dd2a7b8ed11a ||
+    fail "Не проверена совместимость отката аналитики"
+  test "$(sql assessment 'SELECT version_num FROM alembic_version')" = 68e9179789da ||
+    fail "Неожиданная ревизия базы assessment"
+  awk '
+    {print}
+    /^  assessment:$/ {
+      print "    command: [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8000\", \"--proxy-headers\", \"--forwarded-allow-ips=*\"]"
+      count++
+    }
+    END {if (count != 1) exit 1}
   ' "$source_dir/compose.prod.yaml" > "$candidate"
 fi
 sed "s/^TAG=.*/TAG=$target/" .env > "$candidate.env"
