@@ -39,9 +39,10 @@ async def exam_labels(session: AsyncSession, ids) -> dict[UUID, ExamLabel]:
     if not ids:
         return {}
     rows = await session.execute(
-        select(ExamItem.id, ExamItem.number, ExamItem.title, Exam.kind).join(Exam, Exam.id == ExamItem.exam_id).where(ExamItem.id.in_(ids))
+        select(ExamItem.id, ExamItem.number, ExamItem.title, Exam.kind, Exam.subject_name).join(Exam, Exam.id == ExamItem.exam_id).where(ExamItem.id.in_(ids))
     )
-    return {i: ExamLabel(id=i, label=f"{EXAM_KINDS[kind]} №{n}", title=title) for i, n, title, kind in rows}
+    return {i: ExamLabel(id=i, label=f"{EXAM_KINDS[kind]} №{n}", title=title, exam_subject=subject)
+            for i, n, title, kind, subject in rows}
 
 
 def summary(t: Task, authors: dict[UUID, str], paths: dict[UUID, list[str]], labels: dict[UUID, ExamLabel] | None = None) -> TaskSummary:

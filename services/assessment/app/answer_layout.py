@@ -28,9 +28,13 @@ def _width(answer):
 
 
 def layout(task, labels) -> Layout | None:
-    if task.type != SHORT or task.subject_name not in _SUBJECTS:
+    if task.type != SHORT:
         return None
-    numbers = {x.label for x in labels if x.label.startswith("ЕГЭ №")}
+    numbers = {
+        x.label
+        for x in labels
+        if x.label.startswith("ЕГЭ №") and x.exam_subject in _SUBJECTS
+    }
     if len(numbers) != 1:
         return None
     label = numbers.pop()
@@ -65,6 +69,7 @@ def layout(task, labels) -> Layout | None:
                     "два значения",
                     "два числа",
                     "без разделителей",
+                    "без разделительных знаков",
                     "пару чисел",
                     "два наименьших",
                 )
@@ -78,7 +83,7 @@ async def compact_pair(session, task, answer):
     """Раньше некоторые пары записывались слитно. Не расширяем проверку обычных чисел."""
     if (
         task.type != SHORT
-        or task.subject_name not in _SUBJECTS
+        or not task.exam_item_ids
         or not re.fullmatch(r"[0-9]+\t[0-9]+", answer.get("text") or "")
         or not any(_width(a) == 1 for a in task.answers)
     ):

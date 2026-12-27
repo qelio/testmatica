@@ -19,7 +19,10 @@ def test_fields():
             statement=statement,
             answers=[dict(mode=mode, value=value)],
         )
-        return layout(task, [SimpleNamespace(label=f"{kind} №{number}")])
+        return layout(
+            task,
+            [SimpleNamespace(label=f"{kind} №{number}", exam_subject="Информатика")],
+        )
 
     for number in range(1, 28):
         assert form(number, "0012") is None
@@ -28,6 +31,7 @@ def test_fields():
         assert form(number, r"^\D*3\D+41\D*$", "regex") == "pair"
         assert form(number, "3 41", kind="ОГЭ") is None
     assert form(20, "713", statement="Два значения") == "pair"
+    assert form(20, "713", statement="Без разделительных знаков") == "pair"
     assert form(18, "300", statement="Найдите максимальное значение") is None
     assert form(25, "1 2\n3 4") == form(25, "1 2 " * 11) == "pairs"
     assert form(25, r"^\D*3\D+4\D+56\D*$", "regex") == "column"
@@ -57,13 +61,15 @@ async def test_attempt_fields(client):
                 items[number - 1],
             )
         )
-    async with db.sessionmaker() as s, s.begin():
-        for t in tasks:
-            (await s.get(Task, UUID(t["id"]))).subject_name = "Информатика"
     quiz = await make_test(client, owner, tasks)
     a = await assign(
         client, owner, quiz, target_type="student", target_id=str(pupil), kind="test"
     )
+    async with db.sessionmaker() as s, s.begin():
+        for t, name in zip(
+            tasks, [None, "Информатика - ЕГЭ", "Информатика"], strict=True
+        ):
+            (await s.get(Task, UUID(t["id"]))).subject_name = name
     auth = student(pupil)
     start = (await client.post(f"/assignments/{a['id']}/start", headers=auth)).json()
     assert [r["task"].get("answer_layout") for r in start["tasks"]] == [
@@ -71,6 +77,7 @@ async def test_attempt_fields(client):
         "pairs",
         None,
     ]
+    assert all("exam_subject" not in r["task"]["exam_items"][0] for r in start["tasks"])
     assert all(r["task"]["answers"] is None for r in start["tasks"])
     for task, text in zip(tasks, ["7\t13", "10\t3\n14\t7", "7\t13"], strict=True):
         assert (await answer(client, start, task, pupil, text=text)).is_success

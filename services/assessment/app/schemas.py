@@ -149,6 +149,8 @@ class OptionOut(BaseModel):
 
 
 class ExamLabel(BaseModel):
+    # Служебный предмет берём из каталога, независимо от рубрикатора преподавателя.
+    exam_subject: str | None = Field(default=None, exclude=True)
     id: UUID
     label: str = Field(description="«ЕГЭ №8» — для чипов задач и занятий")
     title: str
