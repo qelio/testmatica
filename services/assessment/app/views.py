@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import Principal
 
-from . import access
+from . import access, answer_layout
 from .models import CHOICE, Exam, ExamItem, Person, Submission, Task, Topic
 from .schemas import CodeCaseSummary, ExamLabel, FileRef, OptionOut, SubmissionOut, TaskOut, TaskSummary
 
@@ -83,6 +83,7 @@ def render(t: Task, p: Principal | None, details: TaskSummary, key: bool) -> Tas
         details.tags = [x for x in details.tags if not x.startswith(("шаблон:", "навык:"))]
     return TaskOut(
         **details.model_dump(),
+        answer_layout=answer_layout.layout(t, details.exam_items),
         statement=t.statement,
         explanation=t.explanation if key else "",
         theory_material_id=t.theory_material_id,

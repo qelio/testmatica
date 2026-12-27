@@ -15,19 +15,37 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 
-def _task(family, skills, level, statement, solution, answer, files=None):
-    if isinstance(answer, tuple):
-        answer = " ".join(map(str, answer))
-    text = str(answer)
-    if "\n" in text:
-        fmt = "Запишите пары в порядке возрастания первого числа, каждую с новой строки. Внутри пары ставьте пробел."
-        result = "\n\n```text\n" + text + "\n```"
+def _task(
+    family,
+    skills,
+    level,
+    statement,
+    solution,
+    answer,
+    files=None,
+    *,
+    fields: tuple[str, str] | None = None,
+):
+    # В API хранится прежний ключ ответа. В условии и разборе показываем поля экзамена.
+    text = " ".join(map(str, answer)) if isinstance(answer, tuple) else str(answer)
+    if fields:
+        left, right = fields
+        rows = text.splitlines()
+        if len(rows) == 5:
+            fmt = f"Заполните пять строк таблицы. В левом столбце — {left} по возрастанию, в правом — {right} для каждого числа."
+        elif len(rows) == 1:
+            fmt = f"Первое поле — {left}, второе — {right}."
+        else:
+            raise ValueError("Ожидается одна строка или пять строк ответа")
+        headers = [label[0].upper() + label[1:] for label in fields]
+        result = f"\n\n| {headers[0]} | {headers[1]} |\n| ---: | ---: |"
+        for row in rows:
+            a, b = row.split()
+            result += f"\n| {a} | {b} |"
     else:
-        fmt = (
-            "Запишите числа через пробел в указанном порядке."
-            if " " in text
-            else "Запишите одно целое число."
-        )
+        if len(text.split()) != 1:
+            raise ValueError("Для составного ответа нужны названия полей")
+        fmt = "Введите одно целое число."
         result = f" `{text}`"
     return {
         "title": family,
@@ -412,6 +430,12 @@ def _sequence(i, rng):
         how + f"\n\nНайдено групп — {count}. Сравниваем только суммы этих групп.",
         (count, largest),
         {"sequence.txt": ("\n".join(map(str, a)) + "\n").encode()},
+        fields=(
+            {"тройки чисел": "число троек", "четвёрки чисел": "число четвёрок"}.get(
+                skill, "число пар"
+            ),
+            "минимальная сумма" if extreme is min else "максимальная сумма",
+        ),
     )
 
 
@@ -529,6 +553,10 @@ def _robot(i, rng):
         how,
         result,
         {"field.xlsx": _sheet(a, "Поле", wall=wall)},
+        fields=(
+            "число маршрутов" if k == 5 else "минимальная сумма",
+            "максимальная сумма",
+        ),
     )
 
 
@@ -681,7 +709,15 @@ def _game(n, i):
                 "гарантированный выигрыш",
                 "анализ ответных ходов",
             ]
-    return _task(family, skills, n - 18, body, how, answer)
+    return _task(
+        family,
+        skills,
+        n - 18,
+        body,
+        how,
+        answer,
+        fields=("меньшее значение S", "большее значение S") if n == 20 else None,
+    )
 
 
 def _schedule(i, rng):
@@ -1091,10 +1127,12 @@ def _numbers(i, rng):
                 if len(pairs) == 5:
                     break
         skills = ["маски чисел", "делимость"]
+        auxiliary = "частное от деления"
     else:
         body = f"Начиная с числа {start} включительно, найдите пять наименьших натуральных чисел, "
         if k == 2:
             title = "Четыре делителя"
+            auxiliary = "сумма двух внутренних делителей"
             body += (
                 "у каждого из которых ровно четыре различных положительных делителя, включая единицу "
                 "и само число. Для каждого укажите число и сумму двух его внутренних делителей."
@@ -1105,6 +1143,7 @@ def _numbers(i, rng):
             )
         elif k == 3:
             title = "Сумма крайних делителей"
+            auxiliary = "сумма крайних внутренних делителей"
             skills.append("делимость")
             mod = 7 + i % 6
             body += (
@@ -1119,6 +1158,7 @@ def _numbers(i, rng):
             )
         elif k == 4:
             title = "Два простых множителя"
+            auxiliary = "разность простых множителей"
             skills = ["разложение на множители", "простые числа"]
             body += (
                 "которые представимы в виде произведения двух разных простых чисел. "
@@ -1131,6 +1171,7 @@ def _numbers(i, rng):
             )
         else:
             title = "Квадраты простых чисел"
+            auxiliary = "единственный внутренний делитель"
             skills.append("простые числа")
             body += (
                 "имеющих ровно три различных положительных делителя. Для каждого укажите число и "
@@ -1161,7 +1202,15 @@ def _numbers(i, rng):
     if len(pairs) != 5:
         raise ValueError(f"Недостаточно решений в маске {i}")
     answer = "\n".join(f"{a} {b}" for a, b in pairs)
-    return _task(title, skills, 2 if k in (0, 5) else 3, body, how, answer)
+    return _task(
+        title,
+        skills,
+        2 if k in (0, 5) else 3,
+        body,
+        how,
+        answer,
+        fields=("найденные числа", auxiliary),
+    )
 
 
 def _organize(i, rng):
@@ -1172,6 +1221,7 @@ def _organize(i, rng):
     skills = ["сортировка"]
     if k == 0:
         title = "Резервная копия"
+        fields = ("число сохранённых файлов", "максимальный размер файла в Мбайт")
         skills.append("вместимость")
         a = [rng.randint(25, 6500) for _ in range(m)]
         limit = sum(a) // 3
@@ -1199,6 +1249,10 @@ def _organize(i, rng):
         rows = list(map(str, a))
     elif k == 1:
         title = "Расписание студии"
+        fields = (
+            "число занятий",
+            "максимальный перерыв перед последним занятием в минутах",
+        )
         skills.append("планирование интервалов")
         gap = 2 + i % 8
         data = [
@@ -1241,6 +1295,7 @@ def _organize(i, rng):
             if not selected or x <= selected[-1] - gap:
                 selected.append(x)
         answer = len(selected), selected[-1]
+        fields = ("число рам", "сторона наименьшей рамы в миллиметрах")
         how = (
             f"Начните с наибольшей рамы и идите по убыванию. Следующей берите наибольшую подходящую. "
             f"Эта замена оставляет не меньше места для внутренних рам, чем любой другой выбор. "
@@ -1250,6 +1305,10 @@ def _organize(i, rng):
         rows = list(map(str, data))
     elif k == 3:
         title = "Резервная группа"
+        fields = (
+            "номер последнего финалиста",
+            "число не прошедших в финал с тем же баллом",
+        )
         skills.append("ранжирование")
         seats = m // 4
         data = [
@@ -1274,6 +1333,10 @@ def _organize(i, rng):
         rows = [" ".join(map(str, row)) for row in data]
     elif k == 4:
         title = "Посетители библиотеки"
+        fields = (
+            "максимальное число посетителей",
+            "общая длительность пиков в минутах",
+        )
         skills.append("анализ событий")
         data = [
             (t, t + rng.randint(1, 105))
@@ -1305,6 +1368,7 @@ def _organize(i, rng):
         rows = [f"{x} {y}" for x, y in data]
     else:
         title = "Блок мест в зале"
+        fields = ("номер ряда", "номер первого места в блоке")
         skills.append("группировка записей")
         gap = 2 + i % 5
         data = rng.sample([(r, c) for r in range(1, 81) for c in range(1, 101)], m - 2)
@@ -1343,6 +1407,7 @@ def _organize(i, rng):
         how,
         answer,
         {"data.txt": ("\n".join([header] + rows) + "\n").encode()},
+        fields=fields,
     )
 
 
@@ -1404,6 +1469,7 @@ def _cluster(i, rng):
             "Найдите наименьший и наибольший из центров. Все признаки целые."
         )
         answer = min(centers), max(centers)
+        fields = ("наименьший центр", "наибольший центр")
         how = (
             f"Сначала вычислите один числовой признак по каждой строке. Отсортируйте значения, "
             f"разрежьте последовательность при скачках больше {bound}. "
@@ -1460,6 +1526,10 @@ def _cluster(i, rng):
                 "Умножьте каждое среднее на 100 и отбросьте дробную часть. Укажите результаты в порядке x, y."
             )
             answer = tuple(sum(axis) * 100 // count for axis in zip(*centers))
+            fields = (
+                "целая часть среднего по x после умножения на 100",
+                "целая часть среднего по y после умножения на 100",
+            )
             how += f"Сначала умножьте сумму координат на 100, затем выполните целочисленное деление на {count}."
         elif k == 2:
             title = "Разные размеры кластеров"
@@ -1468,6 +1538,7 @@ def _cluster(i, rng):
                 "Размеры всех кластеров попарно различны."
             )
             answer = centers[-1]
+            fields = ("координата x центра", "координата y центра")
             how += f"Выбираем центр группы, размер которой равен {sizes[-1]}."
         else:
             title = "Радиусы облаков точек"
@@ -1476,11 +1547,21 @@ def _cluster(i, rng):
                 "Запишите сначала квадрат наименьшего радиуса, затем квадрат наибольшего радиуса."
             )
             answer = min(radii), max(radii)
+            fields = ("квадрат наименьшего радиуса", "квадрат наибольшего радиуса")
             how += f"Максимальные квадраты расстояний внутри кластеров — {', '.join(map(str, radii))}."
     rng.shuffle(rows)
     statement = f"Файл `points.txt` содержит наблюдения. Их число равно {len(rows)}. Формат файла — два целых числа в строке без заголовка. "
     data = "".join(f"{x} {y}\n" for x, y in rows).encode()
-    return _task(title, skills, 3, statement + body, how, answer, {"points.txt": data})
+    return _task(
+        title,
+        skills,
+        3,
+        statement + body,
+        how,
+        answer,
+        {"points.txt": data},
+        fields=fields,
+    )
 
 
 def generate(n: int, i: int) -> dict:

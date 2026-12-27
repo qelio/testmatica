@@ -190,6 +190,7 @@ class TaskPassport(BaseModel):
 class TaskOut(TaskSummary):
     """Полная задача: для автора и педагогов — с ответами и тест-кейсами."""
 
+    answer_layout: Literal["pair", "files", "pairs", "column"] | None = Field(None, exclude_if=lambda value: value is None)
     passports: list[TaskPassport] = Field(default_factory=list, exclude_if=lambda value: not value)
 
     statement: str

@@ -12,7 +12,7 @@ from testmatica_common.errors import ApiError
 from testmatica_common.plans import BASIC
 
 from .. import access, activity, attempts, class_access, sharing, views
-from .. import learning
+from .. import answer_layout, learning
 from ..deps import identity, content, auth, classroom, db, media, outbox, plans, schedule
 from ..models import (
     CHECKING,
@@ -1179,7 +1179,8 @@ async def check_lesson_answer(attempt_id: UUID, task_id: UUID, principal: Princi
     draft = await session.get(AttemptAnswer, (t.id, task_id))
     if not task or task.type in (CODE, LONG) or not draft:
         raise ApiError(422, "empty", "Сначала дайте ответ")
-    sub = attempts.build_submission(task, draft.answer, [], t.student_id, t.id, datetime.now(UTC))
+    sub = attempts.build_submission(task, draft.answer, [], t.student_id, t.id, datetime.now(UTC),
+                                    compact_pair=await answer_layout.compact_pair(session, task, draft.answer))
     if not sub:
         raise ApiError(422, "empty", "Сначала дайте ответ")
     # Успешная проверка в уроке сразу доступна в соответствующей карточке курса.

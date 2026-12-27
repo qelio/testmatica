@@ -14,7 +14,7 @@ from sqlalchemy import String, column, func, or_, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import checker, class_access, kumir
+from . import answer_layout, checker, class_access, kumir
 from . import activity, learning
 from .deps import db, outbox
 from .models import (
@@ -143,7 +143,7 @@ def sync_timer(attempt: Attempt, a: Assignment, now: datetime, deadline: datetim
 
 
 def build_submission(task: Task, answer: dict, files: list[dict], student_id: UUID, attempt_id: UUID, now: datetime,
-                     solution_file: bool = False, manual_code: bool = False) -> Submission | None:
+                     solution_file: bool = False, manual_code: bool = False, compact_pair: bool = False) -> Submission | None:
     """Черновик → отправка. Пустой или некорректный ответ — не отправка: за задание 0 баллов.
     solution_file — к короткому ответу или выбору прикладывают файл с решением: он идёт в отправку для педагога,
     а файл без ответа — отправка с ответом «нет» (0 баллов, педагог может засчитать)."""
@@ -162,7 +162,7 @@ def build_submission(task: Task, answer: dict, files: list[dict], student_id: UU
         if not text:
             return _files_only(sub, now) if sub.files else None
         sub.answer = {"text": text[: checker.MAX_ANSWER]}
-        sub.status = CORRECT if checker.check_short(task, text) else INCORRECT
+        sub.status = CORRECT if checker.check_short(task, text, compact_pair=compact_pair) else INCORRECT
     elif task.type == CODE:
         code = answer.get("code") or ""
         if not code.strip():
@@ -230,7 +230,7 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
                 answer = run.answer
         mode = code_check(a, attempt.student_id, task_id) if task.type == CODE else None
         sub = build_submission(task, answer, draft.files, attempt.student_id, attempt.id, now, task_id in with_file,
-                               manual_code=mode == CODE_MANUAL)
+                               manual_code=mode == CODE_MANUAL, compact_pair=await answer_layout.compact_pair(session, task, answer))
         if sub is None and draft.files and task_id in (attempt.learning or {}).get("tags", {}):
             sub = _files_only(Submission(task_id=task.id, student_id=attempt.student_id,
                 context_type="assignment", context_id=attempt.id, created_at=now), now)
@@ -413,7 +413,8 @@ async def restore_module_answers(session: AsyncSession) -> int:
         for draft, task in rows:
             if task.id in existing or str(task.id) not in attempt.task_order:
                 continue
-            sub = build_submission(task, draft.answer, [], attempt.student_id, attempt_id, attempt.submitted_at)
+            sub = build_submission(task, draft.answer, [], attempt.student_id, attempt_id, attempt.submitted_at,
+                                   compact_pair=await answer_layout.compact_pair(session, task, draft.answer))
             if sub is not None:
                 session.add(sub)
                 changed = True

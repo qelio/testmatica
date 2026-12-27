@@ -76,5 +76,12 @@ async def test_import_edition(client,fakes):
             url="/tasks/"+selections[0]["tasks"][n-1]
             t=(await client.get(url,headers=student(pupils[0]))).json()
             assert not t["answers"] and not t["explanation"] and not t["tags"] and not t["tests"]
+            expected = None
+            if kind == "ege":
+                if n in (17,18,20,26,27):
+                    expected = "pair"
+                if n == 25:
+                    expected = "pairs"
+            assert t.get("answer_layout") == expected, (kind, n)
             related=await client.get(url+"/similar",headers=bearer(teacher))
             assert related.is_success and related.json(),(kind,n,related.text[:150])

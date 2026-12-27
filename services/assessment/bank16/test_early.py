@@ -435,6 +435,36 @@ _SOLVERS = (
 )
 
 
+def _check_answer_field(n, task):
+    # Все ответы занимают одно поле. Проверяем строку напрямую, без преобразования
+    # в число: так не потеряются нули кодовых слов и разделители не пройдут незаметно.
+    (item,) = task["answers"]
+    assert item["mode"] == "exact"
+    answer = item["value"]
+    assert isinstance(answer, str) and answer
+    text = task["statement"]
+    family = task["family"]
+    if n == 1 and family == "Номера вершин":
+        assert re.fullmatch(r"[1-7]{2}", answer) and answer[0] < answer[1]
+        assert "обе цифры подряд" in text and "в порядке возрастания" in text
+    elif n == 2:
+        assert sorted(answer) == sorted("xyzw")
+        assert "строчные латинские буквы" in text and "без пробелов" in text
+    elif n == 3 and family == "Изменение запаса":
+        assert re.fullmatch(r"0|-?[1-9][0-9]*", answer)
+        assert "минус без пробела" in text and "Знак плюс не пишите" in text
+    elif n == 4 and family == "Кратчайший код":
+        assert re.fullmatch(r"[01]+", answer)
+        assert "начальные нули" in text and "без пробелов" in text
+    elif n == 8 and family == "Слово по номеру":
+        assert re.fullmatch(r"[А-ЯЁ]+", answer)
+        assert set(answer) <= set(_marked(text)[0].split(", "))
+        assert len(answer) == _numbers(text)[0]
+        assert "заглавные русские буквы" in text and "без пробелов" in text
+    else:
+        assert re.fullmatch(r"0|[1-9][0-9]*", answer)
+
+
 @pytest.mark.parametrize("n", range(1, 15))
 def test_answers_from_student_materials(n):
     unique = set()
@@ -456,6 +486,7 @@ def test_answers_from_student_materials(n):
         )
         assert len(s) >= 50 and len(task["explanation"]) >= 40
         assert task["type"] == "short"
+        _check_answer_field(n, task)
         assert len(task["files"]) == int(n in (1, 3, 9, 10))
         data = BytesIO(next(iter(task["files"].values()), b""))
         answer = _SOLVERS[n - 1](s.replace(chr(96), "~"), (i - 1) % count, data)
@@ -466,6 +497,12 @@ def test_answers_from_student_materials(n):
     if n == 2:
         assert len(set(answers)) == 24
         assert all(4 <= answers.count(x) <= 5 for x in set(answers))
+    if n == 3:
+        assert any(x.startswith("-") for x in answers)
+    if n == 4:
+        assert any(x.startswith("0") and len(x) > 1 for x in answers)
+    if n == 13:
+        assert "0" in answers
 
 
 @pytest.mark.parametrize(
