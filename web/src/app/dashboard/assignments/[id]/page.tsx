@@ -79,7 +79,7 @@ function AssignmentDetail() {
     <ThemeScope page theme={isTeacher ? null : a.data.settings.theme} className={`mx-auto ${isTeacher ? "max-w-6xl" : "max-w-3xl"}`}>
       <div className="space-y-5">
         <Link href={fromExamList && !isTeacher ? "/dashboard/assignments?exam=1" : a.data.practice_exam_id ? "/dashboard/exams?view=training" : a.data.is_module?"/dashboard/module-lessons":"/dashboard/assignments"} className="text-sm text-fg-soft hover:text-fg">
-          ← {fromExamList && !isTeacher ? "Назначенные тесты · ЕГЭ и ОГЭ" : a.data.practice_exam_id ? "Тренировки ЕГЭ и ОГЭ" : a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
+          ← {fromExamList && !isTeacher ? "Назначенные тесты · ЕГЭ и ОГЭ" : a.data.practice_exam_id ? "Работы ЕГЭ и ОГЭ" : a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
         </Link>
         <Header a={a.data} isTeacher={isTeacher} />
         {isTeacher && a.data.ai_proctoring && user?.id === a.data.teacher_id ? (

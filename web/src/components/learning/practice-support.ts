@@ -1,5 +1,5 @@
 import type { Classroom } from "./class-data";
-import type { Bank, Draft, Label } from "./practice-data";
+import type { Bank, BuilderSettings, Draft, Label, PracticeSelection } from "./practice-data";
 
 type Guide = {
   year: number;
@@ -29,7 +29,7 @@ function format(key: string, label: Label) {
   return "current";
 }
 
-export function preparePractice(guide: Guide, exam: Exam, source: Bank, history: Classroom) {
+export function preparePractice(guide: Guide, exam: Exam, source: Bank, history: Classroom, demo = false) {
   const supported =
     /^информатика( и икт)?$/i.test(exam.subject_name.trim()) && ["ege", "oge"].includes(exam.kind);
   const key = (n: number) => exam.kind[0] + n;
@@ -51,7 +51,7 @@ export function preparePractice(guide: Guide, exam: Exam, source: Bank, history:
   const bank = supported
     ? {
         ...source,
-        tasks: source.tasks.map(enrich),
+        tasks: source.tasks.map((t) => enrich(demo && !t.subtype ? { ...t, subtype: t.title } : t)),
         known: Object.fromEntries(Object.entries(source.known).map(([id, t]) => [id, enrich(t)])),
       }
     : source;
@@ -132,6 +132,28 @@ export function nextStep(guide: Guide, exam: Exam, slot: Slot) {
   };
 }
 
+export function createBuilder(
+  learned: number[],
+  now: number,
+  selection?: PracticeSelection,
+  repeat?: { number: number },
+): BuilderSettings {
+  const keys = [...Object.keys(selection?.counts ?? {}), ...Object.keys(selection?.subtypes ?? {})].map(
+    Number,
+  );
+  const numbers = repeat ? [repeat.number] : (selection?.numbers ?? (keys.length ? keys : learned));
+  return {
+    allowed: [...new Set(numbers)].sort((a, b) => a - b),
+    count: repeat ? 1 : 5,
+    minutes: selection?.minutes ?? 45,
+    seed: 0,
+    now,
+    distribution: selection?.counts && Object.keys(selection.counts).length ? "common" : "individual",
+    counts: { ...selection?.counts },
+    subtypes: { ...selection?.subtypes },
+  };
+}
+
 export function variant(plan: Draft, ids?: string[]) {
   const tasks = (ids ?? plan.assigned.map((s) => s.candidates[0].task.id)).map((id) => {
     for (const slot of plan.ranked) {
@@ -143,27 +165,63 @@ export function variant(plan: Draft, ids?: string[]) {
   const minutes = tasks.reduce((sum, t) => sum + t.choice.minutes, 0);
   return {
     ...plan,
-    slots: tasks.map((t) => t.slot),
+    slots: tasks.map(({ slot, choice }) => ({ ...slot, stage: choice.stage, minutes: choice.minutes })),
     tasks: tasks.map((t) => t.choice.task),
     minutes,
     changes: tasks.filter((t, i) => plan.assigned[i]?.candidates[0].task.id !== t.choice.task.id).length,
   };
 }
 
+type Variant = ReturnType<typeof variant>;
+
+export function variantProblem(plan: Variant, settings: BuilderSettings) {
+  const remaining = new Map(settings.allowed.map((n) => [n, settings.counts[n] ?? 1]));
+  const known = new Set<string>();
+  for (const [i, t] of plan.tasks.entries()) {
+    if (known.has(t.exact)) return "Повтор условия";
+    known.add(t.exact);
+    const filters = settings.subtypes[t.number];
+    if (!remaining.has(t.number) || (filters?.length && !filters.includes(plan.slots[i].subtype)))
+      return "Задание не соответствует выбору";
+    remaining.set(t.number, remaining.get(t.number)! - 1);
+  }
+  if (settings.distribution === "common") {
+    const missing = [...remaining].filter(([, delta]) => delta > 0);
+    if (missing.length)
+      return "Не хватает новых условий · " + missing.map(([n, d]) => "№" + n + " × " + d).join(", ");
+    if ([...remaining.values()].some((n) => n < 0)) return "Лишние задания по номеру";
+  } else if (plan.tasks.length < settings.count)
+    return "Не хватает новых условий · " + (settings.count - plan.tasks.length);
+  else if (plan.tasks.length > settings.count) return "Лишние задания";
+  return "";
+}
+
+export function replacements(plan: Variant, position: number, settings: BuilderSettings) {
+  const current = plan.tasks[position];
+  if (!current) return [];
+  const used = new Set(plan.tasks.filter((_, i) => i !== position).map((t) => t.exact));
+  return plan.ranked.flatMap((slot) => {
+    if (settings.distribution === "common" && slot.n !== current.number) return [];
+    const candidates = slot.candidates.filter((c) => !used.has(c.task.exact));
+    return candidates.length ? [{ ...slot, candidates }] : [];
+  });
+}
+
 export function commonNeeds(plans: Draft[]) {
-  const groups = new Map<string, { n: number; focus: string; people: Set<string> }>();
+  const groups = new Map<string, { n: number; subtype: string; focus: string; people: Set<string> }>();
   for (const plan of plans)
     for (const slot of plan.ranked) {
       const focus = slot.focus;
       if (
         !focus ||
         !slot.wrong ||
+        (slot.subtype && !slot.targeted) ||
         !slot.last?.answered ||
         !slot.candidates.some((c) => c.shared.includes(focus))
       )
         continue;
-      const key = slot.n + "|" + slot.focus;
-      const row = groups.get(key) ?? { n: slot.n, focus, people: new Set<string>() };
+      const key = JSON.stringify([slot.n, slot.subtype, slot.focus]);
+      const row = groups.get(key) ?? { n: slot.n, subtype: slot.subtype, focus, people: new Set<string>() };
       row.people.add(plan.person.id);
       groups.set(key, row);
     }

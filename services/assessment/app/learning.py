@@ -10,6 +10,11 @@ from sqlalchemy import func, select
 from .models import Exam, ExamItem, Task, TaskProfile
 
 
+def subtype(tags):
+    """Только короткое название подтипа, без произвольных тегов автора."""
+    return next((t[7:].strip() for t in tags if t.startswith("шаблон:") and 0 < len(t[7:].strip()) <= 120), None)
+
+
 def identity(statement, tags):
     """Точное совпадение условия и отдельно — сходство числовых вариантов."""
     normalized = " ".join(normalize("NFC", statement).split())
@@ -17,6 +22,30 @@ def identity(statement, tags):
     if not template:
         template = re.sub(r"\d+", "#", normalized)
     return (sha256(normalized.encode()).hexdigest(), sha256(template.encode()).hexdigest())
+
+
+async def previous_subtypes(session, states, viewer):
+    """Для старых снимков сверяем отпечаток шаблона, не пересчитывая историю."""
+    from .models import PUBLISHED, REMOVED
+
+    missing = {}
+    for state in states:
+        for key, tag in (state or {}).get("tags", {}).items():
+            label = tag.get("passport") or {}
+            if "subtype" not in label and label.get("family"):
+                missing.setdefault(UUID(key), set()).add(label["family"])
+    if not missing:
+        return {}
+    result = {}
+    query = select(Task.id, Task.tags).where(
+        Task.id.in_(missing), Task.status != REMOVED,
+        (Task.owner_id == viewer) | (Task.status == PUBLISHED))
+    for key, labels in await session.execute(query):
+        if name := subtype(labels):
+            template = identity("", labels)[1]
+            if template in missing[key]:
+                result[str(key), template] = name
+    return result
 
 
 async def tags(session, ids, *, snapshot=False):
@@ -42,7 +71,7 @@ async def tags(session, ids, *, snapshot=False):
             exact, family = identity(task.statement, task.tags)
             # Условия, авторские теги, ключи проверки и файлы не попадают в паспорт попытки.
             tag["passport"] = dict(id=key, code=task.code, number=task.number, level=task.difficulty,
-                                   kind=task.type, exact=exact, family=family, tags=[], topic=None,
+                                   kind=task.type, exact=exact, family=family, subtype=subtype(task.tags), tags=[], topic=None,
                                    skills=task.skills or [], source=task.source or "catalog")
         result[key] = tag
     return result

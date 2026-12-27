@@ -16,7 +16,8 @@ import {
 import { Profile } from "./profile";
 import { series as buildSeries, summary } from "./profile-data";
 import { Shot } from "../ai-review/detail";
-import { api, assessment, apiFile } from "@/lib/api";
+import { SubtypeTable } from "./subtype-table";
+import { api, assessment, apiFile, classroom } from "@/lib/api";
 import { useLoad, errorText } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { AttachmentView } from "@/components/files";
@@ -175,6 +176,42 @@ function Filter({
     </select>
   );
 }
+export function StudentDirectory({ groupId, examId }: { groupId: string; examId: string }) {
+  const members = useLoad(() => classroom.group(groupId));
+  const [selected, set] = useState("");
+  if (!members.data || members.error) return <p>{members.error || "Загружаем учеников…"}</p>;
+  const people = members.data.members;
+  const person = people.find((m) => m.student_id === selected) ?? people[0];
+  if (!person) return <p className={box + " p-4"}>В классе пока нет учеников.</p>;
+  return (
+    <HistoryView
+      key={person.student_id}
+      groupId={groupId}
+      examId={examId}
+      examsOnly
+      staff
+      name={person.full_name}
+      student={person.student_id}
+      picker={
+        <label className="flex items-center gap-2">
+          Ученик
+          <select
+            className={field}
+            aria-label="Ученик"
+            value={person.student_id}
+            onChange={(e) => set(e.target.value)}
+          >
+            {people.map((p) => (
+              <option key={p.student_id} value={p.student_id}>
+                {p.full_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      }
+    />
+  );
+}
 export function Solutions({ examsOnly = false }: { examsOnly?: boolean }) {
   const { user, activeRole } = useAuth();
   if (!user) return null;
@@ -233,6 +270,8 @@ function Directory({ staff, examsOnly }: { staff: boolean; examsOnly: boolean })
   );
 }
 type Props = {
+  examId?: string;
+  groupId?: string;
   staff: boolean;
   student: string;
   name: string;
@@ -255,35 +294,48 @@ export function HistoryView(props: Props) {
       r.tasks.filter((t) => !props.examsOnly || ["ege", "oge"].includes(t.exam)).map(group),
     ),
   );
-  const active = groups.includes(filter) ? filter : groups[0];
+  const active = props.examId
+    ? groups.find((k) => k.endsWith("|" + props.examId))
+    : groups.includes(filter)
+      ? filter
+      : groups[0];
   return (
     <main className="mx-auto max-w-[1500px] [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-brand-text [&_:focus-visible]:outline-offset-1 space-y-3 pb-6 text-xs tabular-nums text-fg">
       <header className="flex flex-wrap items-center gap-3">
-        <span className="rounded-xl bg-brand/10 p-2 text-brand-text">
-          <ChartNoAxesCombined size={22} />
-        </span>
-        <div className="mr-auto">
-          <h1 className="text-xl font-semibold">Аналитика решений</h1>
-          <p className="text-fg-soft">
-            {name} · {demo ? "Демонстрационные данные" : staff ? "Назначенные вами работы" : "Мои работы"}
-          </p>
-        </div>
+        {!props.examsOnly && (
+          <>
+            <span className="rounded-xl bg-brand/10 p-2 text-brand-text">
+              <ChartNoAxesCombined size={22} />
+            </span>
+            <div className="mr-auto">
+              <h1 className="text-xl font-semibold">Аналитика решений</h1>
+              <p className="text-fg-soft">
+                {name} · {demo ? "Демонстрационные данные" : staff ? "Назначенные вами работы" : "Мои работы"}
+              </p>
+            </div>
+          </>
+        )}
         {picker}
-        <select
-          aria-label="Экзамен и предмет"
-          value={active}
-          onChange={(e) => set(e.target.value)}
-          className={field}
-        >
-          {groups.map((g) => {
-            const [kind, subject] = g.split("|");
-            return (
-              <option value={g} key={g}>
-                {exams[kind]} · {subject}
-              </option>
-            );
-          })}
-        </select>
+        {props.examId && (
+          <span className="text-fg-soft">Все работы ученика, которые вы назначили по этому экзамену</span>
+        )}
+        {!props.examId && (
+          <select
+            aria-label="Экзамен и предмет"
+            value={active}
+            onChange={(e) => set(e.target.value)}
+            className={field}
+          >
+            {groups.map((g) => {
+              const [kind, subject] = g.split("|");
+              return (
+                <option value={g} key={g}>
+                  {exams[kind]} · {subject}
+                </option>
+              );
+            })}
+          </select>
+        )}
       </header>
       {data.incomplete && (
         <p role="alert">
@@ -328,8 +380,10 @@ function Matrix({
   refresh,
   onSaved,
   startForecast,
+  examId,
+  groupId,
 }: Props & { rows: Row[]; refresh: () => Promise<void> }) {
-  const [profile, showProfile] = useState(true),
+  const [profile, showProfile] = useState<boolean | "subtypes">(true),
     [mode, setMode] = useState(0),
     [first, onlyFirst] = useState(false),
     [period, setPeriod] = useState(3),
@@ -393,8 +447,8 @@ function Matrix({
       <div className="flex flex-wrap items-center gap-2">
         <button
           id="profile-toggle"
-          aria-pressed={profile}
-          className={profile ? picked : button}
+          aria-pressed={profile === true}
+          className={profile === true ? picked : button}
           onClick={() => showProfile(true)}
         >
           Профиль
@@ -406,6 +460,15 @@ function Matrix({
         >
           Матрица вариантов
         </button>
+        {examId && groupId && (
+          <button
+            className={profile === "subtypes" ? picked : button}
+            aria-pressed={profile === "subtypes"}
+            onClick={() => showProfile("subtypes")}
+          >
+            Подтипы
+          </button>
+        )}
         <Filter
           label="Все учебные годы"
           options={["", ...unique(rows.map(years))]}
@@ -444,6 +507,30 @@ function Matrix({
       </div>
       {!tasks.length ? (
         <p>Нет решений по этим условиям.</p>
+      ) : profile === "subtypes" && groupId && examId ? (
+        <SubtypeTable
+          personal
+          groupId={groupId}
+          examId={examId}
+          facts={shown.flatMap((r) =>
+            r.tasks.flatMap((t) =>
+              t.number
+                ? [
+                    {
+                      number: t.number,
+                      subtype: t.subtype,
+                      student,
+                      work: r.assignment,
+                      at: r.at,
+                      correct: t.correct,
+                      answered: t.answered,
+                      ms: t.duration,
+                    },
+                  ]
+                : [],
+            ),
+          )}
+        />
       ) : profile ? (
         <Profile
           startForecast={startForecast}

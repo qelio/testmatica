@@ -41,7 +41,7 @@ case "$*" in
       *"content"*"FROM alembic_version"*) echo e2af3d2debb1 ;;
       *"media"*"FROM alembic_version"*) echo dc7795b519db ;;
       *"assessment"*"FROM alembic_version"*) echo 68e9179789da ;;
-      *"compute"*"FROM alembic_version"*) echo df4f04a91a98 ;;
+      *"compute"*"FROM alembic_version"*) echo 6889cce93776 ;;
       *"proctoring"*"FROM alembic_version"*) echo 002d42ccf670 ;;
       *) exit 2 ;;
     esac ;;

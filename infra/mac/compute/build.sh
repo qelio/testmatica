@@ -26,8 +26,8 @@ cat > "$app/Contents/Info.plist" <<'XML'
 <key>CFBundleExecutable</key><string>Compute</string>
 <key>CFBundleIdentifier</key><string>ru.testmatica.analysis</string>
 <key>CFBundleName</key><string>ТестМатика ИИ-анализ</string>
-<key>CFBundleVersion</key><string>10</string>
-<key>CFBundleShortVersionString</key><string>0.8.1</string>
+<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>0.9.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Analysis.icns</string>
 <key>CFBundleDisplayName</key><string>ТестМатика ИИ-анализ</string>

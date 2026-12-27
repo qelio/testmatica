@@ -174,7 +174,7 @@ async def exam_index(
     principal: Principal = Depends(author),
     session: AsyncSession = Depends(db.session),
 ) -> dict:
-    """Счётчики и словарь навыков по номерам до уточняющих фильтров."""
+    """Число задач, подтипы и навыки по номерам до уточняющих фильтров."""
     return await exam_bank.index(session, principal.user_id if scope == "mine" else None)
 
 

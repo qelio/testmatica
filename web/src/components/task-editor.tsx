@@ -17,6 +17,8 @@ import { DEFAULT_KUMIR_STARTER } from "@/lib/kumir";
 const TEXTAREA =
   "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
 
+const isPassportTag = (tag: string) => /^(навык|шаблон):/i.test(tag.trim());
+
 function fromTask(t?: TaskFull): TaskInput {
   return {
     title: t?.title ?? "",
@@ -84,7 +86,7 @@ export function TaskEditor({
   });
   const [referenceAnswer, setReferenceAnswer] = useState(imported?.answer ?? "");
   const [words, setWords] = useState((task?.forbidden_words ?? []).join(", "));
-  const [tags, setTags] = useState((task?.tags ?? []).join(", "));
+  const [tags, setTags] = useState((task?.tags ?? []).filter((t) => !isPassportTag(t)).join(", "));
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -116,6 +118,17 @@ export function TaskEditor({
       setError("Введите условие задачи");
       return null;
     }
+    const personal = tags.split(",").map((t) => t.trim()).filter(Boolean);
+    if (personal.some(isPassportTag)) {
+      setError("Слова «навык:» и «шаблон:» зарезервированы для автоматической классификации. Измените личные теги.");
+      return null;
+    }
+    // Системные теги остаются у исходной задачи, в том числе если внутри подтипа есть запятая.
+    const reserved = (task?.tags ?? []).filter(isPassportTag);
+    if (personal.length + reserved.length > 10) {
+      setError(`Для этой задачи можно указать до ${10 - reserved.length} личных тегов.`);
+      return null;
+    }
     const explanation = [form.explanation];
     if (imported && (form.type === "long" || form.type === "code") && referenceAnswer.trim()) {
       explanation.push(`Ответ: ${referenceAnswer.trim()}`);
@@ -124,7 +137,7 @@ export function TaskEditor({
       ...form,
       statement,
       forbidden_words: form.type === "code" ? words.split(/[,\s]+/).filter(Boolean) : [],
-      tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+      tags: [...reserved, ...personal],
       options: imported && form.type !== "choice" ? [] : form.options.filter((o) => o.text.trim()),
       answers: imported && form.type !== "short" ? [] : form.answers.filter((a) => a.value.trim()),
       robot_config: form.type === "robot" ? (form.robot_config ?? defaultRobotConfig()) : null,

@@ -377,6 +377,8 @@ services:
     environment: &compute-env
       <<: *python-env
       ROOT_PATH: /api/compute
+      TASK_PROFILE_COMPUTE: "${TASK_PROFILE_COMPUTE:-false}"
+      TASK_PROFILE_DEVICE_IDS: "${TASK_PROFILE_DEVICE_IDS:-}"
       AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       PROCTORING_MODE: "${PROCTORING_MODE:-off}"
       DATABASE_URL: postgresql+asyncpg://compute:${PG_PASSWORD_COMPUTE:?}@postgres:5432/compute
@@ -499,6 +501,7 @@ services:
     environment:
       <<: *python-env
       ROOT_PATH: /api/assessment
+      TASK_PROFILE_COMPUTE: "${TASK_PROFILE_COMPUTE:-false}"
       AI_PILOT_TEACHER_ID: "${AI_PILOT_TEACHER_ID:-}"
       DATABASE_URL: postgresql+asyncpg://assessment:${PG_PASSWORD_ASSESSMENT:?}@postgres:5432/assessment
       WEB_BASE_URL: https://${DOMAIN:?}

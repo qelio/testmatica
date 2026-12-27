@@ -34,6 +34,9 @@ cat <<'PROCTORING'
 # UUID единственного педагога пилота. Пустое значение закрывает доступ.
 AI_PILOT_TEACHER_ID=
 PROCTORING_MODE=off
+# Паспорта опубликованных задач. UUID доверенных устройств через запятую.
+TASK_PROFILE_COMPUTE=false
+TASK_PROFILE_DEVICE_IDS=
 PROCTORING_VLLM_URL=
 PROCTORING_VLLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct-AWQ
 PROCTORING_VLLM_KEY=

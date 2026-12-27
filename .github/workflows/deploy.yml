@@ -3,7 +3,8 @@
 # Образы — в GitHub Container Registry, ghcr.io/<репозиторий>/<сервис> (решение №45): вход — встроенным GITHUB_TOKEN,
 # отдельных ключей реестра нет. Секреты репозитория: SSH_PRIVATE_KEY, SSH_HOST, SSH_USER.
 # IMMERS_* доступны только управляющим процессам профиля immers. Образ общий с proctoring.
-# AI_PILOT_TEACHER_ID читают assessment и proctoring из .env сервера.
+# AI_PILOT_TEACHER_ID читают assessment, compute и proctoring из .env сервера.
+# TASK_PROFILE_COMPUTE читают assessment и compute, TASK_PROFILE_DEVICE_IDS — только compute из .env сервера.
 # PROCTORING_MODE и PROCTORING_VLLM_* берутся из .env сервера только при запуске proctoring-analysis.
 # PAYMENT_PROVIDER, YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY и YOOKASSA_LIVE берутся из .env сервера только при запуске billing.
 # MAILBOX_USERNAME и MAILBOX_PASSWORD передаются в notification из .env сервера, отдельно от старых ключей SMTP.

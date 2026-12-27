@@ -4,8 +4,9 @@ from datetime import datetime
 from uuid import UUID, uuid5
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONPATH
 from testmatica_common.auth import ROLE_TEACHER
 from testmatica_common.errors import ApiError
 
@@ -40,6 +41,8 @@ class PracticeBatch(BaseModel):
     group_id: UUID
     created_at: datetime
     kind: str
+    minutes: int | None = None
+    counts: list[int] = Field(default_factory=list)
     parts: list[PracticePart]
 
 
@@ -58,7 +61,10 @@ async def history(group: UUID | None = None, exam: UUID | None = None,
                  .order_by(func.max(a.created_at).desc(), a.practice_batch_id.desc()).offset(offset).limit(limit))
     parts = (await session.execute(
         select(a.practice_batch_id, a.practice_exam_id, a.id, a.title, a.target_title, a.target_id,
-               a.created_at, a.deadline, a.closed_at, a.kind, Exam.title.label("exam"))
+               a.created_at, a.deadline, a.closed_at, a.kind, Exam.title.label("exam"),
+               a.settings["time_limit_s"].as_integer().label("seconds"),
+               func.jsonb_array_length(a.items).label("size"),
+               func.jsonb_path_query_array(a.variants, cast('$[*].items.size()', JSONPATH)).label("sizes"))
         .outerjoin(Exam, Exam.id == a.practice_exam_id).where(*where, a.practice_batch_id.in_(batch_ids))
         .order_by(a.created_at.desc(), a.practice_batch_id.desc(), a.title, a.id)
     )).all()
@@ -87,7 +93,9 @@ async def history(group: UUID | None = None, exam: UUID | None = None,
         if key not in batches:
             batches[key] = PracticeBatch(id=key, exam=row.exam, exam_id=row.practice_exam_id,
                                           group=row.target_title, group_id=row.target_id,
-                                          kind=row.kind, created_at=row.created_at, parts=[])
+                                          kind=row.kind, created_at=row.created_at, parts=[],
+                                          minutes=row.seconds // 60 if row.seconds else None)
+        batches[key].counts = sorted(set(batches[key].counts).union(row.sizes or [row.size]))
         batches[key].parts.append(PracticePart(id=row.id, closed=row.closed_at is not None, title=row.title,
                                                 deadline=row.deadline, students=people[row.id]))
     # При выдаче идентификатор части зависит от её позиции. Название можно изменить.
@@ -107,6 +115,7 @@ class PracticeResult(BaseModel):
     credit: float
     ms: int | None
     skills: list[str]
+    subtype: str | None = None
 
 
 @router.get("/practice-history/{batch_id}", response_model=list[PracticeResult])
@@ -151,6 +160,7 @@ async def results(batch_id: UUID, principal=Depends(auth.require(ROLE_TEACHER)),
             result.append(PracticeResult(
                 student=row.student_id, name=names.get(row.student_id, "Ученик"), number=tag["number"],
                 credit=credit, answered=answer is not None, ms=duration[key] or None,
+                subtype=tag.get("passport", {}).get("subtype"),
                 skills=tag.get("passport", {}).get("skills", []),
             ))
     return result

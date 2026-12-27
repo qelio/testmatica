@@ -17,19 +17,90 @@ export type Label = {
   probe?: string;
   legacy?: boolean;
   common?: string[];
+  subtype?: string | null;
 };
 export type Candidate = Label & { title: string; excerpt: string; mine: boolean; revision?: string };
 export type Roster = Person & { seen: string[]; blocked?: string[] };
 export type Bank = { tasks: Candidate[]; students: Roster[]; known: Record<string, Label> };
+export type PracticeSelection = {
+  numbers?: number[];
+  students?: string[];
+  subtypes?: Record<number, string[]>;
+  counts?: Record<number, number>;
+  minutes?: number;
+};
+
 export type Settings = {
   count: number;
   allowed: number[];
-  goal: number;
+  goal?: number;
   seed: number;
   now: number;
   minutes?: number;
-  strategy: "balanced" | "errors" | "repeat";
+  strategy?: "balanced" | "errors" | "repeat";
+  distribution?: "individual" | "common";
+  counts?: Record<number, number>;
+  subtypes?: Record<number, string[]>;
 };
+
+export type BuilderSettings = Settings & {
+  distribution: "individual" | "common";
+  minutes: number;
+  counts: Record<number, number>;
+  subtypes: Record<number, string[]>;
+};
+
+export function subtypeOf(task: Label): string {
+  const explicit = task.subtype?.trim();
+  if (explicit) return explicit;
+  // Поддерживаем старые выгрузки без поля subtype.
+  for (const tag of task.tags ?? []) {
+    if (!tag.startsWith("шаблон:")) continue;
+    const value = tag.slice(7).trim();
+    if (value && value.length <= 120) return value;
+  }
+  return "";
+}
+
+export type SubtypeIndex = Map<number, Map<string, number>>;
+
+export function subtypeIndex(tasks: Candidate[]): SubtypeIndex {
+  const available: SubtypeIndex = new Map();
+  const known = new Map<string, Set<string>>();
+  for (const task of tasks) {
+    if (task.legacy) continue;
+    const subtype = subtypeOf(task);
+    const key = task.number + "|" + subtype;
+    if (!known.has(key)) known.set(key, new Set());
+    const texts = known.get(key)!;
+    texts.add(task.exact);
+    if (!available.has(task.number)) available.set(task.number, new Map());
+    available.get(task.number)!.set(subtype, texts.size);
+  }
+  return available;
+}
+
+export function requestedCount(settings: Settings) {
+  return settings.distribution === "common"
+    ? [...new Set(settings.allowed)].reduce((sum, n) => sum + (settings.counts?.[n] ?? 1), 0)
+    : settings.count;
+}
+
+export function builderError(settings: BuilderSettings, index?: SubtypeIndex) {
+  const integer = (num: number, max: number) => Number.isInteger(num) && num >= 1 && num <= max;
+  if (!integer(settings.minutes, 360)) return "Укажите время от 1 до 360 целых минут.";
+  if (!settings.allowed.length) return "Выберите номера для тренировки.";
+  for (const n of settings.allowed) {
+    if (index && !index.has(n)) return "Для №" + n + " нет доступных заданий. Измените выбор номеров.";
+    const filters = settings.subtypes[n];
+    if (index && filters?.some((key) => !index.get(n)?.has(key)))
+      return "Для №" + n + " один из выбранных подтипов недоступен. Измените фильтр.";
+    if (settings.distribution === "common" && !integer(settings.counts[n] ?? 1, 30))
+      return "Для №" + n + " введите целое число от 1 до 30.";
+  }
+  if (!integer(requestedCount(settings), 30)) return "На одного ученика можно выдать от 1 до 30 заданий.";
+  return "";
+}
 
 export function skills(t?: Label) {
   const values = t?.skills?.length
@@ -183,7 +254,7 @@ function diagnose(
   base: number | null,
   settings: Settings,
 ) {
-  const { goal, strategy, now } = settings;
+  const { goal = 80, strategy, now } = settings;
   const graded = past.filter((t) => t.score != null);
   const recent = graded.slice(-5);
   const latest = past.findLast((t) => t.score != null || !t.answered);
@@ -364,8 +435,14 @@ function rankNumber(
   index: number,
   used: Map<string, number>,
   families: Map<string, number>,
+  subtype = "",
+  direct: RecordItem[] = [],
 ) {
-  const d = diagnose(past, tasks, encountered, base, settings);
+  // Успех в другом подтипе с тем же общим навыком не закрывает ошибку в выбранном.
+  const targeted = direct.some((t) => t.score != null || !t.answered);
+  const d = diagnose(targeted ? direct : past, tasks, encountered, base, settings);
+  const numberTimes = targeted ? successfulTimes(past) : [];
+  if (d.ms == null && numberTimes.length >= 2) d.ms = median(numberTimes);
   const { extend, ...slot } = d;
   const reference = skills(d.old);
   const candidates = tasks.map(({ task, tags }) => {
@@ -420,8 +497,20 @@ function rankNumber(
   if (shift) [candidates[0], candidates[shift]] = [candidates[shift], candidates[0]];
   // При отсутствии нужного подтипа сохраняем альтернативу для ручного выбора,
   // но не позволяем ей вытеснять прямую проверку другого действия.
-  const priority = candidates[0].stage === "Смежная задача" ? Math.min(slot.priority, 15) : slot.priority;
-  return { n, ...slot, priority, candidates, stage: candidates[0].stage, minutes: candidates[0].minutes };
+  const priority =
+    candidates[0].stage === "Смежная задача" && !targeted
+      ? Math.min(slot.priority, 15)
+      : slot.priority + (targeted && slot.wrong ? (slot.last?.answered ? 60 : 8) : 0);
+  return {
+    n,
+    ...slot,
+    priority,
+    subtype,
+    targeted,
+    candidates,
+    stage: candidates[0].stage,
+    minutes: candidates[0].minutes,
+  };
 }
 
 type Slot = ReturnType<typeof rankNumber>;
@@ -521,42 +610,156 @@ function assign(ranked: Slot[], settings: Settings) {
   });
 }
 
+// Для запроса точного размера время — реальный таймер. Прогноз не должен
+// сокращать вариант. После каждой позиции приоритет того же подтипа снижаем:
+// даже при явных затруднениях оставляем место для других действий.
+function compose(ranked: Slot[], settings: Settings) {
+  const limit = requestedCount(settings);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 30) return [];
+  const queues = new Map<number, { slot: Slot; choice: Choice }[]>();
+  const numbers = [...new Set(settings.allowed)].sort((a, b) => a - b);
+  for (const n of numbers) {
+    const rows = ranked.filter((s) => s.n === n).map((slot) => ({ slot, index: 0, used: 0 }));
+    const taken = new Set<string>();
+    const queue: { slot: Slot; choice: Choice }[] = [];
+    // В очереди достаточно первых limit различных условий: остальные никогда
+    // не понадобятся даже при конфликте со всеми остальными позициями.
+    while (queue.length < limit) {
+      let best: (typeof rows)[number] | undefined;
+      let high = -Infinity;
+      for (const row of rows) {
+        const { slot } = row;
+        while (row.index < slot.candidates.length && taken.has(slot.candidates[row.index].task.exact))
+          row.index++;
+        const choice = slot.candidates[row.index];
+        if (!choice) continue;
+        const score = (slot.priority + 20) / (1 + row.used);
+        if (score > high) {
+          high = score;
+          best = row;
+        }
+      }
+      if (!best) break;
+      const choice = best.slot.candidates[best.index++];
+      best.used++;
+      taken.add(choice.task.exact);
+      queue.push({ slot: best.slot, choice });
+    }
+    queues.set(n, queue);
+  }
+
+  type Position = { n: number };
+  const requests: Position[] = [];
+  if (settings.distribution === "common") {
+    for (const n of numbers) {
+      const amount = settings.counts?.[n] ?? 1;
+      if (!Number.isInteger(amount) || amount < 1 || amount > 30) return [];
+      for (let i = 0; i < amount; i++) requests.push({ n });
+    }
+  } else {
+    // Квоты номеров зависят от истории конкретного ученика. При равной
+    // полезности первым попадёт ещё не представленный в работе номер.
+    const all = [...new Set(ranked.map((s) => s.n))];
+    const used = new Map<number, number>();
+    const taken = new Set<string>();
+    while (requests.length < limit) {
+      let best: { slot: Slot; choice: Choice } | undefined;
+      let high = -Infinity;
+      for (const n of all) {
+        const item = queues.get(n)!.find((x) => !taken.has(x.choice.task.exact));
+        if (!item) continue;
+        const score = (item.slot.priority + 20) / (1 + (used.get(n) ?? 0));
+        if (score > high) {
+          high = score;
+          best = item;
+        }
+      }
+      if (!best) break;
+      const n = best.slot.n;
+      requests.push({ n });
+      taken.add(best.choice.task.exact);
+      used.set(n, (used.get(n) ?? 0) + 1);
+    }
+  }
+
+  // Если одна копия встречается у нескольких номеров, перестановка должна
+  // сохранить и точные квоты, и уникальность текста во всём варианте.
+  const selected = distinct(
+    requests,
+    (step) => queues.get(step.n)!,
+    (x) => x.choice.task.exact,
+  );
+  return requests.flatMap((step) => {
+    const hit = selected.get(step);
+    if (!hit) return [];
+    const { slot, choice } = hit;
+    return [{ ...slot, stage: choice.stage, minutes: choice.minutes, candidates: [choice] }];
+  });
+}
+
 export function rankPractice(history: Classroom, exam: string, bank: Bank, settings: Settings) {
   const { people, typical } = collect(history, exam, bank, settings);
   const allowed = new Set(settings.allowed);
-  const byNumber = new Map<number, Prepared[]>();
+  const positions = new Map([...allowed].sort((a, b) => a - b).map((n, i) => [n, i]));
+  const groups = new Map<string, { n: number; subtype: string; pool: Prepared[] }>();
+  const names = new Map<string, string>();
   for (const t of bank.tasks) {
     if (t.legacy || !allowed.has(t.number)) continue;
-    if (!byNumber.has(t.number)) byNumber.set(t.number, []);
-    byNumber.get(t.number)!.push({ task: t, tags: skills(t) });
+    const subtype = settings.distribution ? subtypeOf(t) : "";
+    const filter = settings.subtypes?.[t.number];
+    if (filter?.length && !filter.includes(subtype)) continue;
+    const key = t.number + "|" + subtype;
+    if (!groups.has(key)) groups.set(key, { n: t.number, subtype, pool: [] });
+    groups.get(key)!.pool.push({ task: t, tags: skills(t) });
+    if (subtype && t.family) names.set(t.number + "|" + t.family, subtype);
   }
   const used = new Map<string, number>(),
     families = new Map<string, number>();
   return people.map(({ person, cells, seen, texts, templates, blocked, encountered }, index) => {
-    const ranked = [...byNumber].flatMap(([n, pool]) => {
+    const ranked = [...groups.values()].flatMap(({ n, subtype, pool }) => {
       const tasks = pool.filter(
         ({ task: x }) => !seen.has(x.id) && !blocked.has(x.id) && !texts.has(x.exact),
       );
-      return tasks.length
-        ? [
-            rankNumber(
-              n,
-              tasks,
-              cells.get(n) ?? [],
-              templates,
-              encountered.get(n) ?? new Set(),
-              typical.get(n) ?? null,
-              settings,
-              index,
-              used,
-              families,
-            ),
-          ]
+      if (!tasks.length) return [];
+      const past = cells.get(n) ?? [];
+      const direct = subtype
+        ? past.filter((t) => {
+            const label = t.passport;
+            return label && (subtypeOf(label) || names.get(n + "|" + label.family)) === subtype;
+          })
         : [];
+      return [
+        rankNumber(
+          n,
+          tasks,
+          past,
+          templates,
+          encountered.get(n) ?? new Set(),
+          typical.get(n) ?? null,
+          settings,
+          index,
+          used,
+          families,
+          subtype,
+          direct,
+        ),
+      ];
     });
-    const tie = (n: number) => (n + index + settings.seed) % 29;
-    ranked.sort((a, b) => b.priority - a.priority || tie(a.n) - tie(b.n) || a.n - b.n);
-    const assigned = assign(ranked, settings);
+    // При равном приоритете без истории чередуем все доступные номера,
+    // даже если учитель отметил лишь соседние №1 и №2.
+    const tie = (n: number) =>
+      settings.distribution
+        ? (positions.get(n)! + index + settings.seed) % positions.size
+        : (n + index + settings.seed) % 29;
+    ranked.sort(
+      (a, b) =>
+        b.priority - a.priority ||
+        tie(a.n) - tie(b.n) ||
+        a.n - b.n ||
+        b.candidates[0].fit - a.candidates[0].fit ||
+        a.candidates[0].task.code - b.candidates[0].task.code,
+    );
+    const assigned = settings.distribution ? compose(ranked, settings) : assign(ranked, settings);
     for (const slot of assigned) {
       const t = slot.candidates[0].task;
       used.set(t.exact, (used.get(t.exact) ?? 0) + 1);

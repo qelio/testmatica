@@ -1723,7 +1723,7 @@ export const assessment = {
     return api<{ items: TaskSummary[]; total: number; details: TaskFull[] | null }>(`${AS}/tasks?${qs}`);
   },
   examIndex: (scope: "mine" | "public") =>
-    api<Record<string, { count: number; skills: string[] }>>(`${AS}/tasks/exam-index?scope=${scope}`),
+    api<Record<string, { count: number; skills: string[]; families?: Record<string, number> }>>(`${AS}/tasks/exam-index?scope=${scope}`),
   task: (id: string) => api<TaskFull>(`${AS}/tasks/${id}`),
   create: (data: TaskInput) => api<TaskFull>(`${AS}/tasks`, { method: "POST", body: data }),
   update: (id: string, data: TaskInput) => api<TaskFull>(`${AS}/tasks/${id}`, { method: "PUT", body: data }),

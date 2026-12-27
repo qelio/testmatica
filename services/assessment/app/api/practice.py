@@ -14,9 +14,9 @@ from testmatica_common.plans import BASIC
 
 from .. import activity, views
 from ..deps import auth, classroom, db, plans, schedule
-from ..learning import identity
+from ..learning import identity, subtype
 from ..models import CODE, PUBLISHED, REMOVED, Assignment, Exam, ExamItem, Task, TaskProfile, Test, Topic
-from ..practice import PER_LEVEL, available, issued, ranked_tasks, revision
+from ..practice import available, issued, ranked_tasks, revision
 from ..schemas import AssignIn, QuizIn, QuizItemIn
 from .assignments import copy_of, stage_assignment
 from .quizzes import _apply
@@ -41,6 +41,7 @@ class Issue(BaseModel):
     kind: Literal["test", "homework"]
     lesson: UUID | None = None
     deadline: datetime | None = None
+    minutes: int | None = Field(default=None, ge=1, le=360, strict=True)
     monitoring: Literal["off", "screen", "optional", "required"] = "off"
     selections: list[Selection] = Field(min_length=1, max_length=100)
 
@@ -62,21 +63,21 @@ async def bank(exam_id: UUID, group: UUID, p=Depends(teacher), session=Depends(d
     history = await issued(session, p.user_id, members, exam)
     ranked = ranked_tasks(exam, p.user_id, history)
     query = (select(Task.id, Task.title, Task.number, Task.difficulty, Task.exam_item_ids, Task.type,
-                    Task.statement, Task.owner_id, Task.tags, Topic.title, ranked.c.rank, TaskProfile, Task.updated_at)
+                    Task.statement, Task.owner_id, Task.tags, Topic.title, ranked.c.rank, ranked.c.capacity, TaskProfile, Task.updated_at)
              .join(ranked, ranked.c.id == Task.id).outerjoin(Topic, Topic.id == Task.topic_id)
              .outerjoin(TaskProfile, (TaskProfile.task_id == Task.id) & (TaskProfile.item_id == Task.exam_item_ids[1]))
-             .where(or_(ranked.c.rank <= PER_LEVEL, Task.id.in_(history.recent))).order_by(Task.number))
+             .where(or_(ranked.c.rank <= ranked.c.capacity, Task.id.in_(history.recent))).order_by(Task.number))
     numbers = {item.id: item.number for item in exam.items}
     tasks, known = [], {}
     recent = set(history.recent)
-    for key, title, code, level, refs, kind, statement, owner, tags, topic, rank, profile, updated in await session.execute(query):
+    for key, title, code, level, refs, kind, statement, owner, tags, topic, rank, capacity, profile, updated in await session.execute(query):
         exact, family = identity(statement, tags)
         item = dict(id=key, number=numbers[refs[0]], code=code, level=level, kind=kind, exact=exact,
-                    family=family, tags=tags, topic=topic, skills=profile.skills if profile else [],
+                    family=family, subtype=subtype(tags), tags=tags, topic=topic, skills=profile.skills if profile else [],
                     source=profile.source if profile else "catalog")
         if key in recent:
             known[key] = item
-        if rank <= PER_LEVEL:
+        if rank <= capacity:
             tasks.append(dict(item, title=title, excerpt=statement[:450], mine=owner == p.user_id,
                               revision=revision(updated, refs[0], numbers[refs[0]])))
     visible = set(known) | {t["id"] for t in tasks}
@@ -109,6 +110,8 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
     # оставляем прежнее представление ключа без поля versions.
     # Старые запросы без прокторинга сохраняют прежнюю подпись после обновления.
     exclude = {"monitoring": True} if body.monitoring == "off" else {}
+    if body.minutes is None:
+        exclude["minutes"] = True
     if any(row.versions is not None for row in body.selections):
         payload = json.dumps(body.model_dump(mode="json", exclude=exclude), sort_keys=True)
     else:
@@ -156,8 +159,6 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
             raise ApiError(409, "already_issued", "Задание уже выдавалось. Обновите подбор")
         if len({texts[k] for k in row.tasks}) != len(row.tasks):
             raise ApiError(422, "duplicate_text", "В варианте нельзя повторять условие")
-        if len({tasks[k].exam_item_ids[0] for k in row.tasks}) != len(row.tasks):
-            raise ApiError(422, "duplicate_type", "В варианте нельзя повторять номер экзамена")
     for index, part in enumerate(parts):
         snapshots = []
         for n, row in enumerate(part):
@@ -166,6 +167,8 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
             if index == n == 0:
                 test.id = signature
             quiz = QuizIn(title=title, grade_level=body.grade, subject_id=exam.subject_id,
+                          time_mode="total" if body.minutes else "none",
+                          time_limit_s=60 * body.minutes if body.minutes else None,
                           subject_name=exam.subject_name, items=[
                               QuizItemIn(task_id=k, code_check="manual" if tasks[k].type == CODE
                                          and not tasks[k].tests else "after") for k in row.tasks])

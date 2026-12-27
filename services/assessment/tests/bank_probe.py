@@ -59,7 +59,10 @@ async def test_import_edition(client,fakes):
         assert result.is_success,result.text[:100]
         bank=result.json()["tasks"]
         tally=Counter(t["number"] for t in bank)
-        assert set(tally)==set(range(1,last+1))
+        assert tally == {n: 100 for n in range(1, last+1)}
+        expected_families = Counter((int(r["key"].split("-")[1]), r["family"].strip().lower())
+                                    for r in rows if r["key"].startswith(kind+"-"))
+        assert Counter((t["number"], t["subtype"]) for t in bank) == expected_families
         print(kind,len(bank),len(result.content),min(tally.values()))
         selections=[]
         for i,uid in enumerate(pupils):

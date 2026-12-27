@@ -1,5 +1,6 @@
-"""Локальная разметка условия и выбранных педагогом вложений."""
+"""Разметка условий. Вложения доступны только локальному обработчику."""
 import asyncio
+import hashlib
 import json
 import re
 
@@ -168,6 +169,55 @@ def refine(kind, number, text, values):
         elif re.search(r"в десятичн(?:ую|ой) систем", lower):
             values = [x for x in values if x != "перевод из десятичной системы"]
     return list(dict.fromkeys(explicit + values))[:3]
+
+
+# Не выдаём в сеть ссылки на вложения, контакты, идентификаторы и встроенные ключи.
+# Фильтр дополняет обязательную проверку публикации на каждом шаге.
+_PRIVATE = re.compile(
+    r"@|://|/api/|data:|www\.|<[^>]*\b(?:src|href)\s*=|"
+    r"\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|"
+    r"\b(?:пароль|токен|ответ|решение|ключ|ф[.]?и[.]?о[.]?)\s*[:=]|"
+    r"\b(?:api[_-]?key|token|password|bearer)\b|(?:\+7|\b8)(?:[ ()-]*\d){10}\b",
+    re.I,
+)
+
+
+def public_prompt(kind, number, statement):
+    """Замкнутый текстовый контракт. Ни файлов, ни адресов, ни произвольной схемы Ollama."""
+    skills = SKILLS.get((kind, number))
+    if not skills or len(skills) > 32:
+        return None
+    clean = re.sub(r"!?\[[^\]]*\]\([^)]*\)|https?://\S+", " ", statement, flags=re.I)
+    if _PRIVATE.search(clean):
+        return None
+    text, parts, payload = request(kind, number, clean)
+    if len(text.split()) < 4 or not 1 <= len(parts) <= 128:
+        return None
+    return dict(exam=kind, number=number, fragments=parts, choices=[*skills, UNKNOWN],
+                instruction=payload["messages"][0]["content"])
+
+
+def prompt_digest(prompt):
+    """Изменение условия, инструкции или порядка меток обесценивает прежние индексы."""
+    return hashlib.sha256(json.dumps(prompt, sort_keys=True).encode()).hexdigest()
+
+
+def verify_profile(prompt, indices, evidence):
+    """На устройстве результат переводится в номера. За пределами словаря нет свободного ввода."""
+    choices, parts = prompt["choices"], prompt["fragments"]
+    if (type(evidence) is not int or not 1 <= evidence <= len(parts)
+            or not isinstance(indices, list) or not 1 <= len(indices) <= 3
+            or any(type(i) is not int or not 1 <= i <= len(choices) for i in indices)
+            or len(set(indices)) != len(indices)):
+        return []
+    selected = [choices[i-1] for i in indices]
+    if UNKNOWN in selected:
+        return []
+    kind, number = prompt["exam"], prompt["number"]
+    text = "\n".join(parts)
+    verified = refine(kind, number, text, selected)
+    result = enrich(kind, number, text, dict(skills=verified, evidence=parts[evidence-1]))
+    return [s for s in result["skills"] if s in SKILLS[kind, number]][:3]
 
 
 async def _visual_check(client, image, kind):

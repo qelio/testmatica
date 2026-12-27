@@ -1,19 +1,22 @@
 "use client";
-import { PracticeDirectory } from "./practice";
+import { useRouter } from "next/navigation";
+import { followUp, examUrl } from "./exam-links";
 import { ResultPane, type ResultCell, type Repeat } from "./practice-results";
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, ClipboardList, RotateCw, UsersRound } from "lucide-react";
-import { api, assessment, classroom } from "@/lib/api";
+import { api, assessment } from "@/lib/api";
 import { fmtDateTime } from "@/lib/dates";
 import { studentStatus, KIND_LABELS } from "@/lib/assignments";
 import { useLoad } from "@/lib/hooks";
 import { Badge } from "@/components/ui";
 import { Pager } from "@/components/pager";
-import { box, button, field, picked } from "./types";
+import { box, button } from "./types";
 
 export type TrainingBatch = {
   results?: ResultCell[];
+  minutes?: number | null;
+  counts?: number[];
   id: string;
   exam: string | null;
   exam_id: string;
@@ -60,10 +63,24 @@ function HistoryRows({
         </button>
       </p>
     );
-  if (!data) return <p>Загружаем выданные тренировки…</p>;
+  if (!data) return <p>Загружаем работы…</p>;
   return (
     <>
-      <BatchList repeat={repeat} batches={data.slice(0, pageSize)} />
+      {data.length || page ? (
+        <BatchList repeat={repeat} batches={data.slice(0, pageSize)} />
+      ) : (
+        <section className={box + " flex flex-wrap items-center justify-between gap-3 p-4"}>
+          <div>
+            <p className="font-semibold">Пока нет работ по выбранным условиям</p>
+            <p className="mt-1 text-fg-soft">
+              Выберите номера и время. Для каждого ученика подберём новые задания.
+            </p>
+          </div>
+          <Link className={button} href={examUrl("practice", group, exam)}>
+            Создать работу →
+          </Link>
+        </section>
+      )}
       <Pager page={page} hasNext={data.length > pageSize} onPage={move} />
     </>
   );
@@ -112,6 +129,11 @@ export function BatchList({
                   </h3>
                   <span className="text-[11px] text-fg-soft">
                     {fmtDateTime(b.created_at)} · {KIND_LABELS[b.kind]}
+                    {b.minutes ? " · " + b.minutes + " мин" : ""}
+                    {b.counts?.length
+                      ? " · Заданий " +
+                        (b.counts.length === 1 ? b.counts[0] : b.counts[0] + "–" + b.counts.at(-1))
+                      : ""}
                   </span>
                 </div>
               </div>
@@ -190,7 +212,7 @@ export function BatchList({
                   href={"/dashboard/exams?view=practice&examId=" + b.exam_id + "&groupId=" + b.group_id}
                 >
                   <RotateCw size={13} />
-                  Новая тренировка по результатам
+                  Создать работу по результатам
                 </Link>
               )}
             </div>
@@ -201,84 +223,29 @@ export function BatchList({
   );
 }
 
-export function TrainingHistory() {
-  const [follow, setFollow] = useState<Repeat | null>(null);
-  const [page, move] = useState(0),
-    [group, pick] = useState(""),
-    [exam, choose] = useState("");
-  const options = useLoad(() => Promise.all([classroom.groups(), assessment.exams()]));
-  if (follow)
-    return (
-      <>
-        <button className={button} onClick={() => setFollow(null)}>
-          ← К выданным работам
-        </button>
-        <PracticeDirectory groupId={follow.group} examId={follow.exam} repeat={follow} />
-      </>
-    );
+export function TrainingHistory({ group, exam }: { group: string; exam: string }) {
+  const [page, move] = useState(0);
+  const router = useRouter();
   return (
-    <>
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-base font-semibold">Выданные тренировки</h2>
-        <select
-          value={group}
-          className={field}
-          aria-label="Группа"
-          onChange={(e) => {
-            pick(e.target.value);
-            move(0);
-          }}
-        >
-          <option value="">Все группы</option>
-          {options.data?.[0].map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.title}
-            </option>
-          ))}
-        </select>
-        <select
-          value={exam}
-          className={field}
-          aria-label="Экзамен"
-          onChange={(e) => {
-            choose(e.target.value);
-            move(0);
-          }}
-        >
-          <option value="">Все экзамены</option>
-          {options.data?.[1].map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.title}
-            </option>
-          ))}
-        </select>
-        <Link href="/dashboard/exams?view=practice" className={picked}>
-          Новая тренировка
-        </Link>
-      </header>
-      {options.error && (
-        <p role="alert">
-          Фильтры недоступны.{" "}
-          <button className={button} onClick={options.reload}>
-            Повторить
-          </button>
-        </p>
-      )}
-      <HistoryRows
-        repeat={setFollow}
-        key={group + "|" + exam + "|" + page}
-        group={group}
-        exam={exam}
-        page={page}
-        move={move}
-      />
-    </>
+    <HistoryRows
+      repeat={(r) => router.push(followUp(r.group, r.exam, r.number, r.students))}
+      key={group + "|" + exam + "|" + page}
+      group={group}
+      exam={exam}
+      page={page}
+      move={move}
+    />
   );
 }
 
 function Mine({ page, move }: { page: number; move: (n: number) => void }) {
   const { data, error, reload } = useLoad(() =>
-    assessment.assignments("student", { modules: false, exam: true, offset: page * pageSize, limit: pageSize + 1 }),
+    assessment.assignments("student", {
+      modules: false,
+      exam: true,
+      offset: page * pageSize,
+      limit: pageSize + 1,
+    }),
   );
   if (error)
     return (
@@ -308,7 +275,7 @@ function Mine({ page, move }: { page: number; move: (n: number) => void }) {
   );
 }
 
-export function MyTraining({embedded=false}:{embedded?:boolean}={}) {
+export function MyTraining({ embedded = false }: { embedded?: boolean } = {}) {
   const [page, move] = useState(0);
   return (
     <>
@@ -330,7 +297,9 @@ type TrainingItem = {
 export function StudentTrainings({ items, demo = false }: { items: TrainingItem[]; demo?: boolean }) {
   return (
     <section className={box + " divide-y divide-line"}>
-      {!items.length && <p className="p-4">Здесь появятся варианты и тренировки ЕГЭ и ОГЭ, которые назначит педагог.</p>}
+      {!items.length && (
+        <p className="p-4">Здесь появятся варианты и тренировки ЕГЭ и ОГЭ, которые назначит педагог.</p>
+      )}
       {items.map((a) => {
         const content = (
           <>
@@ -362,7 +331,11 @@ export function StudentTrainings({ items, demo = false }: { items: TrainingItem[
             {content}
           </div>
         ) : (
-          <Link key={a.id} href={"/dashboard/assignments/" + a.id+"?exam=1"} className={style + " hover:bg-muted"}>
+          <Link
+            key={a.id}
+            href={"/dashboard/assignments/" + a.id + "?exam=1"}
+            className={style + " hover:bg-muted"}
+          >
             {content}
             <ChevronRight size={14} />
           </Link>

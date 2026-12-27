@@ -247,6 +247,7 @@ async def learning_history(viewer: UUID, teacher: bool, student: UUID | None = N
                               Submission.student_id == student,
                               Submission.context_id.in_([t.id for t, _, _ in rows]))
                        .order_by(Submission.created_at, Submission.id))}
+    labels = await learning.previous_subtypes(session, (t.learning for t, _, _ in rows), viewer) if teacher else {}
     peers = await learning.peer_stats(session, rows, student) if teacher and not attempt else {}
     result = []
     for t, a, variant in rows:
@@ -263,6 +264,9 @@ async def learning_history(viewer: UUID, teacher: bool, student: UUID | None = N
                               number=tag.get("number"), files=files or 0, correct=correct,
                               credit=learning.credit(status, score) if visible and t.checked else None,
                               marked=marked if visible and t.checked else None, answered=status is not None, **state.get("saves", {}).get(k, {})))
+            passport = tag.get("passport", {})
+            if teacher and (name := passport.get("subtype") or labels.get((k, passport.get("family")))):
+                items[-1]["subtype"] = name
             if peer := peers.get((a.id, t.number, k)):
                 items[-1]["peers"] = peer
         result.append(dict(id=t.id, assignment=a.id, name=a.title, kind=a.kind, variant=variant,
@@ -311,6 +315,7 @@ async def learning_classes(viewer: UUID, group: UUID | None = None,
                       .where(Attempt.assignment_id.in_(works.keys()), Attempt.status == SUBMITTED)
                       .order_by(Attempt.submitted_at, Attempt.id))
     rows = (await session.execute(attempts_query)).all()
+    labels = await learning.previous_subtypes(session, (row.learning for row in rows), viewer)
     missing = {UUID(k) for row in rows if "tags" not in (row.learning or {}) for k in row.task_order}
     tags = await learning.tags(session, missing) if missing else {}
     answers = (select(Submission.context_id, Submission.task_id, Submission.status, Submission.score,
@@ -346,7 +351,10 @@ async def learning_classes(viewer: UUID, group: UUID | None = None,
                               answered=(row.id, key) in latest, ms=duration[key] or None,
                               position=order.get(key), returns=visits[key]-1 if visits[key] else None))
             if "passport" in tag:
-                tasks[-1]["passport"] = tag["passport"]
+                passport = tag["passport"]
+                if name := labels.get((key, passport.get("family"))):
+                    passport = dict(passport, subtype=name)
+                tasks[-1]["passport"] = passport
         if tasks:
             results.append(dict(id=row.id, student=row.student_id, assignment=row.assignment_id,
                                 at=row.submitted_at, started=row.started_at, size=len(row.task_order),

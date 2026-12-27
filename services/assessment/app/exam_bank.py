@@ -106,5 +106,24 @@ async def index(session: AsyncSession, owner: UUID | None):
         .outerjoin(p, (p.task_id == links.c.id) & (p.item_id == links.c.item))
         .group_by(links.c.item)
     )
-    return {str(item): {"count": count, "skills": sorted({x for row in groups if row for x in row})}
-            for item, count, groups in result}
+    entries = {
+        str(item): {"count": count, "skills": sorted({x for row in groups if row for x in row}), "families": {}}
+        for item, count, groups in result
+    }
+    if not entries:
+        return entries
+    # Разворачиваем только теги доступных задач отдельно от навыков, чтобы несколько
+    # тегов одного условия не завышали общий счётчик номера.
+    prefix = "шаблон:"
+    tag = func.unnest(Task.tags).column_valued("tag", joins_implicitly=True)
+    families = (
+        select(links.c.item, tag, func.count(func.distinct(links.c.id)))
+        .select_from(links.join(Task, Task.id == links.c.id))
+        .where(tag.like(prefix + "%"))
+        .group_by(links.c.item, tag)
+    )
+    for item, label, count in await session.execute(families):
+        family = label[len(prefix):]
+        if family.strip() and str(item) in entries:
+            entries[str(item)]["families"][family] = count
+    return entries

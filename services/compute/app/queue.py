@@ -8,7 +8,7 @@ from testmatica_common.errors import ApiError
 
 from .config import settings
 from .deps import db, outbox
-from .models import Batch, Choice, Device, Sample, Unit
+from .models import Batch, Choice, Device, ProfileJob, Sample, Unit
 
 
 def now():
@@ -49,6 +49,7 @@ async def close(event, session):
 
 async def cleanup():
     async with db.sessionmaker() as s, s.begin():
+        await s.execute(delete(ProfileJob).where(ProfileJob.expires <= now()))
         await s.execute(update(Batch).where(Batch.expires <= now(), Batch.state == "open").values(state="expired"))
         expired = select(Batch.id).where(Batch.expires <= now())
         await s.execute(delete(Choice).where(Choice.batch.in_(expired)))
@@ -69,6 +70,9 @@ async def release(s, device_id, batch=None):
     stmt = update(Unit).where(Unit.device == device_id, Unit.finished.is_(None))
     if batch:
         stmt = stmt.where(Unit.batch == batch)
+    elif settings.task_profile_compute:
+        await s.execute(update(ProfileJob).where(ProfileJob.device == device_id)
+                        .values(device=None, token=None, until=None))
     await s.execute(stmt.values(device=None, token=None, until=None))
 
 

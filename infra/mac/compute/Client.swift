@@ -106,6 +106,16 @@ final class LocalEngine {
     throw Failure.engine
   }
 
+  func profile(_ job: ProfileJob) async throws -> Object {
+    guard process?.isRunning == true else { throw Failure.engine }
+    let answer = try await Network.send(host + "/api/chat", job.input(), timeout: 150)
+    guard let result = try JSONSerialization.jsonObject(with: answer) as? Object,
+      result["done_reason"] as? String == "stop",
+      let content = (result["message"] as? Object)?["content"] as? String
+    else { throw Failure.invalid }
+    return try job.submission(Data(content.utf8))
+  }
+
   func infer(_ data: Data) async throws -> String {
     guard process?.isRunning == true,
       let obj = try JSONSerialization.jsonObject(with: data) as? Object,
@@ -185,6 +195,7 @@ struct Lease: Decodable {
 struct Signal: Decodable {
   let name: String
   let network, paused: Bool
+  let profiles: Bool?
 }
 
 @MainActor
@@ -194,6 +205,11 @@ final class Agent: ObservableObject {
   @Published var status = "Ожидание подключения"
   @Published var offers: [Offer] = []
   @Published var current: Lease?
+  @Published var profileAuto = UserDefaults.standard.bool(forKey: origin + ".profileAuto") {
+    didSet { UserDefaults.standard.set(profileAuto, forKey: origin + ".profileAuto") }
+  }
+  var profileToken: UUID?
+  var profileRetry = Date.distantPast
   @Published var preparing = false
   @Published var ready = UserDefaults.standard.bool(forKey: "modelReady") {
     didSet { UserDefaults.standard.set(ready, forKey: "modelReady") }
@@ -232,6 +248,7 @@ final class Agent: ObservableObject {
     secret = nil
     auto = false
     shared = false
+    profileAuto = false
     offers = []
     connected = nil
     status = "Компьютер отключён"
@@ -241,6 +258,7 @@ final class Agent: ObservableObject {
       if secret == nil {
         auto = false
         shared = false
+        profileAuto = false
         secret = try Keys.create()
       }
       NSWorkspace.shared.open(URL(string: origin + "/dashboard/compute-devices#" + fingerprint)!)
@@ -278,7 +296,12 @@ final class Agent: ObservableObject {
   func release(_ lease: Lease) async {
     _ = try? await call("units/" + lease.unit + "/release", ["token": lease.token])
   }
+  func releaseProfile(_ token: UUID) async {
+    _ = try? await call("profiles/release", ["token": token.uuidString])
+  }
   func cancelWork() {
+    if let token = profileToken { Task { await releaseProfile(token) } }
+    profileToken = nil
     if let lease = current { Task { await release(lease) } }
     work?.cancel()
     current = nil
@@ -290,9 +313,10 @@ final class Agent: ObservableObject {
     defer { checking = false }
     do {
       let bytes = try await call(
-        "heartbeat", ["chip": chip, "ram": memory, "version": "0.8.1", "auto": auto])
+        "heartbeat", ["chip": chip, "ram": memory, "version": "0.9.0", "auto": auto])
       let signal = try JSONDecoder().decode(Signal.self, from: bytes)
       connected = signal
+      if signal.profiles != true && profileToken != nil { cancelWork() }
       if signal.paused || suspended {
         if !preparing { cancelWork() }
         status = "Пауза"
@@ -312,6 +336,10 @@ final class Agent: ObservableObject {
       let data = try await call("claim?automatic=" + mode, [:])
       guard let lease = try JSONDecoder().decode(Lease?.self, from: data) else {
         status = "Ожидание заявок"
+        // Сначала личные заявки. Паспорта обрабатываем только по отдельному выбору владельца Mac.
+        if profileAuto && signal.profiles == true && !suspended && Date() >= profileRetry {
+          await claimProfile()
+        }
         return
       }
       // Пока шёл запрос, человек мог выключить автоприём или поставить Mac на паузу.
@@ -330,6 +358,46 @@ final class Agent: ObservableObject {
       status = "Подтвердите подключение в браузере или проверьте доступ"
     } catch { status = "Нет связи с очередью" }
   }
+  func claimProfile() async {
+    do {
+      let data = try await call("profiles/claim", [:])
+      guard let job = try JSONDecoder().decode(ProfileJob?.self, from: data) else { return }
+      guard !suspended, profileAuto, secret != nil, !working, !preparing else {
+        await releaseProfile(job.token)
+        return
+      }
+      profileToken = job.token
+      working = true
+      work = Task {
+        defer {
+          profileToken = nil
+          working = false
+          lastUse = Date()
+        }
+        do {
+          try Task.checkCancellation()
+          status = "Паспорт задачи · " + job.title
+          try await engine.start(download: false)
+          try Task.checkCancellation()
+          let answer = try await engine.profile(job)
+          try Task.checkCancellation()
+          _ = try await call("profiles/submit", answer)
+          if !Task.isCancelled { status = "Паспорт · " + job.title + " · результат отправлен" }
+        } catch {
+          engine.stop()
+          if !Task.isCancelled {
+            await releaseProfile(job.token)
+            profileRetry = Date().addingTimeInterval(60)
+            status = "Паспорт не обработан · повтор через минуту"
+          }
+        }
+      }
+    } catch {
+      profileRetry = Date().addingTimeInterval(60)
+      status = "Очередь паспортов временно недоступна"
+    }
+  }
+
   func process(_ lease: Lease) async {
     defer {
       current = nil
