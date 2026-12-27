@@ -14,7 +14,7 @@ from testmatica_common.logging import configure_logging
 from . import inference, numeric, orders, verdicts
 from .config import MAC_MODEL, settings
 from .deps import assessment, db, identity, outbox
-from .models import Estimate, GpuLease, Job, Order, Rule, TaskReport
+from .models import Estimate, GpuLease, Item, Job, Order, Rule, TaskReport
 
 log = logging.getLogger(__name__)
 
@@ -146,6 +146,17 @@ async def save_task(s, order, job, tid, risk, details):
         order.status = "completed"
         order.expires_at = now + timedelta(days=90)
         await outbox.event(s, "proctoring.order.completed", {"order_id": str(order.id)})
+        # Публикуем только признаки разрешённых инструментов после завершения всего заказа.
+        from .recognition import study_tools
+        for row, consent in await s.execute(select(TaskReport, Item.consent_id).join(
+                Item, (Item.order_id == TaskReport.order_id) & (Item.attempt_id == TaskReport.attempt_id))
+                .where(TaskReport.order_id == order.id, TaskReport.details["learning"].as_boolean().is_(True))):
+            if not row.details.get("learning"):
+                continue
+            tools = study_tools(row.details, archive=True)
+            if tools:
+                await outbox.command(s, "analytics.techniques", "proctoring.technique.record",
+                    dict(attempt=str(row.attempt_id), task=str(row.task_id), consent=str(consent), tools=tools))
 
 
 async def once(mac_order=None, transport=None):

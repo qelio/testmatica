@@ -33,7 +33,10 @@ async def test_catalog_and_task_tags(client):
     exams = await catalog(client, teacher)
     ege = exams["ЕГЭ · Информатика"]
     assert ege["kind"] == "ege" and len(ege["items"]) == 27 and ege["items"][1]["title"] == "Таблицы истинности"
-    assert len(exams["ОГЭ · Информатика"]["items"]) == 15
+    assert ege["items"][11]["title"] == "Машина Тьюринга"
+    oge = exams["ОГЭ · Информатика"]["items"]
+    assert [i["number"] for i in oge] == list(range(1, 17))
+    assert [i["title"] for i in oge[-2:]] == ["Алгоритм для Робота", "Программирование"]
 
     task = await make_task(client, teacher, CHOICE, ege["items"][1], exams["ОГЭ · Информатика"]["items"][2])
     assert [e["label"] for e in task["exam_items"]] == ["ЕГЭ №2", "ОГЭ №3"]
@@ -137,3 +140,47 @@ async def test_group_board(client, fakes):
     assert (await client.get("/exam-board", params=params, headers=bearer(teacher))).json()["rows"][0]["done"] is True
     # Чужая группа.
     assert (await client.get("/exam-board", params=params, headers=bearer(uuid4()))).status_code == 404
+
+
+async def test_align_informatics(client):
+    from uuid import UUID
+    from sqlalchemy import select
+    from app.models import ExamItem, ExamMark, Task, TaskProfile
+    from scripts.align_informatics import align
+
+    teacher = uuid4()
+    exams = await catalog(client, teacher)
+    oge = exams["ОГЭ · Информатика"]["items"]
+    ege = exams["ЕГЭ · Информатика"]["items"]
+    task = await make_task(client, teacher, CODE, oge[14], ege[4])
+    robot = await make_task(client, teacher, CODE, oge[14])
+    rid = UUID(robot["id"])
+    tid, original, other = UUID(task["id"]), UUID(oge[14]["id"]), UUID(ege[4]["id"])
+    async with db.sessionmaker() as s, s.begin():
+        entry = await s.get(Task, rid)
+        entry.type = "long"
+        entry.statement = "Прикрепите решение"
+        await s.delete(await s.get(ExamItem, UUID(oge[15]["id"])))
+        item = await s.get(ExamItem, original)
+        item.title = "Алгоритм для Робота или программа"
+        s.add(ExamMark(teacher_id=teacher, target_type="student", target_id=uuid4(), item_id=original, note="История"))
+        (await s.get(ExamItem, UUID(ege[11]["id"]))).title = "Исполнитель Редактор"
+        revision = (await s.get(TaskProfile, (tid, other))).revision
+    async with db.sessionmaker() as s, s.begin():
+        assert (await align(s))["Пропущено из-за неоднозначного типа ответа"] == 1
+        (await s.get(Task, rid)).statement = "Исполнитель Робот умеет перемещаться по лабиринту. Опишите алгоритм."
+        await s.flush()
+        assert sum((await align(s)).values()) == 4
+        assert original in (await s.get(Task, tid)).exam_item_ids
+        await align(s, apply=True)
+        await s.flush()
+        assert not await align(s, apply=True)
+    async with db.sessionmaker() as s:
+        new = await s.scalar(select(ExamItem.id).where(ExamItem.exam_id == UUID(exams["ОГЭ · Информатика"]["id"]),
+                                                     ExamItem.number == 16))
+        assert (await s.get(Task, rid)).exam_item_ids == [original]
+        assert set((await s.get(Task, tid)).exam_item_ids) == {other, new}
+        assert (await s.get(TaskProfile, (tid, other))).revision == revision
+        assert await s.get(TaskProfile, (tid, new))
+        assert not await s.get(TaskProfile, (tid, original))
+        assert await s.scalar(select(ExamMark.note).where(ExamMark.item_id == original)) == "История"

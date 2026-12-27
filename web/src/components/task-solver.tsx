@@ -1,4 +1,5 @@
 "use client";
+import { moduleShortAnswer, moduleTaskCard } from "./module-steps";
 
 import { AdSlot } from "@/components/rsya";
 
@@ -367,7 +368,7 @@ function Solver({
         )}
         {task.type === "short" && (
           // Короткий ответ — поле и кнопка в одну строку с отступом.
-          <div className={singleCard ? "grid gap-3 sm:grid-cols-[1fr_auto]" : "flex flex-wrap items-center gap-3"}>
+          <div className={singleCard ? moduleShortAnswer : "flex flex-wrap items-center gap-3"}>
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -472,7 +473,7 @@ function Solver({
   if (singleCard) {
     return (
       <div className="tm-side-row">
-      <section className="tm-card grid w-full grid-cols-1 gap-4 rounded-2xl border border-line bg-surface p-4 [overflow-wrap:anywhere] sm:p-6">
+      <section className={moduleTaskCard}>
         {header}
         {beforeStatement}
         <Markdown text={task.statement} compact />

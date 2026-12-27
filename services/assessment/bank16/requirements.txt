@@ -1,0 +1,7 @@
+# Для автономной сборки и проверок редакции, не для рабочего API.
+openpyxl==3.1.5
+python-docx==1.2.0
+pillow==13.0.0
+requests==2.34.2
+pytest==9.2.0
+pytest-asyncio>=1.2,<2

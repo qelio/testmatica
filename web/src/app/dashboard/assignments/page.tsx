@@ -1,5 +1,8 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { MyTraining } from "@/components/learning/practice-history";
+import { button, picked } from "@/components/learning/types";
 import { AdList } from "@/components/rsya";
 
 import Link from "next/link";
@@ -24,9 +27,9 @@ export default function AssignmentsPage() {
 }
 
 function Assignments() {
-  const { user } = useAuth();
+  const { user, activeRole } = useAuth();
   if (!user) return <Spinner />;
-  const teacher = user.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin");
+  const teacher = activeRole !== "student" && user.roles.some((r) => r === "teacher" || r === "moderator" || r === "admin");
   return teacher ? <TeacherView /> : <StudentView />;
 }
 
@@ -35,7 +38,10 @@ function TeacherView() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Назначение тестов</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link href="/dashboard/exams?view=training" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-brand-text hover:bg-muted">
+            Тренировки ЕГЭ и ОГЭ
+          </Link>
           <Link href="/dashboard/tests" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
             Мои тесты
           </Link>
@@ -57,7 +63,7 @@ function Given() {
   const [page, setPage] = useState(0);
   // Постранично и с фильтрами на сервере: работ бывает много, а каждая — со сводкой по ученикам.
   const list = useLoad(
-    () => assessment.assignments("teacher", { modules:false, grade_level: grade, target_id: target, offset: page * PAGE, limit: PAGE + 1 }),
+    () => assessment.assignments("teacher", { modules:false, practice:false, grade_level: grade, target_id: target, offset: page * PAGE, limit: PAGE + 1 }),
     [grade, target, page],
   );
   const targets = useLoad(() => assessment.assignmentTargets(), []);
@@ -124,10 +130,23 @@ function Given() {
 }
 
 function StudentView() {
-  const list = useLoad(() => assessment.assignments("student",{modules:false}), []);
+  const exam = useSearchParams().get("exam")==="1";
+  return <div className="mx-auto max-w-4xl space-y-4">
+    <h1 className="text-2xl font-semibold tracking-tight">Назначенные тесты</h1>
+    <nav className="flex flex-wrap items-center gap-2 text-xs" aria-label="Разделы назначений">
+      <Link aria-current={!exam?"page":undefined} className={exam?button:picked} href="/dashboard/assignments">Обычные тесты и ДЗ</Link>
+      <Link aria-current={exam?"page":undefined} className={exam?picked:button} href="/dashboard/assignments?exam=1">ЕГЭ и ОГЭ</Link>
+      {exam && <Link className="ml-auto font-medium text-brand-text" href="/dashboard/exams?view=student">Решения и прогноз ↗</Link>}
+    </nav>
+    {exam?<div className="space-y-3 text-xs"><MyTraining embedded/></div>:<Ordinary/>}
+  </div>;
+}
+
+function Ordinary(){
+  const [page,move]=useState(0);
+  const list = useLoad(() => assessment.assignments("student",{modules:false, exam:false, offset:page*PAGE, limit:PAGE+1}), [page]);
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight">Назначенные тесты</h1>
+    <div className="space-y-3">
       {list.error && <Alert>{list.error}</Alert>}
       {!list.data ? (
         !list.error && <Spinner />
@@ -135,7 +154,7 @@ function StudentView() {
         <EmptyState title="Тестов пока нет" text="Когда педагог назначит тест или ДЗ, он появится здесь." />
       ) : (
         <ul className="space-y-2">
-          <AdList after={3}>{list.data.map((a) => {
+          <AdList after={3}>{list.data.slice(0,PAGE).map((a) => {
             const st = studentStatus(a, a.students[0]);
             return (
               <li key={a.id}>
@@ -162,6 +181,7 @@ function StudentView() {
           })}</AdList>
         </ul>
       )}
+      {list.data && <Pager page={page} hasNext={list.data.length>PAGE} onPage={move}/>}
     </div>
   );
 }

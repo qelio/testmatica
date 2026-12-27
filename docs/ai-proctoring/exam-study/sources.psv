@@ -1,0 +1,272 @@
+номер|категория|семейство|счётчик|получено|ссылка
+ЕГЭ №1|358|Разрешение неоднозначности по связям соседей|52|52|https://inf-ege.sdamgia.ru/test?filter=all&category_id=358
+ЕГЭ №1|357|Однозначное восстановление вершин|35|35|https://inf-ege.sdamgia.ru/test?filter=all&category_id=357
+ЕГЭ №2|352|Столбцы с пропусками и ограничениями на строки|82|82|https://inf-ege.sdamgia.ru/test?filter=all&category_id=352
+ЕГЭ №3|424|Сведение данных нескольких листов|66|66|https://inf-ege.sdamgia.ru/test?filter=all&category_id=424
+ЕГЭ №4|369|Код при наличии незанятых комбинаций|23|23|https://inf-ege.sdamgia.ru/test?filter=all&category_id=369
+ЕГЭ №4|232|Подбор кодовых слов для передачи|75|75|https://inf-ege.sdamgia.ru/test?filter=all&category_id=232
+ЕГЭ №5|427|Изменение разрядов произвольного основания|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=427
+ЕГЭ №5|362|Построение двоичной записи по правилу|57|57|https://inf-ege.sdamgia.ru/test?filter=all&category_id=362
+ЕГЭ №6|316|Траектория и множество точек|58|58|https://inf-ege.sdamgia.ru/test?filter=all&category_id=316
+ЕГЭ №7|425|Объём текстового документа|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=425
+ЕГЭ №7|374|Звук и пропускная способность|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=374
+ЕГЭ №7|229|Параметры цифрового звука|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=229
+ЕГЭ №7|250|Растр, палитра и канал связи|51|51|https://inf-ege.sdamgia.ru/test?filter=all&category_id=250
+ЕГЭ №8|395|Числовые записи и комбинации символов|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=395
+ЕГЭ №8|379|Слова с ограничениями на состав|49|49|https://inf-ege.sdamgia.ru/test?filter=all&category_id=379
+ЕГЭ №8|243|Позиция в упорядоченном списке|61|61|https://inf-ege.sdamgia.ru/test?filter=all&category_id=243
+ЕГЭ №9|406|Свойства набора значений в строке|56|56|https://inf-ege.sdamgia.ru/test?filter=all&category_id=406
+ЕГЭ №10|410|Поиск совпадений в документе|58|58|https://inf-ege.sdamgia.ru/test?filter=all&category_id=410
+ЕГЭ №11|350|Полезная часть записи и служебные поля|67|67|https://inf-ege.sdamgia.ru/test?filter=all&category_id=350
+ЕГЭ №11|266|Параметры идентификатора|47|47|https://inf-ege.sdamgia.ru/test?filter=all&category_id=266
+ЕГЭ №12|426|Прямой или обратный анализ ленты|44|44|https://inf-ege.sdamgia.ru/test?filter=all&category_id=426
+ЕГЭ №13|348|Подсчёт допустимых адресов|19|19|https://inf-ege.sdamgia.ru/test?filter=all&category_id=348
+ЕГЭ №13|253|Получение сетевой части адреса|34|34|https://inf-ege.sdamgia.ru/test?filter=all&category_id=253
+ЕГЭ №13|254|Восстановление длины префикса|37|37|https://inf-ege.sdamgia.ru/test?filter=all&category_id=254
+ЕГЭ №14|274|Связанные неизвестные в разных основаниях|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=274
+ЕГЭ №14|239|Одно неизвестное в разных основаниях|10|10|https://inf-ege.sdamgia.ru/test?filter=all&category_id=239
+ЕГЭ №14|220|Операции внутри одного основания|33|33|https://inf-ege.sdamgia.ru/test?filter=all&category_id=220
+ЕГЭ №14|247|Арифметика и свойства записи результата|58|58|https://inf-ege.sdamgia.ru/test?filter=all&category_id=247
+ЕГЭ №15|418|Параметр в битовой операции|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=418
+ЕГЭ №15|419|Логика на интервалах прямой|39|39|https://inf-ege.sdamgia.ru/test?filter=all&category_id=419
+ЕГЭ №15|233|Условие на пару переменных|43|43|https://inf-ege.sdamgia.ru/test?filter=all&category_id=233
+ЕГЭ №15|234|Прочие ограничения на параметр|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=234
+ЕГЭ №16|214|Значение рекурсивного вызова|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=214
+ЕГЭ №16|275|Зависимость от нескольких членов|59|59|https://inf-ege.sdamgia.ru/test?filter=all&category_id=275
+ЕГЭ №16|209|Зависимость от предыдущего члена|29|29|https://inf-ege.sdamgia.ru/test?filter=all&category_id=209
+ЕГЭ №17|423|Статистика пар, троек и четвёрок|89|89|https://inf-ege.sdamgia.ru/test?filter=all&category_id=423
+ЕГЭ №18|412|Оптимизация пути по клеткам|70|69|https://inf-ege.sdamgia.ru/test?filter=all&category_id=412
+ЕГЭ №19|407|Первый ход с одним счётчиком|55|55|https://inf-ege.sdamgia.ru/test?filter=all&category_id=407
+ЕГЭ №19|420|Первый ход с парой счётчиков|28|28|https://inf-ege.sdamgia.ru/test?filter=all&category_id=420
+ЕГЭ №20|408|Гарантия выигрыша в игре с одной кучей|60|60|https://inf-ege.sdamgia.ru/test?filter=all&category_id=408
+ЕГЭ №20|421|Гарантия выигрыша в игре с двумя кучами|26|26|https://inf-ege.sdamgia.ru/test?filter=all&category_id=421
+ЕГЭ №21|409|Ответная стратегия с одним счётчиком|60|60|https://inf-ege.sdamgia.ru/test?filter=all&category_id=409
+ЕГЭ №21|422|Ответная стратегия с парой счётчиков|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=422
+ЕГЭ №22|215|Временная модель зависимых процессов|85|85|https://inf-ege.sdamgia.ru/test?filter=all&category_id=215
+ЕГЭ №23|277|Путь через контрольное состояние|32|32|https://inf-ege.sdamgia.ru/test?filter=all&category_id=277
+ЕГЭ №23|217|Исключение состояния при подсчёте|15|15|https://inf-ege.sdamgia.ru/test?filter=all&category_id=217
+ЕГЭ №23|183|Совместные ограничения на путь|26|26|https://inf-ege.sdamgia.ru/test?filter=all&category_id=183
+ЕГЭ №23|260|Подсчёт программ и достижимость|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=260
+ЕГЭ №24|413|Границы фрагмента и условия на символы|79|79|https://inf-ege.sdamgia.ru/test?filter=all&category_id=413
+ЕГЭ №25|246|Разрядный шаблон с ограничениями|28|28|https://inf-ege.sdamgia.ru/test?filter=all&category_id=246
+ЕГЭ №25|414|Пары делителей и функции числа|41|41|https://inf-ege.sdamgia.ru/test?filter=all&category_id=414
+ЕГЭ №26|415|Выбор, распределение и обработка событий|81|81|https://inf-ege.sdamgia.ru/test?filter=all&category_id=415
+ЕГЭ №27|416|Смешанная группа анализа данных и оптимизации|45|45|https://inf-ege.sdamgia.ru/test?filter=all&category_id=416
+ЕГЭ №27|428|Кластеризация и расчёт характеристик групп|47|46|https://inf-ege.sdamgia.ru/test?filter=all&category_id=428
+ЕГЭ Д1|213|Оптимальность маршрута в сети дорог|71|71|https://inf-ege.sdamgia.ru/test?filter=all&category_id=213
+ЕГЭ Д1|360|Сопоставление модели и рисунка|35|35|https://inf-ege.sdamgia.ru/test?filter=all&category_id=360
+ЕГЭ Д1|211|Сравнение в разных основаниях|29|29|https://inf-ege.sdamgia.ru/test?filter=all&category_id=211
+ЕГЭ Д1|210|Перевод через степени двойки|9|9|https://inf-ege.sdamgia.ru/test?filter=all&category_id=210
+ЕГЭ Д1|349|Перевод через степени двойки|10|10|https://inf-ege.sdamgia.ru/test?filter=all&category_id=349
+ЕГЭ Д1|347|Перевод через степени двойки|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=347
+ЕГЭ Д1|346|Арифметика разрядов|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=346
+ЕГЭ Д1|212|Арифметика разрядов|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=212
+ЕГЭ Д1|320|Арифметика разрядов|3|3|https://inf-ege.sdamgia.ru/test?filter=all&category_id=320
+ЕГЭ Д2|296|Число цветов и глубина|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=296
+ЕГЭ Д2|354|Анализ истинности и монотонности|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=354
+ЕГЭ Д2|353|Анализ истинности и монотонности|3|3|https://inf-ege.sdamgia.ru/test?filter=all&category_id=353
+ЕГЭ Д2|355|Анализ истинности и монотонности|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=355
+ЕГЭ Д3|325|Оптимальность маршрута в сети дорог|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=325
+ЕГЭ Д3|323|Поиск пути с расписанием|18|18|https://inf-ege.sdamgia.ru/test?filter=all&category_id=323
+ЕГЭ Д3|324|Сопоставление модели и рисунка|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=324
+ЕГЭ Д3|359|Подсчёт объектов по данным|29|29|https://inf-ege.sdamgia.ru/test?filter=all&category_id=359
+ЕГЭ Д3|283|Самосоединение по родственным связям|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=283
+ЕГЭ Д3|282|Самосоединение по родственным связям|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=282
+ЕГЭ Д3|223|Связи записей по ключу|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=223
+ЕГЭ Д3|222|Отбор в одной таблице|17|17|https://inf-ege.sdamgia.ru/test?filter=all&category_id=222
+ЕГЭ Д3|224|Самосоединение по родственным связям|62|62|https://inf-ege.sdamgia.ru/test?filter=all&category_id=224
+ЕГЭ Д4|326|Отбор в одной таблице|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=326
+ЕГЭ Д4|377|Построение кода|19|19|https://inf-ege.sdamgia.ru/test?filter=all&category_id=377
+ЕГЭ Д4|230|Шифровка по таблице и обратная операция|29|29|https://inf-ege.sdamgia.ru/test?filter=all&category_id=230
+ЕГЭ Д4|231|Шифровка по таблице и обратная операция|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=231
+ЕГЭ Д5|364|Траектория исполнителя на плоскости|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=364
+ЕГЭ Д5|216|Десятичный разрядный алгоритм|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=216
+ЕГЭ Д5|221|Десятичный разрядный алгоритм|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=221
+ЕГЭ Д5|363|Выбор последовательности команд|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=363
+ЕГЭ Д5|273|Выбор последовательности команд|59|59|https://inf-ege.sdamgia.ru/test?filter=all&category_id=273
+ЕГЭ Д5|238|Выбор последовательности команд|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=238
+ЕГЭ Д5|299|Задача без однозначного соответствия|1|1|https://inf-ege.sdamgia.ru/test?filter=all&category_id=299
+ЕГЭ Д6|245|Остановка цикла|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=245
+ЕГЭ Д6|371|Изменение величин по линейным законам|104|104|https://inf-ege.sdamgia.ru/test?filter=all&category_id=371
+ЕГЭ Д6|372|Изменение величин по линейным законам|9|9|https://inf-ege.sdamgia.ru/test?filter=all&category_id=372
+ЕГЭ Д6|278|Изменение величин по линейным законам|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=278
+ЕГЭ Д6|417|Остановка цикла|37|37|https://inf-ege.sdamgia.ru/test?filter=all&category_id=417
+ЕГЭ Д6|297|Преобразование символов в строке|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=297
+ЕГЭ Д6|298|Преобразование символов в строке|3|3|https://inf-ege.sdamgia.ru/test?filter=all&category_id=298
+ЕГЭ Д7|367|Зависимости ячеек и вычисление формул|54|54|https://inf-ege.sdamgia.ru/test?filter=all&category_id=367
+ЕГЭ Д7|227|Зависимости ячеек и вычисление формул|24|24|https://inf-ege.sdamgia.ru/test?filter=all&category_id=227
+ЕГЭ Д7|225|Зависимости ячеек и вычисление формул|24|24|https://inf-ege.sdamgia.ru/test?filter=all&category_id=225
+ЕГЭ Д7|226|Зависимости ячеек и вычисление формул|10|10|https://inf-ege.sdamgia.ru/test?filter=all&category_id=226
+ЕГЭ Д7|242|Сопоставление диаграммы с данными|59|59|https://inf-ege.sdamgia.ru/test?filter=all&category_id=242
+ЕГЭ Д7|218|Маски имён файлов|52|52|https://inf-ege.sdamgia.ru/test?filter=all&category_id=218
+ЕГЭ Д7|219|Маски имён файлов|39|39|https://inf-ege.sdamgia.ru/test?filter=all&category_id=219
+ЕГЭ Д7|390|Хранение и передача растров|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=390
+ЕГЭ Д7|383|Параметры записи и передача звука|1|1|https://inf-ege.sdamgia.ru/test?filter=all&category_id=383
+ЕГЭ Д7|385|Параметры записи и передача звука|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=385
+ЕГЭ Д7|375|Хранение и передача растров|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=375
+ЕГЭ Д7|376|Пропускная способность и объём|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=376
+ЕГЭ Д7|252|Пропускная способность и объём|52|52|https://inf-ege.sdamgia.ru/test?filter=all&category_id=252
+ЕГЭ Д7|251|Пропускная способность и объём|31|31|https://inf-ege.sdamgia.ru/test?filter=all&category_id=251
+ЕГЭ Д7|228|Пропускная способность и объём|3|3|https://inf-ege.sdamgia.ru/test?filter=all&category_id=228
+ЕГЭ Д8|329|Разрядное кодирование|1|1|https://inf-ege.sdamgia.ru/test?filter=all&category_id=329
+ЕГЭ Д8|317|Построение кода|28|28|https://inf-ege.sdamgia.ru/test?filter=all&category_id=317
+ЕГЭ Д8|330|Шифровка по таблице и обратная операция|25|25|https://inf-ege.sdamgia.ru/test?filter=all&category_id=330
+ЕГЭ Д8|378|Модели комбинаторного подсчёта|15|15|https://inf-ege.sdamgia.ru/test?filter=all&category_id=378
+ЕГЭ Д8|381|Модели комбинаторного подсчёта|9|9|https://inf-ege.sdamgia.ru/test?filter=all&category_id=381
+ЕГЭ Д8|380|Модели комбинаторного подсчёта|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=380
+ЕГЭ Д8|382|Модели комбинаторного подсчёта|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=382
+ЕГЭ Д8|244|Модели комбинаторного подсчёта|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=244
+ЕГЭ Д9 B9|400|Базовые условия по строке таблицы|30|30|https://inf-ege.sdamgia.ru/test?filter=all&category_id=400
+ЕГЭ Д9|332|Контроль и исправление кодов|25|25|https://inf-ege.sdamgia.ru/test?filter=all&category_id=332
+ЕГЭ Д9|331|Контроль и исправление кодов|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=331
+ЕГЭ Д9|333|Контроль и исправление кодов|39|39|https://inf-ege.sdamgia.ru/test?filter=all&category_id=333
+ЕГЭ Д10|334|Зависимости ячеек и вычисление формул|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=334
+ЕГЭ Д10|335|Зависимости ячеек и вычисление формул|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=335
+ЕГЭ Д10|336|Зависимости ячеек и вычисление формул|22|22|https://inf-ege.sdamgia.ru/test?filter=all&category_id=336
+ЕГЭ Д10|337|Сопоставление диаграммы с данными|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=337
+ЕГЭ Д10|338|Сопоставление диаграммы с данными|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=338
+ЕГЭ Д11|351|Информационная ёмкость идентификатора|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=351
+ЕГЭ Д11|276|Информационная ёмкость идентификатора|34|34|https://inf-ege.sdamgia.ru/test?filter=all&category_id=276
+ЕГЭ Д11|265|Информационная ёмкость идентификатора|15|15|https://inf-ege.sdamgia.ru/test?filter=all&category_id=265
+ЕГЭ Д11|339|Параметры записи и передача звука|29|29|https://inf-ege.sdamgia.ru/test?filter=all&category_id=339
+ЕГЭ Д11|318|Параметры записи и передача звука|48|48|https://inf-ege.sdamgia.ru/test?filter=all&category_id=318
+ЕГЭ Д12|272|Траектория исполнителя на плоскости|13|13|https://inf-ege.sdamgia.ru/test?filter=all&category_id=272
+ЕГЭ Д12|280|Условия остановки исполнителя в клетке|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=280
+ЕГЭ Д12|237|Условия остановки исполнителя в клетке|13|13|https://inf-ege.sdamgia.ru/test?filter=all&category_id=237
+ЕГЭ Д12|236|Условия остановки исполнителя в клетке|49|49|https://inf-ege.sdamgia.ru/test?filter=all&category_id=236
+ЕГЭ Д12|235|Условия остановки исполнителя в клетке|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=235
+ЕГЭ Д12|321|Восстановление логической функции|49|49|https://inf-ege.sdamgia.ru/test?filter=all&category_id=321
+ЕГЭ Д12|315|Восстановление логической функции|30|30|https://inf-ege.sdamgia.ru/test?filter=all&category_id=315
+ЕГЭ Д12|322|Восстановление логической функции|12|12|https://inf-ege.sdamgia.ru/test?filter=all&category_id=322
+ЕГЭ Д13 B13|361|Подсчёт путей с ограничениями|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=361
+ЕГЭ Д13 B13|365|Подсчёт путей с ограничениями|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=365
+ЕГЭ Д13 B13|281|Подсчёт путей с ограничениями|130|130|https://inf-ege.sdamgia.ru/test?filter=all&category_id=281
+ЕГЭ Д13 B13|203|Подсчёт путей с ограничениями|51|51|https://inf-ege.sdamgia.ru/test?filter=all&category_id=203
+ЕГЭ Д13|340|Траектория исполнителя на плоскости|30|30|https://inf-ege.sdamgia.ru/test?filter=all&category_id=340
+ЕГЭ Д14|257|Запросы через операции с множествами|49|49|https://inf-ege.sdamgia.ru/test?filter=all&category_id=257
+ЕГЭ Д14|391|Восстановление основания и арифметика|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=391
+ЕГЭ Д14|366|Восстановление основания и арифметика|17|17|https://inf-ege.sdamgia.ru/test?filter=all&category_id=366
+ЕГЭ Д14|248|Восстановление основания и арифметика|32|32|https://inf-ege.sdamgia.ru/test?filter=all&category_id=248
+ЕГЭ Д15|373|Логика над конечными множествами|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=373
+ЕГЭ Д15|370|Битовая логика|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=370
+ЕГЭ Д15|341|Условия на числовой прямой|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=341
+ЕГЭ Д15|319|Условия на числовой прямой|15|15|https://inf-ege.sdamgia.ru/test?filter=all&category_id=319
+ЕГЭ Д16|343|Исполнение алгоритма на массиве|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=343
+ЕГЭ Д16|344|Исполнение алгоритма на массиве|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=344
+ЕГЭ Д16|342|Исполнение алгоритма на массиве|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=342
+ЕГЭ Д16|387|Вычисление рекурсивного результата|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=387
+ЕГЭ Д16|386|Порядок вывода при рекурсии|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=386
+ЕГЭ Д16|384|Вычисление рекурсивного результата|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=384
+ЕГЭ Д16|279|Порядок вывода при рекурсии|52|52|https://inf-ege.sdamgia.ru/test?filter=all&category_id=279
+ЕГЭ Д17|313|Трассировка печати в цикле|1|1|https://inf-ege.sdamgia.ru/test?filter=all&category_id=313
+ЕГЭ Д17|368|Запросы через операции с множествами|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=368
+ЕГЭ Д17|258|Запросы через операции с множествами|73|73|https://inf-ege.sdamgia.ru/test?filter=all&category_id=258
+ЕГЭ Д17|256|Запросы через операции с множествами|38|38|https://inf-ege.sdamgia.ru/test?filter=all&category_id=256
+ЕГЭ Д17|411|Отбор по кратности|33|33|https://inf-ege.sdamgia.ru/test?filter=all&category_id=411
+ЕГЭ Д18|286|Условное присваивание|22|22|https://inf-ege.sdamgia.ru/test?filter=all&category_id=286
+ЕГЭ Д18|176|Условное присваивание|10|10|https://inf-ege.sdamgia.ru/test?filter=all&category_id=176
+ЕГЭ Д19 C4|293|Разбор текстовых записей|8|8|https://inf-ege.sdamgia.ru/test?filter=all&category_id=293
+ЕГЭ Д19 C4|295|Разбор текстовых записей|19|19|https://inf-ege.sdamgia.ru/test?filter=all&category_id=295
+ЕГЭ Д19 C4|301|Разбор текстовых записей|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=301
+ЕГЭ Д19 C4|291|Рейтинг участников|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=291
+ЕГЭ Д19 C4|302|Разбор текстовых записей|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=302
+ЕГЭ Д19|392|Исполнение алгоритма на массиве|14|14|https://inf-ege.sdamgia.ru/test?filter=all&category_id=392
+ЕГЭ Д19|388|Исполнение алгоритма на массиве|36|36|https://inf-ege.sdamgia.ru/test?filter=all&category_id=388
+ЕГЭ Д19|389|Исполнение алгоритма на массиве|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=389
+ЕГЭ Д19|284|Исполнение алгоритма на массиве|22|22|https://inf-ege.sdamgia.ru/test?filter=all&category_id=284
+ЕГЭ Д19|268|Исполнение алгоритма на массиве|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=268
+ЕГЭ Д21|397|Экстремум функции при переборе|12|12|https://inf-ege.sdamgia.ru/test?filter=all&category_id=397
+ЕГЭ Д21|399|Экстремум функции при переборе|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=399
+ЕГЭ Д21|398|Экстремум функции при переборе|12|12|https://inf-ege.sdamgia.ru/test?filter=all&category_id=398
+ЕГЭ Д21|261|Экстремум функции при переборе|19|19|https://inf-ege.sdamgia.ru/test?filter=all&category_id=261
+ЕГЭ Д21|262|Экстремум функции при переборе|23|23|https://inf-ege.sdamgia.ru/test?filter=all&category_id=262
+ЕГЭ Д22|393|Поразрядная обработка числа|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=393
+ЕГЭ Д22|394|Поразрядная обработка числа|53|53|https://inf-ege.sdamgia.ru/test?filter=all&category_id=394
+ЕГЭ Д22|396|Поразрядная обработка числа|16|16|https://inf-ege.sdamgia.ru/test?filter=all&category_id=396
+ЕГЭ Д22|285|Поразрядная обработка числа|33|33|https://inf-ege.sdamgia.ru/test?filter=all&category_id=285
+ЕГЭ Д23|287|Число решений системы логических условий|46|46|https://inf-ege.sdamgia.ru/test?filter=all&category_id=287
+ЕГЭ Д23|263|Число решений системы логических условий|27|27|https://inf-ege.sdamgia.ru/test?filter=all&category_id=263
+ЕГЭ Д23|264|Число решений системы логических условий|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=264
+ЕГЭ Д23|300|Число решений системы логических условий|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=300
+ЕГЭ Д23|308|Число решений системы логических условий|21|21|https://inf-ege.sdamgia.ru/test?filter=all&category_id=308
+ЕГЭ Д23|259|Обратная задача о числе программ|9|9|https://inf-ege.sdamgia.ru/test?filter=all&category_id=259
+ЕГЭ Д24 C1|309|Диагностика ошибок по контрпримеру|13|13|https://inf-ege.sdamgia.ru/test?filter=all&category_id=309
+ЕГЭ Д24 C1|307|Диагностика ошибок по контрпримеру|46|46|https://inf-ege.sdamgia.ru/test?filter=all&category_id=307
+ЕГЭ Д24 C1|310|Диагностика ошибок по контрпримеру|9|9|https://inf-ege.sdamgia.ru/test?filter=all&category_id=310
+ЕГЭ Д24 C1|270|Диагностика ошибок по контрпримеру|51|51|https://inf-ege.sdamgia.ru/test?filter=all&category_id=270
+ЕГЭ Д24 C1|194|Диагностика ошибок по контрпримеру|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=194
+ЕГЭ Д24 C1|311|Диагностика ошибок по контрпримеру|18|18|https://inf-ege.sdamgia.ru/test?filter=all&category_id=311
+ЕГЭ Д24 C1|312|Диагностика ошибок по контрпримеру|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=312
+ЕГЭ Д25 C2|267|Агрегация и изменение массива|7|7|https://inf-ege.sdamgia.ru/test?filter=all&category_id=267
+ЕГЭ Д25 C2|306|Подсчёт соседних пар|20|20|https://inf-ege.sdamgia.ru/test?filter=all&category_id=306
+ЕГЭ Д25 C2|288|Агрегация и изменение массива|26|26|https://inf-ege.sdamgia.ru/test?filter=all&category_id=288
+ЕГЭ Д25 C2|289|Агрегация и изменение массива|37|37|https://inf-ege.sdamgia.ru/test?filter=all&category_id=289
+ЕГЭ Д25 C2|271|Агрегация и изменение массива|72|72|https://inf-ege.sdamgia.ru/test?filter=all&category_id=271
+ЕГЭ Д25 C2|195|Агрегация и изменение массива|23|23|https://inf-ege.sdamgia.ru/test?filter=all&category_id=195
+ЕГЭ Д26 C3|290|Доказательство игровой стратегии|54|54|https://inf-ege.sdamgia.ru/test?filter=all&category_id=290
+ЕГЭ Д26 C3|196|Доказательство игровой стратегии|50|50|https://inf-ege.sdamgia.ru/test?filter=all&category_id=196
+ЕГЭ Д26 C3|304|Доказательство игровой стратегии|43|43|https://inf-ege.sdamgia.ru/test?filter=all&category_id=304
+ЕГЭ Д26 C3|305|Доказательство игровой стратегии|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=305
+ЕГЭ Д27 C4|401|Оптимизация пар по остаткам и индексам|25|25|https://inf-ege.sdamgia.ru/test?filter=all&category_id=401
+ЕГЭ Д27 C4|403|Оптимизация пар по остаткам и индексам|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=403
+ЕГЭ Д27 C4|402|Оптимизация пар по остаткам и индексам|22|22|https://inf-ege.sdamgia.ru/test?filter=all&category_id=402
+ЕГЭ Д27 C4|404|Группировка по координатам|11|11|https://inf-ege.sdamgia.ru/test?filter=all&category_id=404
+ЕГЭ Д27 C4|405|Выбор подмножества и анализ ряда|12|12|https://inf-ege.sdamgia.ru/test?filter=all&category_id=405
+ЕГЭ Д27 C4|240|Оптимизация пар по остаткам и индексам|23|23|https://inf-ege.sdamgia.ru/test?filter=all&category_id=240
+ЕГЭ Д27 C4|294|Выбор подмножества и анализ ряда|17|17|https://inf-ege.sdamgia.ru/test?filter=all&category_id=294
+ЕГЭ Д27 C4|303|Выбор подмножества и анализ ряда|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=303
+ЕГЭ Д27 C4|197|Выбор подмножества и анализ ряда|2|2|https://inf-ege.sdamgia.ru/test?filter=all&category_id=197
+ЕГЭ Д27|328|Выбор подмножества и анализ ряда|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=328
+ЕГЭ Д28|345|Восстановление сетевых адресов|6|6|https://inf-ege.sdamgia.ru/test?filter=all&category_id=345
+ЕГЭ Д28|255|Восстановление сетевых адресов|5|5|https://inf-ege.sdamgia.ru/test?filter=all&category_id=255
+ЕГЭ Д29|429|Побитовый расчёт адреса сети|15|15|https://inf-ege.sdamgia.ru/test?filter=all&category_id=429
+ЕГЭ Д30|356|Строковый исполнитель Редактор|59|59|https://inf-ege.sdamgia.ru/test?filter=all&category_id=356
+ЕГЭ Д31|430|Вычисления на ориентированном графе|4|4|https://inf-ege.sdamgia.ru/test?filter=all&category_id=430
+ОГЭ №1|21|Редактирование однобайтового текста|15|15|https://inf-oge.sdamgia.ru/test?filter=all&category_id=21
+ОГЭ №1|33|Редактирование двухбайтового текста|25|25|https://inf-oge.sdamgia.ru/test?filter=all&category_id=33
+ОГЭ №2|7|Декодирование символьной цепочки|27|27|https://inf-oge.sdamgia.ru/test?filter=all&category_id=7
+ОГЭ №2|36|Декодирование цепочки цифр|18|18|https://inf-oge.sdamgia.ru/test?filter=all&category_id=36
+ОГЭ №3|37|Верхняя граница решения|17|17|https://inf-oge.sdamgia.ru/test?filter=all&category_id=37
+ОГЭ №3|31|Нижняя граница решения|17|17|https://inf-oge.sdamgia.ru/test?filter=all&category_id=31
+ОГЭ №3|38|Восстановление значения из условия|15|15|https://inf-oge.sdamgia.ru/test?filter=all&category_id=38
+ОГЭ №4|39|Модель по рисунку|0|0|https://inf-oge.sdamgia.ru/test?filter=all&category_id=39
+ОГЭ №4|3|Маршрут по таблице расстояний|63|63|https://inf-oge.sdamgia.ru/test?filter=all&category_id=3
+ОГЭ №5|24|Переход к большему значению|22|22|https://inf-oge.sdamgia.ru/test?filter=all&category_id=24
+ОГЭ №5|40|Переход к меньшему значению|9|9|https://inf-oge.sdamgia.ru/test?filter=all&category_id=40
+ОГЭ №6|25|Трассировка набора входных пар|22|22|https://inf-oge.sdamgia.ru/test?filter=all&category_id=25
+ОГЭ №7|41|Сборка числового адреса узла|5|5|https://inf-oge.sdamgia.ru/test?filter=all&category_id=41
+ОГЭ №7|42|Сборка адреса электронной почты|2|2|https://inf-oge.sdamgia.ru/test?filter=all&category_id=42
+ОГЭ №7|17|Восстановление сетевого пути|35|35|https://inf-oge.sdamgia.ru/test?filter=all&category_id=17
+ОГЭ №8|43|Два термина в искомом запросе|29|29|https://inf-oge.sdamgia.ru/test?filter=all&category_id=43
+ОГЭ №8|26|Один термин в искомом запросе|13|13|https://inf-oge.sdamgia.ru/test?filter=all&category_id=26
+ОГЭ №8|77|Три термина в искомом запросе|16|16|https://inf-oge.sdamgia.ru/test?filter=all&category_id=77
+ОГЭ №9|44|Число маршрутов между вершинами|42|42|https://inf-oge.sdamgia.ru/test?filter=all&category_id=44
+ОГЭ №9|22|Ограничения на промежуточный узел|24|24|https://inf-oge.sdamgia.ru/test?filter=all&category_id=22
+ОГЭ №10|45|Перевод и сравнение записей чисел|10|10|https://inf-oge.sdamgia.ru/test?filter=all&category_id=45
+ОГЭ №10|46|Исследование цифр в результате операции|16|16|https://inf-oge.sdamgia.ru/test?filter=all&category_id=46
+ОГЭ №11|27|Поиск ответа по контексту|25|25|https://inf-oge.sdamgia.ru/test?filter=all&category_id=27
+ОГЭ №12|28|Фильтр по характеристикам файлов|26|25|https://inf-oge.sdamgia.ru/test?filter=all&category_id=28
+ОГЭ №13|30|Альтернатива между слайдами и текстом|55|55|https://inf-oge.sdamgia.ru/test?filter=all&category_id=30
+ОГЭ №14|29|Расчёт показателей и визуализация|55|55|https://inf-oge.sdamgia.ru/test?filter=all&category_id=29
+ОГЭ №15|78|Алгоритм для переменной конфигурации поля|90|90|https://inf-oge.sdamgia.ru/test?filter=all&category_id=78
+ОГЭ №16|79|Обработка входных чисел программой|45|45|https://inf-oge.sdamgia.ru/test?filter=all&category_id=79
+ОГЭ Д1|1|Размер представления данных|109|109|https://inf-oge.sdamgia.ru/test?filter=all&category_id=1
+ОГЭ Д2|2|Логическое условие|80|80|https://inf-oge.sdamgia.ru/test?filter=all&category_id=2
+ОГЭ Д3|4|Иерархия папок|96|96|https://inf-oge.sdamgia.ru/test?filter=all&category_id=4
+ОГЭ Д4|32|Графическая модель и таблица|12|12|https://inf-oge.sdamgia.ru/test?filter=all&category_id=32
+ОГЭ Д5|5|Чтение зависимостей по графику|61|61|https://inf-oge.sdamgia.ru/test?filter=all&category_id=5
+ОГЭ Д6|6|Анализ команд исполнителя|60|60|https://inf-oge.sdamgia.ru/test?filter=all&category_id=6
+ОГЭ Д7|8|Последовательное присваивание|61|61|https://inf-oge.sdamgia.ru/test?filter=all&category_id=8
+ОГЭ Д8|9|Поведение цикла|58|58|https://inf-oge.sdamgia.ru/test?filter=all&category_id=9
+ОГЭ Д9|10|Обработка массива в цикле|68|68|https://inf-oge.sdamgia.ru/test?filter=all&category_id=10
+ОГЭ Д10|11|Анализ маршрутов по схеме|59|59|https://inf-oge.sdamgia.ru/test?filter=all&category_id=11
+ОГЭ Д11|12|Условный отбор в базе|79|79|https://inf-oge.sdamgia.ru/test?filter=all&category_id=12
+ОГЭ Д12|13|Запись числа в другой системе счисления|72|72|https://inf-oge.sdamgia.ru/test?filter=all&category_id=13
+ОГЭ Д13|14|Линейная цепочка преобразований|64|64|https://inf-oge.sdamgia.ru/test?filter=all&category_id=14
+ОГЭ Д14|15|Передача по каналу|78|78|https://inf-oge.sdamgia.ru/test?filter=all&category_id=15
+ОГЭ Д15|16|Переход от описания к исполнению|95|95|https://inf-oge.sdamgia.ru/test?filter=all&category_id=16
+ОГЭ Д16|18|Логика интернет-запросов|56|56|https://inf-oge.sdamgia.ru/test?filter=all&category_id=18
+ОГЭ Д17 C3|19|Практика с набором данных|97|97|https://inf-oge.sdamgia.ru/test?filter=all&category_id=19
+ОГЭ Д18 C3|20|Алгоритм на исполнителе или языке программирования|82|82|https://inf-oge.sdamgia.ru/test?filter=all&category_id=20
+ОГЭ Д19|23|Сравнение чисел разных оснований|20|20|https://inf-oge.sdamgia.ru/test?filter=all&category_id=23
+ОГЭ Д20|47|Расширение и ограничение размера|8|8|https://inf-oge.sdamgia.ru/test?filter=all&category_id=47

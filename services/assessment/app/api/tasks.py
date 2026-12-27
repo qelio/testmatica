@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
-from .. import access, sharing, views
+from .. import access, exam_bank, profiles, sharing, views
 from ..courses import course_task_visible
 from ..deps import auth, db, outbox
 from ..ege_pdf import MAX_BYTES, InvalidVariant, parse_variant
@@ -24,11 +24,14 @@ author = auth.require(ROLE_TEACHER, ROLE_MODERATOR)
 @router.get("", response_model=TaskPage)
 async def search(
     scope: str = Query("public", pattern="^(public|mine)$"),
+    bank: exam_bank.Bank | None = None,
+    exam_id: UUID | None = None,
+    skill: str | None = Query(None, min_length=1, max_length=40),
     subject_id: UUID | None = None,
     topic_id: UUID | None = Query(None, description="Раздел или тема; для раздела — вместе с его темами"),
     no_topic: bool = Query(False, description="Задачи без темы"),
     exam_item_id: UUID | None = Query(None, description="Задание ЕГЭ/ОГЭ"),
-    type: str | None = Query(None, pattern="^(choice|short|long|code)$"),
+    type: str | None = Query(None, pattern="^(choice|short|long|code|robot)$"),
     auto_only: bool = Query(False, description="Только с автопроверкой — для курсов библиотеки"),
     difficulty: int | None = Query(None, ge=1, le=3),
     tag: str | None = Query(None, max_length=40),
@@ -48,8 +51,7 @@ async def search(
         query = query.where(or_(Task.topic_id == topic_id, Task.topic_id.in_(children)))
     if no_topic:
         query = query.where(Task.topic_id.is_(None))
-    if exam_item_id:
-        query = query.where(Task.exam_item_ids.contains([exam_item_id]))
+    query = exam_bank.match(exam_bank.partition(query, bank), exam_id, exam_item_id, skill)
     if type:
         query = query.where(Task.type == type)
     if auto_only:
@@ -65,9 +67,14 @@ async def search(
         by_number = [Task.number == int(text)] if text.isdigit() and len(text) <= 12 else []
         query = query.where(or_(Task.title.ilike(like), Task.statement.ilike(like), *by_number))
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
-    rows = (await session.execute(query.order_by(Task.updated_at.desc()).limit(limit).offset(offset))).scalars().all()
-    details = [await views.full(session, t, principal) for t in rows] if full else None
-    return TaskPage(items=await views.summaries(session, rows), total=total or 0, details=details)
+    rows = (await session.execute(query.order_by(Task.updated_at.desc(), Task.id.desc()).limit(limit).offset(offset))).scalars().all()
+    items = await views.summaries(session, rows)
+    details = None
+    if full:
+        details = [views.render(t, principal, item, access.can_see_key(t, principal)) for t, item in zip(rows, items)]
+        if bank == "exam":
+            await exam_bank.attach(session, details, principal.user_id)
+    return TaskPage(items=items, total=total or 0, details=details)
 
 
 async def _set_topic(session: AsyncSession, task: Task, topic_id: UUID | None) -> None:
@@ -112,7 +119,7 @@ async def _create_task(session: AsyncSession, body: TaskIn, principal: Principal
     task = Task(owner_id=principal.user_id, status=PRIVATE)
     await _apply(session, task, body)
     session.add(task)
-    await session.flush()
+    await profiles.sync(session, task)
     await outbox.event(session, "assessment.task.created", {"task_id": str(task.id), "type": task.type}, actor_id=principal.user_id)
     return task
 
@@ -161,6 +168,16 @@ async def import_ege(request: Request) -> dict:
         raise ApiError(422, "invalid_ege_pdf", str(exc)) from exc
 
 
+@router.get("/exam-index")
+async def exam_index(
+    scope: str = Query("public", pattern="^(public|mine)$"),
+    principal: Principal = Depends(author),
+    session: AsyncSession = Depends(db.session),
+) -> dict:
+    """Счётчики и словарь навыков по номерам до уточняющих фильтров."""
+    return await exam_bank.index(session, principal.user_id if scope == "mine" else None)
+
+
 @router.get("/{task_id}", response_model=TaskOut)
 async def get(
     task_id: UUID, principal: Principal | None = Depends(auth.optional), session: AsyncSession = Depends(db.session)
@@ -169,7 +186,10 @@ async def get(
     Задачу из теста автора курса, который виден педагогу, он видит целиком, даже пока она личная (решение №46)."""
     task = await access.load(session, task_id)
     if await access.can_view(session, task, principal):
-        return await views.full(session, task, principal)
+        result = await views.full(session, task, principal)
+        if principal and access.can_see_key(task, principal):
+            await exam_bank.attach(session, [result], principal.user_id)
+        return result
     if await course_task_visible(session, task, principal) or await sharing.task_visible(session, task, principal):
         return await views.full(session, task, principal, key=True)
     raise ApiError(404, "task_not_found", "Задача не найдена")
@@ -180,7 +200,10 @@ async def update(
     task_id: UUID, body: TaskIn, principal: Principal = Depends(author), session: AsyncSession = Depends(db.session)
 ) -> TaskOut:
     task = await access.editable(session, task_id, principal)
+    previous = (task.statement, task.exam_item_ids)
     await _apply(session, task, body)
+    if previous != (task.statement, task.exam_item_ids):
+        await profiles.sync(session, task)
     task.updated_at = datetime.now(UTC)
     await session.commit()
     return await views.full(session, task, principal)
@@ -215,6 +238,7 @@ async def copy(task_id: UUID, principal: Principal = Depends(author), session: A
     task = Task(owner_id=principal.user_id, status=PRIVATE, based_on_id=source.id)
     await _apply(session, task, body)
     session.add(task)
+    await profiles.sync(session, task)
     await session.commit()
     return await views.full(session, task, principal)
 

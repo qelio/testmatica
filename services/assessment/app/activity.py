@@ -43,19 +43,20 @@ class Batch(BaseModel):
 async def snapshot(session: AsyncSession, items: list[dict], variants: list | None) -> dict:
     groups = [items] + [v["items"] for v in variants or []]
     ids = {UUID(i["task_id"]) for group in groups for i in group}
-    numbers = dict((await session.execute(
-        select(ExamItem.id, ExamItem.number).join(Exam).where(
-            Exam.kind == "ege", Exam.subject_name == "Информатика", ExamItem.number.between(1, 27))
-    )).all())
+    records = (await session.execute(
+        select(ExamItem.id, ExamItem.number, Exam.kind).join(Exam).where(
+            Exam.kind.in_(("ege", "oge")), Exam.subject_name == "Информатика", ExamItem.number.between(1, 27))
+    )).all()
+    numbers = {i: (n, kind) for i, n, kind in records}
     result = {}
     for task in await session.scalars(select(Task).where(Task.id.in_(ids))):
         matches = set(task.exam_item_ids).intersection(numbers)
         if len(matches) == 1:
             item = matches.pop()
-            result[str(task.id)] = {"exam_item_id": str(item), "number": numbers[item],
+            result[str(task.id)] = {"exam_item_id": str(item), "number": numbers[item][0], "exam": numbers[item][1], "learning": True,
                                     "title": task.title, "statement": task.statement}
     if not ids or len(result) != len(ids):
-        raise ApiError(422, "ai_exam_only", "Для ИИ-прокторинга у каждой задачи всех вариантов нужен один номер ЕГЭ по информатике")
+        raise ApiError(422, "ai_exam_only", "Для ИИ-прокторинга у каждой задачи всех вариантов нужен один номер ОГЭ или ЕГЭ по информатике")
     return result
 
 

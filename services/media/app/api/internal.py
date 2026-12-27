@@ -1,5 +1,8 @@
 """Внутренние эндпоинты: прикрепление файлов к сущностям других сервисов и выдача ссылок."""
 
+import base64
+from pathlib import PurePath
+from uuid import UUID
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
@@ -8,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.errors import ApiError
 from testmatica_common.internal import internal_guard
 
+from .. import storage
 from ..config import settings
 from ..deps import db
 from ..models import StoredFile
@@ -53,3 +57,27 @@ async def urls(body: UrlsRequest, session: AsyncSession = Depends(db.session)) -
         )
     ).scalars()
     return {str(f.id): file_out(f, await download_url(f)) for f in rows}
+
+
+@router.get("/files/{file_id}/skill-source")
+async def skill_source(file_id: UUID, owner_id: UUID, session: AsyncSession = Depends(db.session)):
+    """Только собственные вложения из текста условия для локального анализа."""
+    if settings.environment != "dev":
+        raise ApiError(404, "local_only", "Доступно только локально")
+    item = await session.get(StoredFile, file_id)
+    if not item or item.owner_id != owner_id or item.status != "ready" or item.purpose != "content":
+        raise ApiError(404, "missing_source", "Выберите собственное вложение из условия")
+    ext = PurePath(item.filename).suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp", ".csv", ".xlsx", ".txt", ".docx", ".zip"}:
+        raise ApiError(422, "unsupported_source", "Поддерживаются PNG, JPEG, WebP, CSV, XLSX, TXT, DOCX и ZIP")
+    limit = 3 * 1024 * 1024
+    if not 0 < item.size <= limit:
+        raise ApiError(422, "large_source", "Размер вложения должен быть до 3 МиБ")
+    data = bytearray()
+    async for chunk in storage.stream_content(item.key):
+        data.extend(chunk)
+        if len(data) > item.size:
+            break
+    if len(data) != item.size:
+        raise ApiError(422, "invalid_source", "Размер вложения изменился")
+    return {"extension": ext, "data": base64.b64encode(data).decode("ascii")}

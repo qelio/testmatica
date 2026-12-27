@@ -1,5 +1,6 @@
 "use client";
 
+import { ModuleStepBar, ModuleStep } from "./module-steps";
 import { ModuleMenu, menuRow } from "./module-menu";
 import { ModuleFiles } from "./module-files";
 import { AdSlot } from "@/components/rsya";
@@ -171,40 +172,16 @@ function ModulePage({ id, base }: { id: string; base: string }) {
           {error && <Alert>{error}</Alert>}
 
           {/* Компактная верхняя панель на всю ширину: название слева, шаги 1..N по центру, действия справа */}
-          <div className="tm-card flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-2.5">
-            <div className="min-w-0">
-              <nav className="tm-eyebrow truncate text-[11px] leading-tight text-fg-soft">
-                <Link href={`${base}/course/${m.course_id}`} className="hover:text-fg">
-                  {m.course_title}
-                </Link>
-                <span> / {m.section_title}</span>
-              </nav>
-              <h1 className="tm-compact-h1 truncate font-semibold text-fg">{m.title}</h1>
-            </div>
-
+          <ModuleStepBar title={m.title} actions={actions} path={<>
+            <Link href={`${base}/course/${m.course_id}`} className="hover:text-fg">{m.course_title}</Link>
+            <span> / {m.section_title}</span>
+          </>}>
             <nav aria-label="Подразделы модуля" className="flex flex-wrap items-center gap-1">
               {steps.map((step, index) => {
                 const done = progress.get(step) === true;
-                const isCurrent = active === step;
-                return (
-                  <button
-                    key={step ?? "first"}
-                    type="button"
-                    aria-label={`Подраздел ${index + 1}${done ? ", выполнен" : ""}`}
-                    aria-current={isCurrent ? "step" : undefined}
-                    disabled={changingSteps}
-                    onClick={() => selectStep(step)}
-                    className={`grid size-8 place-items-center rounded-lg border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${
-                      isCurrent
-                        ? done ? "border-ok bg-ok/15 text-ok ring-2 ring-sky ring-offset-2" : "border-sky bg-sky/15 text-fg ring-1 ring-sky"
-                        : done
-                          ? "border-ok/40 bg-ok/10 text-ok hover:bg-ok/20"
-                          : "border-line bg-bg text-fg hover:bg-muted"
-                    }`}
-                  >
-                    {index + 1}
-                  </button>
-                );
+                return <ModuleStep key={step ?? "first"} index={index} current={active === step} done={done}
+                  label={`Подраздел ${index + 1}${done ? ", выполнен" : ""}`}
+                  disabled={changingSteps} select={() => selectStep(step)} />;
               })}
               {m.can_edit && (
                 <>
@@ -245,8 +222,7 @@ function ModulePage({ id, base }: { id: string; base: string }) {
               )}
             </nav>
 
-            {actions}
-          </div>
+          </ModuleStepBar>
 
           {m.description && <p className="px-1 text-xs text-fg-soft">{m.description}</p>}
 

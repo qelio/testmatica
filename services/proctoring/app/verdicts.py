@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from . import behavior
+from . import behavior, sequences
 from .catalog import LEGACY_CODE, instruction as default_rule
 from .recognition import normalize
 from .sampling import Timeline
@@ -45,17 +45,21 @@ def context(data, task_id, group, instruction):
         away.append((left, clock.end))
     away_ms = sum(max(0, min(b, end) - max(a, start)) for a, b in intervals for start, end in away)
     counts = dict(Counter(e["kind"] for e in events))
-    if instruction == LEGACY_CODE:
+    if task.get("exam") == "oge":
+        instruction = ("ОГЭ по информатике. Учитывай именно условие. Разрешены бумага, электронные таблицы, "
+                       "редакторы текста, графики и кода, КуМир. Не требуй конкретной программы.")
+    elif instruction == LEGACY_CODE:
         instruction = default_rule(group["number"])
     # Первые и последние сохранения не теряются даже при длинной истории правок.
     major = events if len(events) <= 80 else events[:20] + events[-60:]
-    return dict(number=group["number"], statement=task["statement"][:8000], rule=instruction,
+    return dict(_started_at=data["started_at"], learning=bool(task.get("learning")), exam=task.get("exam", "ege"), number=group["number"], statement=task["statement"][:8000], rule=instruction,
                 duration_ms=group["duration_ms"], intervals=intervals[:100], away_ms=away_ms,
                 counts=counts, timing=behavior.timing(events, intervals), events=major,
+                _events=events, _spans=intervals,
                 truncated=len(events) > 80 or len(intervals) > 100 or len(task["statement"]) > 8000)
 
 
-def summarize(ctx, group, manifest, results, demo, match=None):
+def summarize(ctx, group, manifest, results, demo, match=None, checks=None):
     frames = sorted(group["frames"], key=lambda f: f["at_ms"])
     observations = {o.frame_id: normalize(o) for r in results for o in r.observations}
     ordered = [observations[f["media_id"]] for f in frames]
@@ -77,7 +81,8 @@ def summarize(ctx, group, manifest, results, demo, match=None):
         gaps.extend(part.get("gaps", []))
         if any(min(b, y) > max(a, x) for a, b in ctx["intervals"] for x, y in part.get("damaged", [])):
             notes.append("Повреждённые кадры исключены из анализа задания.")
-        if part.get("duration_mismatch"):
+        if part.get("duration_mismatch") and any(
+                part.get("start_ms", 0) < b and part.get("end_ms", b) > a for a, b in ctx["intervals"]):
             notes.append("Длительность записи расходится с таймкодами.")
     if any(min(b, y) - max(a, x) > 2000 for a, b in ctx["intervals"] for x, y in gaps):
         notes.append("В записи задания есть разрыв более двух секунд.")
@@ -93,7 +98,11 @@ def summarize(ctx, group, manifest, results, demo, match=None):
         notes.append("Модели не хватило данных для части задания.")
     if any(o.category == "uncertain" for o in ordered):
         notes.append("Часть действий не удалось определить.")
-    activity, priority = behavior.inspect(ctx, frames, observations, not notes and readable > 0, match if not demo else None)
+    breaks = gaps + [pair for part in manifest["parts"] for pair in part.get("damaged", [])]
+    activity, priority = behavior.inspect(ctx, frames, observations, not notes and readable > 0,
+                                          match if not demo else None, breaks, checks)
+    if not demo:
+        activity["episodes"] = sequences.episodes(activity, checks or {})
     if demo or not readable:
         risk = "insufficient"
     elif "sequence" in activity["reasons"] or "corroborated_number" in activity["reasons"]:
@@ -112,7 +121,9 @@ def summarize(ctx, group, manifest, results, demo, match=None):
     # Ключевые кадры остаются первыми. Полная лента нужна для сверки событий с записью.
     reel = []
     for frame in frames:
-        observation = observations[frame["media_id"]].model_dump(exclude={"frame_id", "at_ms", "external_digits"})
+        observation = observations[frame["media_id"]].model_dump(exclude={"frame_id", "at_ms", "external_digits", "formula_visible"})
+        if not ctx.get("learning"):
+            observation.update(method="", snippet="")
         reel.append(dict(**{k: v for k, v in frame.items() if k != "digest"}, observation=observation))
     by_id = {f["media_id"]: f for f in reel}
     for f in priority + frames:
@@ -125,5 +136,5 @@ def summarize(ctx, group, manifest, results, demo, match=None):
     return risk, dict(duration_ms=ctx["duration_ms"], intervals=ctx["intervals"], away_ms=ctx["away_ms"],
                       counts=ctx["counts"], events=ctx["events"], applications=apps[:50],
                       frame_count=len(frames), readable=readable, evidence=evidence,
-                      reel=reel, analysis_version=3, behavior=activity, explanation=behavior.explain(activity, risk),
+                      reel=reel, analysis_version=3 if demo else 6, learning=bool(ctx.get("learning")) and not demo, exam=ctx.get("exam", "ege"), behavior=activity, explanation=behavior.explain(activity, risk),
                       limitations=list(dict.fromkeys(notes)), evidence_expires_at=manifest["expires_at"])

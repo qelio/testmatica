@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_MODERATOR, ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
+from .. import exam_bank
 from ..deps import auth, db
 from ..models import PUBLISHED, Task, Topic
 from ..schemas import TopicIn, TopicOut, TopicUpdate
@@ -23,6 +24,7 @@ def _out(t: Topic, count: int = 0) -> TopicOut:
 
 @router.get("", response_model=list[TopicOut])
 async def tree(
+    bank: exam_bank.Bank | None = None,
     scope: str = Query("public", pattern="^(public|mine)$"),
     principal: Principal = Depends(auth.require(ROLE_TEACHER, ROLE_MODERATOR)),
     session: AsyncSession = Depends(db.session),
@@ -30,9 +32,12 @@ async def tree(
     """Весь рубрикатор плоским списком (дерево собирает клиент) и число задач в каждом узле."""
     counted = select(Task.topic_id, func.count()).where(Task.topic_id.is_not(None))
     counted = counted.where(Task.owner_id == principal.user_id) if scope == "mine" else counted.where(Task.status == PUBLISHED)
+    counted = exam_bank.partition(counted, bank)
     counts = dict((await session.execute(counted.group_by(Task.topic_id))).all())
     topics = (await session.execute(select(Topic).order_by(Topic.subject_name, Topic.position, Topic.title))).scalars()
-    return [_out(t, counts.get(t.id, 0)) for t in topics]
+    topics = list(topics)
+    visible = set(counts) | {t.parent_id for t in topics if t.id in counts}
+    return [_out(t, counts.get(t.id, 0)) for t in topics if not bank or t.id in visible]
 
 
 @router.post("", response_model=TopicOut, status_code=201)

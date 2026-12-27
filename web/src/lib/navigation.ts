@@ -4,6 +4,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Award,
+  FlaskConical,
   ReceiptText,
   PenLine,
   BookOpen,
@@ -94,11 +95,13 @@ export const NAV = {
       icon: BookOpen,
       items: [
         { title: "Планирование (КТП)", href: "/dashboard/planning", icon: ClipboardList, ready: true },
+        { title: "ЕГЭ и ОГЭ", href: "/dashboard/exams", icon: Target, ready: true },
         { title: "Тесты", href: "/dashboard/tests", icon: ListChecks, ready: true },
         { title: "Назначение тестов", href: "/dashboard/assignments", icon: ClipboardCheck, ready: true },
         { title: "Мои устройства", href: "/dashboard/compute-devices", icon: Network, ready: true },
         { title: "Уроки по модулям", href: "/dashboard/module-lessons", icon: ClipboardCheck, ready: true },
         { title: "Банк задач", href: "/dashboard/tasks", icon: Boxes, ready: true },
+        { title: "Банк ЕГЭ и ОГЭ", href: "/dashboard/exam-bank", icon: Target, ready: true },
         { title: "Библиотека", href: "/dashboard/library", icon: LibraryBig, ready: true },
       ],
     },
@@ -132,6 +135,7 @@ export const NAV = {
         { title: "Назначенные тесты", href: "/dashboard/assignments", icon: ClipboardCheck, ready: true },
         { title: "Уроки по модулям", href: "/dashboard/module-lessons", icon: ClipboardCheck, ready: true },
         { title: "Доски", href: "/dashboard/boards", icon: PenLine, ready: true },
+        { title: "Аналитика", href: "/dashboard/solutions", icon: ChartLine, ready: true },
         { title: "Оценки", href: "/dashboard/grades", icon: Star, ready: true },
         { title: "ЕГЭ и ОГЭ", href: "/dashboard/exams", icon: Target, ready: true },
         { title: "Библиотека", href: "/dashboard/library", icon: LibraryBig, ready: true },
@@ -162,6 +166,7 @@ export const NAV = {
       icon: BookOpen,
       items: [
         { title: "Банк задач", href: "/dashboard/tasks", icon: Boxes, ready: true },
+        { title: "Банк ЕГЭ и ОГЭ", href: "/dashboard/exam-bank", icon: Target, ready: true },
         { title: "Библиотека", href: "/dashboard/library", icon: LibraryBig, ready: true },
         { title: "Тесты", href: "/dashboard/tests", icon: ListChecks, ready: true },
       ],
@@ -190,6 +195,7 @@ NAV.admin = [
       { title: "Пользователи", href: "/dashboard/users", icon: UserCog, ready: true },
       { title: "Платежи и чеки", href: "/dashboard/payments", icon: ReceiptText, ready: true },
       { title: "Статистика платформы", href: "/dashboard/platform-stats", icon: ChartNoAxesCombined, ready: true },
+      { title: "Лаборатория ИИ", href: "/dashboard/ai-lab", icon: FlaskConical, ready: true },
       { title: "Вычислительная сеть", href: "/dashboard/compute", icon: Network, ready: true },
       { title: "Журнал аудита", href: "/dashboard/audit", icon: ScrollText, ready: true },
       { title: "Главная страница", href: "/dashboard/site", icon: House, ready: true },

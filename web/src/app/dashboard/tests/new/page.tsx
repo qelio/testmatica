@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { assessment } from "@/lib/api";
+import { Alert } from "@/components/ui";
 import { useLoad } from "@/lib/hooks";
 import { readImportedTasks } from "@/lib/imported-tasks";
 import { TestEditor } from "@/components/test-editor";
@@ -28,7 +30,14 @@ function Editor() {
   const courseId = q.get("course");
   const moduleId = q.get("module");
   const imported = q.get("imported") === "1";
-  const tasks = useLoad(async () => imported ? readImportedTasks() : [], [imported]);
-  if (imported && !tasks.data) return <p role="status">Загружаем задачи…</p>;
-  return <TestEditor initialTasks={imported ? tasks.data ?? [] : undefined} preset={courseId && moduleId ? { courseId, moduleId } : undefined} />;
+  const taskId = q.get("task");
+  const tasks = useLoad(async () => {
+    if (imported) return readImportedTasks();
+    if (!taskId) return [];
+    const { id, number, title, type, subject_id, subject_name, exam_items } = await assessment.task(taskId);
+    return [{ id, number, title, type, subject_id, subject_name, exam_items }];
+  }, [imported, taskId]);
+  if (tasks.error) return <Alert>{tasks.error}</Alert>;
+  if ((imported || taskId) && !tasks.data) return <p role="status">Загружаем задачи…</p>;
+  return <TestEditor initialTasks={imported || taskId ? tasks.data ?? [] : undefined} preset={courseId && moduleId ? { courseId, moduleId } : undefined} />;
 }

@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import checker, class_access, kumir
-from . import activity
+from . import activity, learning
 from .deps import db, outbox
 from .models import (
     CHECKING,
@@ -231,12 +231,17 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
         mode = code_check(a, attempt.student_id, task_id) if task.type == CODE else None
         sub = build_submission(task, answer, draft.files, attempt.student_id, attempt.id, now, task_id in with_file,
                                manual_code=mode == CODE_MANUAL)
+        if sub is None and draft.files and task_id in (attempt.learning or {}).get("tags", {}):
+            sub = _files_only(Submission(task_id=task.id, student_id=attempt.student_id,
+                context_type="assignment", context_id=attempt.id, created_at=now), now)
         if sub is not None and mode == CODE_LIVE and (best := await best_check(session, attempt.id, task.id)) is not None:
             # Проверка по кнопке: в оценку — лучшая (решение №49). Прошла все тесты — засчитана без нового прогона;
             # иначе итоговый код проверяется ещё раз — вдруг его доправили после последней проверки.
             sub.answer, sub.status, sub.score, sub.checked_at = best.answer, CORRECT, 1.0, best.checked_at
             sub.run_log, sub.failed_case, sub.failure = best.run_log, None, None
         if sub is not None:
+            if task_id in (attempt.learning or {}).get("tags", {}) and draft.files:
+                sub.files = draft.files
             session.add(sub)
             if sub.status == CHECKING:
                 code_subs.append(sub)
@@ -247,6 +252,7 @@ async def finalize(session: AsyncSession, attempt: Attempt, a: Assignment, auto:
     if activity.enabled(a):
         for task_id in drafts:
             activity.record(session, attempt, "answer_submitted", task_id, at=now)
+    learning.touch(attempt, None, now)
     attempt.status, attempt.submitted_at, attempt.auto_submitted = SUBMITTED, now, auto
     attempt.finished_by_teacher = by_teacher is not None
     await outbox.event(

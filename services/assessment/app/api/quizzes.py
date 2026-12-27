@@ -108,6 +108,8 @@ async def my_tests(
         query = select(Test).where(Test.owner_id == principal.user_id, Test.module_id == module_id)
     else:
         query = select(Test).where(or_(Test.owner_id == principal.user_id, Test.id.in_(sharing.shared_ids(principal.user_id))))
+    # Персональные варианты открываются из истории тренировок. Они не являются шаблонами.
+    query = query.where(Test.practice_exam_id.is_(None))
     if grade_level:
         query = query.where(Test.grade_level.is_(None) if grade_level == "none" else Test.grade_level == int(grade_level))
     query = query.order_by(Test.updated_at.desc(), Test.id.desc()).offset(offset)
@@ -147,8 +149,8 @@ async def _validate(session: AsyncSession, test: Test, body: QuizIn, p: Principa
         if task is None or not await access.can_view(session, task, p) or not (task.owner_id == p.user_id or task.status == "published") \
                 or task.status == "removed":
             raise ApiError(422, "task_not_available", "Задача недоступна — возможно, её сняли с публикации")
-        if item.solution_file and task.type not in SOLUTION_FILE_TYPES:
-            raise ApiError(422, "solution_file_not_allowed", "Файл с решением можно запросить только к короткому ответу и выбору варианта")
+        if item.solution_file and task.type not in SOLUTION_FILE_TYPES and len(task.exam_item_ids) != 1:
+            raise ApiError(422, "solution_file_not_allowed", "Файл с решением можно запросить к экзаменационной задаче, короткому ответу или выбору варианта")
         if task.type != CODE:
             item.code_check = CODE_AFTER  # способ проверки — только у кода
         elif item.code_check != CODE_MANUAL and not task.tests:

@@ -48,6 +48,7 @@ function fromTask(t?: TaskFull): TaskInput {
 /** Форма задачи. types — какие типы доступны (в курсы — только с автопроверкой). */
 export function TaskEditor({
   task,
+  examBank,
   imported,
   importTopics,
   batchRef,
@@ -56,6 +57,7 @@ export function TaskEditor({
   onCancel,
 }: {
   task?: TaskFull;
+  examBank?: { item: string };
   imported?: EgePdfDraft;
   importTopics?: Topic[];
   types?: TaskType[];
@@ -67,6 +69,7 @@ export function TaskEditor({
   const exams = useLoad(() => assessment.exams(), []);
   const [form, setForm] = useState<TaskInput>(() => {
     const defaults = fromTask(task);
+    if (examBank?.item) defaults.exam_item_ids = [examBank.item];
     if (!imported) return defaults;
     return {
       ...defaults,
@@ -101,6 +104,10 @@ export function TaskEditor({
       return null;
     }
     if (!formRef.current?.reportValidity()) return null;
+    if (examBank && !form.exam_item_ids?.length) {
+      setError("Выберите номер ЕГЭ или ОГЭ для экзаменационного банка");
+      return null;
+    }
     if (imported && !form.topic_id) {
       setError("Выберите раздел или тему для задачи");
       return null;
@@ -344,7 +351,12 @@ export function TaskEditor({
         placeholder="Ученик увидит разбор после верного ответа или нескольких попыток"
         minHeight="5rem"
       />
+      {!!form.exam_item_ids?.length && <p className="rounded-lg bg-muted px-3 py-2 text-xs text-fg-soft">
+        Паспорт задачи формируется автоматически после сохранения. {process.env.NODE_ENV==="development"?"Для информатики локальный ИИ может использовать условие и до двух ваших вложений.":""}
+      </p>}
+      <details className="text-sm text-fg-soft"><summary className="cursor-pointer">Свои теги для поиска · необязательно</summary>
       <Field label="Теги через запятую" placeholder="уравнения, 7 класс" value={tags} onChange={(e) => setTags(e.target.value)} />
+      </details>
 
       {!batchRef && <div className="flex gap-2">
         {onCancel && (

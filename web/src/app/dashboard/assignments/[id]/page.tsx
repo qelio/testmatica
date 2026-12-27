@@ -3,8 +3,8 @@
 import { Ellipsis, Hand, Settings2, UserMinus, ChevronDown, FileDown, Info, LayoutGrid, Printer, RotateCcw, Square, Table2, Trash2, UserPlus } from "lucide-react";
 import { useLessonNav } from "@/lib/lesson-nav";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { ReviewProvider, ReviewBar, Badges } from "@/components/ai-review";
 import { AiConsentPanel } from "@/components/ai-consent";
@@ -48,6 +48,11 @@ const DOT_LABELS: Record<TaskDotStatus, string> = {
 };
 
 export default function AssignmentPage() {
+  return <Suspense fallback={<Spinner />}><AssignmentDetail /></Suspense>;
+}
+
+function AssignmentDetail() {
+  const fromExamList = useSearchParams().get("exam") === "1";
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const a = useLoad(() => assessment.assignment(id), [id]);
@@ -73,8 +78,8 @@ export default function AssignmentPage() {
   return (
     <ThemeScope page theme={isTeacher ? null : a.data.settings.theme} className={`mx-auto ${isTeacher ? "max-w-6xl" : "max-w-3xl"}`}>
       <div className="space-y-5">
-        <Link href={a.data.is_module?"/dashboard/module-lessons":"/dashboard/assignments"} className="text-sm text-fg-soft hover:text-fg">
-          ← {a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
+        <Link href={fromExamList && !isTeacher ? "/dashboard/assignments?exam=1" : a.data.practice_exam_id ? "/dashboard/exams?view=training" : a.data.is_module?"/dashboard/module-lessons":"/dashboard/assignments"} className="text-sm text-fg-soft hover:text-fg">
+          ← {fromExamList && !isTeacher ? "Назначенные тесты · ЕГЭ и ОГЭ" : a.data.practice_exam_id ? "Тренировки ЕГЭ и ОГЭ" : a.data.is_module?"Уроки по модулям":isTeacher ? "Назначение тестов" : "Назначенные тесты"}
         </Link>
         <Header a={a.data} isTeacher={isTeacher} />
         {isTeacher && a.data.ai_proctoring && user?.id === a.data.teacher_id ? (
@@ -90,7 +95,7 @@ export default function AssignmentPage() {
 function Header({ a, isTeacher }: { a: Assignment; isTeacher: boolean }) {
   const [infoOpen, setInfoOpen] = useState(false);
 
-  const monitoring = a.ai_proctoring_required ? "ИИ-прокторинг обязателен" : a.proctoring ? "с прокторингом" : null;
+  const monitoring = a.ai_proctoring_required ? "ИИ-прокторинг обязателен" : a.ai_proctoring ? "ИИ-прокторинг по желанию" : a.proctoring ? "Обычный прокторинг" : null;
   const briefMeta = [
     a.target_title,
     a.is_module && fmtDateTime(a.opens_at ?? a.created_at),
@@ -1271,6 +1276,7 @@ function StudentPanel({ a }: { a: Assignment }) {
             {a.deadline && " Когда срок выйдет, незавершённая работа сдастся автоматически с тем, что вы успели ответить."}
           </li>
         </ul>)}
+        {a.can_start && <p className="text-xs text-fg-soft">Для вашей аналитики и отчёта педагога сохраняются время на заданиях, переходы и изменения ответов.</p>}
         {a.ai_proctoring_required && last?.status !== "in_progress" && <p className="text-[13px] font-medium">Для старта требуется согласие на ИИ-прокторинг.</p>}
         {last?.status === "in_progress" ? (
           <Button onClick={() => router.push(`/dashboard/attempts/${last.id}`)}>Продолжить</Button>
@@ -1282,12 +1288,11 @@ function StudentPanel({ a }: { a: Assignment }) {
           )
         )}
       </div>
-      <Modal compact open={consenting} onClose={() => setConsenting(false)} title="Тест с прокторингом">
+      <Modal compact open={consenting} onClose={() => setConsenting(false)} title="Начать тест с прокторингом">
         <div className="space-y-2.5 text-[13px] leading-5">
-          <p>Покажите <b>весь экран</b> на время работы. Без показа задания будут закрыты.</p>
-          <p className="text-fg-soft">Педагог видит переключения окон и вкладок и может включить вашу камеру. Вы увидите индикатор. Запись экрана доступна педагогу 14 дней.</p>
+          <p>Покажите <b>весь экран</b> до сдачи. Педагог видит экран и смену вкладок. Запись хранится до 14 дней.</p>
+          <p className="text-xs text-fg-soft">Педагог может включить камеру с индикатором. Лицо не анализируется.</p>
           {consenting && a.ai_proctoring && <AiConsentPanel required={a.ai_proctoring_required} onConsent={setAiConsent} />}
-          <p className="text-xs text-fg-soft">Лицо не анализируется. Решение об оценке принимает педагог.</p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Button
               loading={busy}
@@ -1297,7 +1302,7 @@ function StudentPanel({ a }: { a: Assignment }) {
                 void go(true);
               }}
             >
-              Согласен, начать тест
+              {a.ai_proctoring && (aiConsent || a.ai_proctoring_required) ? "Начать с ИИ-прокторингом*" : "Согласен, начать с прокторингом"}
             </Button>
             <Button variant="secondary" onClick={() => setConsenting(false)}>
               Отмена

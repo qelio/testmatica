@@ -68,7 +68,7 @@ def compact(payload):
         raise ValueError("Ожидался один кадр")
     fields = schema["$defs"]["Observation"]["properties"]
     ref = {k: fields[k]["enum"][0] for k in ("frame_id", "at_ms")}
-    keep = ("application", "category", "action", "activity", "alongside", "external_digits")
+    keep = ("application", "category", "action", "activity", "alongside", "external_digits", "method", "snippet")
     props = {"risk": schema["properties"]["risk"], **{k: fields[k] for k in keep}}
     props["risk"]["enum"] = ["clean", "questions", "insufficient"]
     form["schema"] = dict(type="object", properties=props, required=list(props), additionalProperties=False)
@@ -83,7 +83,7 @@ def compact(payload):
 risk — clean при обычной работе, questions при признаках посторонней помощи, insufficient при нехватке данных.
 Схема ответа ниже.
 """ + json.dumps(form["schema"], ensure_ascii=False)
-    payload["max_tokens"] = 256
+    payload["max_tokens"] = 384
     return ref
 
 

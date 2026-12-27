@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { CodeEditor } from "@/components/code-editor";
-import { ExamBoardView } from "@/components/exams";
 import { AttachmentView } from "@/components/files";
 import { ReviewForm } from "@/components/review-form";
 import { resultText } from "@/components/task-solver";
@@ -17,12 +16,12 @@ import { fmtDateTime } from "@/lib/dates";
 import { TASK_TYPE_LABELS } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 
-/** Ученик глазами педагога: подготовка к ЕГЭ/ОГЭ, история решений и что он проходил по курсам сам. */
+/** Ученик глазами педагога: история решений и что он проходил по курсам сам. */
 export default function StudentPage() {
   const { id } = useParams<{ id: string }>();
   const students = useLoad(() => classroom.students(), []);
   const name = students.data?.find((s) => s.student_id === id)?.full_name;
-  const [tab, setTab] = useState<"exams" | "history" | "self">("exams");
+  const [tab, setTab] = useState<"history" | "self">("history");
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -33,7 +32,6 @@ export default function StudentPage() {
       <div className="flex rounded-xl border border-line bg-muted p-1 text-sm sm:w-fit" role="tablist">
         {(
           [
-            ["exams", "ЕГЭ и ОГЭ"],
             ["history", "Решения"],
             ["self", "По курсам сам"],
           ] as const
@@ -49,9 +47,7 @@ export default function StudentPage() {
           </button>
         ))}
       </div>
-      {tab === "exams" ? (
-        <ExamBoardView targetType="student" targetId={id} />
-      ) : tab === "self" ? (
+      {tab === "self" ? (
         <SelfWork studentId={id} />
       ) : (
         <History studentId={id} />

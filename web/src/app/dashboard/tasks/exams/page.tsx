@@ -37,8 +37,8 @@ export default function ExamCatalogPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <Link href="/dashboard/tasks" className="text-sm text-fg-soft hover:text-fg">
-        ← Банк задач
+      <Link href="/dashboard/exam-bank" className="text-sm text-fg-soft hover:text-fg">
+        ← Банк ЕГЭ и ОГЭ
       </Link>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>

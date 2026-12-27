@@ -1,8 +1,9 @@
 "use client";
 
-import { AiModeSelect, type AiMode } from "./ai-consent";
+import { monitoringFlags } from "@/lib/exam-work";
+import { MonitoringPicker } from "./monitoring-picker";
+import type { Monitoring } from "@/lib/api";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -15,7 +16,7 @@ import {
   type VariantsValue,
 } from "@/components/assign-variants";
 import { Alert, Button, Field, Select } from "@/components/ui";
-import { academic, type Assignment, type AssignmentKind, assessment, billing, classroom, type GradeScale, schedule } from "@/lib/api";
+import { academic, type Assignment, type AssignmentKind, assessment, classroom, type GradeScale, schedule } from "@/lib/api";
 import { fmtDateTime, fromInputs } from "@/lib/dates";
 import { errorText, useLoad } from "@/lib/hooks";
 
@@ -156,7 +157,6 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
     return parts.flat().filter((l) => !seen.has(l.id) && seen.add(l.id));
   }, []);
   const gradeTypes = useLoad(() => academic.gradeTypes(), []);
-  const plan = useLoad(async () => (await billing.subscription()).plan, []);
 
   const [testId, setTestId] = useState(preset.testId ?? "");
   const [title, setTitle] = useState("");
@@ -170,9 +170,7 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
   const [closeTime, setCloseTime] = useState("20:00");
   const [attempts, setAttempts] = useState("1");
   const [toJournal, setToJournal] = useState(false);
-  const pilot = useLoad(assessment.aiPilot).data?.enabled === true;
-  const [ai, setAi] = useState<AiMode>("off");
-  const [proctoring, setProctoring] = useState(false);
+  const [monitoring, setMonitoring] = useState<Monitoring>("off");
   const [afterReview, setAfterReview] = useState(false);
   const [gradeTypeId, setGradeTypeId] = useState("");
   const [scale, setScale] = useState<GradeScale>(DEFAULT_SCALE);
@@ -212,9 +210,7 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
           grade_scale: scale,
           grade_to_journal: toJournal,
           grade_type_id: toJournal ? gradeTypeId || null : null,
-          proctoring,
-          ai_proctoring: pilot && proctoring && ai !== "off",
-          ai_proctoring_required: pilot && proctoring && ai === "required",
+          ...monitoringFlags(monitoring),
           result_after_review: afterReview,
           ...(byVariants ? { variant_test_ids: variants.testIds.slice(1), variants: variants.manual ? variants.picks : {} } : {}),
         }),
@@ -412,34 +408,7 @@ export function AssignForm({ preset, onAssigned }: { preset: AssignPreset; onAss
           </Select>
         )}
 
-        <label className={`flex items-start gap-3 ${plan.data === "basic" ? "" : "opacity-60"}`}>
-          <input
-            type="checkbox"
-            checked={proctoring}
-            disabled={plan.data !== "basic"}
-            onChange={(e) => setProctoring(e.target.checked)}
-            className="mt-1 h-4 w-4 accent-brand"
-          />
-          <span className="text-sm">
-            <span className="font-medium">Прокторинг</span>
-            <span className="block text-fg-soft">
-              Ученик соглашается на мониторинг и показывает весь экран; вы видите экраны всех, сигналы о смене вкладки и можете включить
-              камеру. Экран записывается, запись хранится 2 недели.
-              {plan.data && plan.data !== "basic" && (
-                <>
-                  {" "}
-                  Доступно на тарифе{" "}
-                  <Link href="/dashboard/subscription" className="text-brand-text hover:underline">
-                    «ТестМатика Plus»
-                  </Link>
-                  .
-                </>
-              )}
-            </span>
-          </span>
-        </label>
-
-        {pilot && proctoring && <div className="ml-7"><AiModeSelect mode={ai} onChange={setAi} /></div>}
+        <MonitoringPicker value={monitoring} onChange={setMonitoring} disabled={busy} />
 
         <Button
           type="submit"

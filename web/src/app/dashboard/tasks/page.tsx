@@ -1,18 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 
-import { ExamItemSelect } from "@/components/exams";
+import { ImportSuccess } from "@/components/import-success";
 import { Pager } from "@/components/pager";
 import { TaskBankCard } from "@/components/task-bank-card";
 import { buildRubric, topicFilter, TopicTree } from "@/components/topics";
-import { Alert, Button, EmptyState, Modal, Select, Spinner } from "@/components/ui";
+import { Alert, EmptyState, Select, Spinner } from "@/components/ui";
 import { assessment, type TaskType } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { TASK_TYPE_LABELS } from "@/lib/format";
-import { IMPORTED_TASKS_KEY, readImportedTasks } from "@/lib/imported-tasks";
 import { useLoad } from "@/lib/hooks";
 
 type Scope = "mine" | "public";
@@ -35,24 +34,23 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
   const staff = activeRole === "moderator" || activeRole === "admin";
   const [saved] = useState(()=>{
     if(typeof window==="undefined" || location.search.includes("imported"))return null;
-    try {return JSON.parse(sessionStorage.getItem("tm:task-return")||"null") as {
-      scope:Scope;node:string;q:string;search:string;filters:{type:string;difficulty:string;exam_item_id:string};page:number;y:number;id:string;top:number
+    try {return JSON.parse(sessionStorage.getItem("tm:general-return")||"null") as {
+      scope:Scope;node:string;q:string;search:string;filters:{type:string;difficulty:string};page:number;y:number;id:string;top:number
     }|null;}catch{return null;}
   });
   const [scope, setScope] = useState<Scope>(saved?.scope??initialScope);
   const [node, setNode] = useState(saved?.node??"");
   const [treeOpen, setTreeOpen] = useState(false);
-  const [filters, setFilters] = useState(saved?.filters??{ type: "", difficulty: "", exam_item_id: "" });
-  const exams = useLoad(() => assessment.exams(), []);
+  const [filters, setFilters] = useState(saved?.filters??{ type: "", difficulty: "" });
   const [q, setQ] = useState(saved?.q??"");
   const [search, setSearch] = useState(saved?.search??"");
 
-  const topics = useLoad(() => assessment.topics(scope), [scope]);
+  const topics = useLoad(() => assessment.topics(scope, "general"), [scope]);
   const counts = useLoad(
     async () => {
       const [all, none] = await Promise.all([
-        assessment.search({ scope, limit: 1 }),
-        assessment.search({ scope, no_topic: true, limit: 1 }),
+        assessment.search({ scope, bank: "general", limit: 1 }),
+        assessment.search({ scope, bank: "general", no_topic: true, limit: 1 }),
       ]);
       return { all: all.total, none: none.total };
     },
@@ -63,7 +61,7 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
   const [pageState, setPageState] = useState({ key: filterKey, n: saved?.page??0 });
   const page = pageState.key === filterKey ? pageState.n : 0;
   const tasks = useLoad(
-    () => assessment.search({ scope, q: search, ...filters, ...topicFilter(node), limit: PAGE, offset: page * PAGE, full: true }),
+    () => assessment.search({ scope, bank: "general", q: search, ...filters, ...topicFilter(node), limit: PAGE, offset: page * PAGE, full: true }),
     [scope, search, filters, node, page],
   );
   const rubric = buildRubric(topics.data ?? []);
@@ -73,7 +71,7 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
   useEffect(()=>{
     if(!saved||!tasks.data||!topics.data||restored.current)return;
     restored.current=true;
-    sessionStorage.removeItem("tm:task-return");
+    sessionStorage.removeItem("tm:general-return");
     const el=document.getElementById("bank-"+saved.id);
     const scroll=()=>window.scrollTo(0,el?window.scrollY+el.getBoundingClientRect().top-saved.top:saved.y);
     scroll();
@@ -91,11 +89,9 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
         <h1 className="text-2xl font-semibold tracking-tight">Банк задач</h1>
         <ImportSuccess />
         <div className="flex flex-wrap gap-2">
-          {staff && (
-            <Link href="/dashboard/tasks/exams" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
-              ЕГЭ и ОГЭ
-            </Link>
-          )}
+          <Link href="/dashboard/exam-bank" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-brand-text hover:bg-muted">
+            Банк ЕГЭ и ОГЭ →
+          </Link>
           {staff && (
             <Link href="/dashboard/tasks/topics" className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-muted">
               Рубрикатор
@@ -157,7 +153,7 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
         </aside>
 
         <section className="min-w-0 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <form
               className="sm:col-span-2 xl:col-span-2"
               onSubmit={(e) => {
@@ -190,13 +186,6 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
               <option value="2">Средняя</option>
               <option value="3">Сложная</option>
             </Select>
-            <ExamItemSelect
-              exams={exams.data ?? []}
-              value={filters.exam_item_id}
-              onChange={(v) => set("exam_item_id", v)}
-              label="ЕГЭ / ОГЭ"
-              empty="Любое задание"
-            />
           </div>
 
           {tasks.error && <Alert>{tasks.error}</Alert>}
@@ -220,7 +209,7 @@ function TaskBankContent({ initialScope }: { initialScope: Scope }) {
                 {(tasks.data.details ?? []).map((t) => (
                   <li id={"bank-"+t.id} key={t.id} onClickCapture={e=>{
                     if(!(e.target as HTMLElement).closest("a") || e.metaKey || e.ctrlKey)return;
-                    sessionStorage.setItem("tm:task-return",JSON.stringify({scope,node,filters,q,search,page,y:window.scrollY,id:t.id,top:e.currentTarget.getBoundingClientRect().top}));
+                    sessionStorage.setItem("tm:general-return",JSON.stringify({scope,node,filters,q,search,page,y:window.scrollY,id:t.id,top:e.currentTarget.getBoundingClientRect().top}));
                   }}>
                     <TaskBankCard task={t} scope={scope} />
                   </li>
@@ -254,26 +243,4 @@ function nodeName(rubric: ReturnType<typeof buildRubric>, key: string): string {
     }
   }
   return "Раздел";
-}
-
-function ImportSuccess() {
-  const router = useRouter();
-  const imported = useSearchParams().get("imported") === "1";
-  const { data } = useLoad(async () => imported ? readImportedTasks() : [], [imported]);
-  if (!imported || !data?.length) return null;
-
-  function close() {
-    sessionStorage.removeItem(IMPORTED_TASKS_KEY);
-    router.replace("/dashboard/tasks?scope=mine", { scroll: false });
-  }
-
-  return (
-    <Modal open onClose={close} title="Задачи успешно добавлены">
-      <p className="text-sm text-fg-soft">Добавлено задач в банк — {data.length}.</p>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={close}>Закрыть</Button>
-        <Button type="button" onClick={() => router.replace("/dashboard/tests/new?imported=1")}>Составить тест из этих задач</Button>
-      </div>
-    </Modal>
-  );
 }

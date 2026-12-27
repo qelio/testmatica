@@ -1,5 +1,6 @@
 """Сопоставление действий в рамках одного посещения задания ЕГЭ."""
 
+from . import sequences
 from .inference import FORBIDDEN
 from .recognition import HELP, identify
 
@@ -20,20 +21,6 @@ def timing(events, intervals):
                 large_increases=sum((e["size"] or 0) >= 80 for e in edits))
 
 
-def transfer(events, at, end):
-    # Оба события должны попасть в текущее посещение. Длина не подтверждает совпадение текста.
-    for paste in events:
-        if paste["kind"] != "paste" or not at < paste["at_ms"] <= min(at + 15000, end):
-            continue
-        if (paste["size"] or 0) < 3:
-            continue
-        for edit in events:
-            if (edit["kind"] == "answer_delta" and edit["size"] == paste["size"]
-                    and paste["at_ms"] <= edit["at_ms"] <= min(paste["at_ms"] + 5000, end)):
-                return edit["at_ms"]
-    return None
-
-
 def workspace(ctx, frames, observations):
     """Серии кадров одной программы. Изменение картинки не доказывает набор кода."""
     series = []
@@ -41,14 +28,18 @@ def workspace(ctx, frames, observations):
     for f in frames:
         o = observations[f["media_id"]]
         kind, _ = identify(o.application)
+        # Редактор рядом с заданием виден, даже если главное окно — ТестМатика.
+        application = o.alongside if kind == "task" and o.alongside else o.application
+        if application != o.application:
+            kind, _ = identify(application)
         if (o.category != "normal" or o.action == "notification"
                 or (kind != "tool" and o.activity != "workspace")):
             current = None
             continue
-        if (current is None or current["application"] != o.application
+        if (current is None or current["application"] != application
                 or o.at_ms - current["last_ms"] > 50000
                 or not any(a <= current["first_ms"] <= o.at_ms < b for a, b in ctx["intervals"])):
-            current = dict(application=o.application, first_ms=o.at_ms, last_ms=o.at_ms, frames=0)
+            current = dict(application=application, first_ms=o.at_ms, last_ms=o.at_ms, frames=0)
             series.append(current)
         current["frames"] += 1
         current["last_ms"] = o.at_ms
@@ -73,10 +64,10 @@ def numeric_evidence(ctx, frames, observations, complete, match, activity):
                 and observations[f["media_id"]].category == "normal"
                 and observations[f["media_id"]].action != "notification"
                 and identify(observations[f["media_id"]].application)[0] == "task"]
-    strong = bool(match.confirmed_twice and complete and first and grew and returned and len(o.external_digits) >= 4
+    strong = bool(match.method == "model" and match.confirmed_twice and complete and first and grew and returned and len(o.external_digits) >= 4
                   and saved - o.at_ms <= 15000)
     activity["numeric_match"] = dict(source=match.source, seen_ms=o.at_ms, saved_ms=saved,
-                                     confirmed_twice=match.confirmed_twice,
+                                     confirmed_twice=match.confirmed_twice, method=match.method,
                                      corroborated=strong)
     activity["reasons"].append("corroborated_number" if strong else "same_number")
     if returned:
@@ -84,8 +75,12 @@ def numeric_evidence(ctx, frames, observations, complete, match, activity):
     return [source]
 
 
-def inspect(ctx, frames, observations, complete, match=None):
+def inspect(ctx, frames, observations, complete, match=None, breaks=(), checks=None):
     activity = dict(ctx.get("timing") or timing(ctx["events"], ctx["intervals"]))
+    keep = set(checks or {})
+    if match:
+        keep.add(observations[match.frame_id].at_ms)
+    activity["journey"] = sequences.reconstruct(ctx, frames, observations, breaks, keep)
     series = workspace(ctx, frames, observations)
     activity.update(workspace_ms=series[0]["first_ms"] if series else None, workspaces=series[:40],
                     workspace_count=len(series), review_ms=None, transfer_ms=None, reasons=[], answer_only=False)
@@ -95,10 +90,13 @@ def inspect(ctx, frames, observations, complete, match=None):
     for f in frames:
         o = observations[f["media_id"]]
         kind, _ = identify(o.application)
-        if kind != "task" or o.activity not in ("idle", "other") or o.category != "normal":
+        if kind != "task" or o.alongside or o.activity not in ("idle", "other") or o.category != "normal":
             only_task = False
-        if o.category == "unreadable" or o.action == "notification":
+        if o.category in {"unreadable", "uncertain"} or o.action == "notification":
+            previous.clear()
             continue
+        if kind in {"task", "tool"} or (previous and any(key[1] != o.application for key in previous)):
+            previous.clear()
         if o.activity in HELP:
             review.append(f)
             reasons.append("task_help")
@@ -115,27 +113,34 @@ def inspect(ctx, frames, observations, complete, match=None):
         if before:
             earlier = observations[before["media_id"]]
             steps = (earlier.activity, o.activity)
-            if (1000 <= o.at_ms - earlier.at_ms <= 60000 and f.get("digest")
+            interrupted = any(e["kind"] in ("screen_gap", "screen_start") and earlier.at_ms < e["at_ms"] <= o.at_ms
+                              for e in ctx["events"])
+            interrupted |= any(a <= o.at_ms and b > earlier.at_ms for a, b in breaks)
+            if (not interrupted and 1000 <= o.at_ms - earlier.at_ms <= 60000 and f.get("digest")
                     and before.get("digest") and f["digest"] != before["digest"]
                     and steps in {("request", "solution"), ("request", "copied"), ("solution", "copied")}):
                 support = [before, f]
                 reasons.append("sequence")
         previous[key] = f
-        if not support and o.activity in ("solution", "copied"):
-            edit_at = transfer(ctx["events"], o.at_ms, span[1])
-            if edit_at is not None:
-                nearby = [x for x in frames if o.at_ms < x["at_ms"] < span[1]
-                          and abs(x["at_ms"] - edit_at) <= 3000
-                          and identify(observations[x["media_id"]].application)[0] == "task"]
-                if nearby:
-                    support = [f, min(nearby, key=lambda x: abs(x["at_ms"] - edit_at))]
-                    activity["transfer_ms"] = edit_at
-                    reasons.append("transfer")
+    # Слабая временная связь не даёт основания утверждать, что ответ перенесён.
+    if complete:
+        for entry in activity["journey"]["inserts"]:
+            if entry.get("nearby_edit_ms") is not None and entry["size"] >= 3 and activity["transfer_ms"] is None:
+                activity["transfer_ms"] = entry["nearby_edit_ms"]
+            if not entry["same_length"] or entry["size"] < 3 or entry["seen_ms"] is None:
+                continue
+            activity["transfer_ms"] = entry["edit_ms"]
+            if not entry["saved_growth"] or entry["return_ms"] > entry["paste_ms"]:
+                continue
+            reasons.append("transfer")
+            marks = (entry["seen_ms"], entry["return_ms"])
+            support.extend(f for f in frames if f["at_ms"] in marks)
+            break
     matched_frames = numeric_evidence(ctx, frames, observations, complete, match, activity)
     reasons[:] = list(dict.fromkeys(reasons))
     # Не выводим способ решения из отсутствия ввода. Время относится к сохранению, а не к нажатию клавиши.
     activity["answer_only"] = bool(complete and only_task and not ctx["away_ms"]
-        and ctx.get("number") in PROGRAMMING and (activity["active_before_change_ms"] or 0) >= 120000
+        and ctx.get("exam", "ege") == "ege" and ctx.get("number") in PROGRAMMING and (activity["active_before_change_ms"] or 0) >= 120000
         and activity["changes"] == 1 and not activity["large_increases"]
         and not activity["pastes"])
     priority = matched_frames + support + sorted(review, key=lambda x: observations[x["media_id"]].activity not in HELP)

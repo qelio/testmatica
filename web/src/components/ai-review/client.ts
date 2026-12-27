@@ -41,6 +41,7 @@ export type Frame = {
 };
 export type Feedback = { verdict: Verdict; comment: string | null; reviewed_at: string };
 export type Task = {
+  frame_labels?: Record<string, string>;
   id: string;
   number: number;
   risk: Risk;
@@ -61,6 +62,28 @@ export type Task = {
   readable: number;
   frame_count: number;
   behavior?: {
+    episodes?: {
+      visit: number;
+      source: string;
+      status: string;
+      images: { at: number; kind: string }[];
+      paste_ms?: number;
+      saved_ms?: number;
+    }[];
+    journey?: {
+      submitted_ms?: number | null;
+      outside_saves: number;
+      outside_pastes: number;
+      inserts: {
+        visit: number; paste_ms: number; size: number; saved_growth: boolean; changed_later: boolean;
+        source: string | null; seen_ms: number | null; return_ms: number | null;
+        saved_ms: number | null; edit_ms: number | null; late_save_ms?: number; late_same_length?: boolean;
+      }[];
+      visits: {
+        start: number; end: number; saves: number; edits: number;
+        steps: { at: number; kind: string; value: string | number | null }[];
+      }[];
+    };
     changes: number;
     pastes: number;
     active_before_change_ms: number | null;
@@ -71,6 +94,7 @@ export type Task = {
       source: string;
       seen_ms: number;
       saved_ms: number;
+      method?: "ocr" | "model";
       confirmed_twice: boolean;
       corroborated: boolean;
     };
