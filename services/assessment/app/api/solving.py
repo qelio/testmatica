@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from testmatica_common.auth import ROLE_TEACHER, Principal
 from testmatica_common.errors import ApiError
 
-from .. import access, attempts, checker, kumir, views
+from .. import access, answer_layout, attempts, checker, kumir, views
 from ..config import settings
 from ..deps import auth, db, media, outbox
 from ..models import (
@@ -115,7 +115,7 @@ async def submit_answer(
         if not text:
             raise ApiError(422, "invalid_answer", "Введите ответ")
         sub.answer = {"text": text[: checker.MAX_ANSWER]}
-        sub.status = CORRECT if checker.check_short(task, text) else INCORRECT
+        sub.status = CORRECT if checker.check_short(task, text, compact_pair=await answer_layout.compact_pair(session, task, {"text": text})) else INCORRECT
     elif task.type == CODE:
         code = ans.code or ""
         if not code.strip():

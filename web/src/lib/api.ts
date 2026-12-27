@@ -1139,6 +1139,7 @@ export type TaskPassport = {
   skills: string[]; source: string; edition: string | null; files: number; students: number; percent: number | null;
 };
 export type TaskFull = TaskSummary & {
+  answer_layout?: import("./answer-fields").AnswerLayout;
   passports?: TaskPassport[];
   statement: string;
   explanation: string;

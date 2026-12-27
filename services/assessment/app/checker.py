@@ -25,7 +25,7 @@ def check_choice(task: Task, option_ids: Iterable[UUID]) -> bool:
     return set(option_ids) == correct
 
 
-def check_short(task: Task, text: str) -> bool:
+def check_short(task: Task, text: str, *, compact_pair: bool = False) -> bool:
     text = text[:MAX_ANSWER]
     for ans in task.answers:
         if ans.get("mode") == "regex":
@@ -34,6 +34,8 @@ def check_short(task: Task, text: str) -> bool:
                     return True
             except re.error:
                 continue
+        elif compact_pair and text.replace("\t", "") == ans["value"].strip():
+            return True
         elif normalize(text) == normalize(ans["value"]):
             return True
     return False

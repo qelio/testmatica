@@ -508,6 +508,43 @@ SOLVE = {
 }
 
 
+def _check_format(number, task, result):
+    condition, fmt = task["statement"].split("**Формат ответа.** ")
+    assert "через пробел" not in fmt and "ставьте пробел" not in fmt
+    _, answer = task["explanation"].rsplit("**Ответ.**", 1)
+    if number not in (17, 18, 20, 25, 26, 27):
+        assert fmt == "Введите одно целое число."
+        assert re.fullmatch(r"-?\d+", result)
+        assert answer.strip() == f"`{result}`"
+        return condition
+    rows = result.splitlines()
+    assert len(rows) == (5 if number == 25 else 1)
+    assert all(re.fullmatch(r"-?\d+ -?\d+", row) for row in rows)
+    # Сверяем подписи и порядок ячеек в разборе с полями условия и ключом API.
+    header, separator, *cells = answer.strip().splitlines()
+    assert separator == "| ---: | ---: |"
+    assert cells == ["| " + row.replace(" ", " | ") + " |" for row in rows]
+    left, right = header.strip("| ").split(" | ")
+    left, right = left[0].lower() + left[1:], right[0].lower() + right[1:]
+    if number == 25:
+        assert (
+            fmt
+            == f"Заполните пять строк таблицы. В левом столбце — {left} по возрастанию, в правом — {right} для каждого числа."
+        )
+        first = [int(row.split()[0]) for row in rows]
+        assert first == sorted(set(first))
+    else:
+        assert fmt == f"Первое поле — {left}, второе — {right}."
+    if number == 20:
+        assert (left, right) == ("меньшее значение S", "большее значение S")
+        a, b = map(int, result.split())
+        assert a < b
+    if number == 27:
+        assert list(task["files"]) == ["points.txt"]
+        assert "А/Б" not in condition and "A/B" not in condition
+    return condition
+
+
 @pytest.mark.parametrize("number", range(15, 28))
 def test_late(number):
     texts = set()
@@ -525,7 +562,8 @@ def test_late(number):
         assert len(task["answers"]) == 1
         assert task["answers"][0]["mode"] == "exact"
         result = task["answers"][0]["value"]
-        assert len(result) <= 200 and result in task["explanation"]
+        assert len(result) <= 200
+        text = _check_format(number, task, result)
         inputs = task["files"]
         assert len(inputs) == int(number in {17, 18, 22, 24, 26, 27})
         assert all(path in text and binary for path, binary in inputs.items())

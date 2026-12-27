@@ -1,4 +1,5 @@
 "use client";
+import { AnswerFields } from "./answer-fields";
 
 import { Check, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
@@ -527,7 +528,7 @@ function TaskDetail({
         {task.type === "long" && (
           <div className="space-y-1.5 text-xs">
             {item.answer?.text ? (
-              <p className="whitespace-pre-wrap rounded-lg bg-muted/60 px-3 py-2">{item.answer.text}</p>
+              <AnswerFields task={item.task} value={item.answer.text} />
             ) : (
               !item.files.length && <p className="text-fg-soft">Нет ответа</p>
             )}

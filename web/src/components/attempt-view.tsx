@@ -1,4 +1,5 @@
 "use client";
+import { AnswerFields } from "./answer-fields";
 
 import { useAttemptActivity } from "@/lib/attempt-activity";
 import { answeredTask, examSteps } from "@/lib/exam-work";
@@ -536,24 +537,12 @@ function AnswerInput({
       )}
       {task.type === "short" && (
         <div className={exam ? moduleShortAnswer : "flex flex-wrap items-center gap-2"}>
-          <input
-            onKeyDown={(e) => {
-              if (canCheck && e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void checkAnswer();
-              }
-            }}
-            value={text}
-            maxLength={500}
-            onChange={(e) => {
-              setText(e.target.value);
-              enqueue({ text: e.target.value });
-            }}
+          <AnswerFields task={task} value={text}
+            onEnter={canCheck ? () => void checkAnswer() : undefined}
+            onChange={(value) => { setText(value); enqueue({ text: value }); }}
             onBlur={() => {
               if (pendingRef.current && savedRevRef.current < latestRevRef.current) void flushNow();
             }}
-            placeholder="Ваш ответ"
-            aria-label="Ответ"
             className={`${lesson ? "h-9 max-w-xs rounded-lg text-sm" : exam ? "h-11 min-w-0 rounded-xl" : "h-11 max-w-sm rounded-xl"} w-full border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20`}
           />
           {checkControls}
@@ -674,7 +663,7 @@ function AnswerReadonly({ item, teacher }: { item: AttemptTask; teacher: boolean
         </ul>
       )}
       {(task.type === "short" || task.type === "long") && answer?.text && (
-        <p className="rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{answer.text}</p>
+        <AnswerFields task={task} value={answer.text} />
       )}
       {teacher && task.type === "short" && task.answers && (
         <p className="text-sm text-fg-soft">

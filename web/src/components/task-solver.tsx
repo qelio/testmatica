@@ -1,4 +1,5 @@
 "use client";
+import { AnswerFields } from "./answer-fields";
 import { moduleShortAnswer, moduleTaskCard } from "./module-steps";
 
 import { AdSlot } from "@/components/rsya";
@@ -369,12 +370,7 @@ function Solver({
         {task.type === "short" && (
           // Короткий ответ — поле и кнопка в одну строку с отступом.
           <div className={singleCard ? moduleShortAnswer : "flex flex-wrap items-center gap-3"}>
-            <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Ваш ответ"
-              aria-label="Ответ"
-              maxLength={500}
+            <AnswerFields task={task} value={text} onChange={setText}
               className={`h-11 w-full min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${singleCard ? "" : "max-w-sm"}`}
             />
             {submitButton}
@@ -456,7 +452,7 @@ function Solver({
                   <span className="text-xs text-fg-soft">{fmtDateTime(s.created_at)}</span>
                 </div>
                 {s.failed_test && <FailedTestDetails test={s.failed_test} />}
-                {s.answer.text && <p className="mt-1 text-fg-soft">«{s.answer.text}»</p>}
+                {s.answer.text && <AnswerFields task={task} value={s.answer.text} />}
                 {s.teacher_comment && <p className="mt-1">Комментарий педагога: {s.teacher_comment}</p>}
                 {s.files.map((f) => (
                   <div key={f.id} className="mt-1.5">
