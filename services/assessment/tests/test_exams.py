@@ -184,3 +184,33 @@ async def test_align_informatics(client):
         assert await s.get(TaskProfile, (tid, new))
         assert not await s.get(TaskProfile, (tid, original))
         assert await s.scalar(select(ExamMark.note).where(ExamMark.item_id == original)) == "История"
+
+
+async def test_exam_results_hidden_until_submission(client, fakes):
+    from .test_assignments import answer, assign
+    from .conftest import SHORT
+
+    owner, pupil = uuid4(), uuid4()
+    await link(owner, pupil)
+    items = (await catalog(client, owner))["ЕГЭ · Информатика"]["items"]
+    code = await make_task(client, owner, CODE, items[4])
+    short = await make_task(client, owner, SHORT | {"explanation": "Разбор"}, items[2])
+    quiz = (await client.post("/tests", headers=bearer(owner), json={
+        "title": "Экзамен", "grade_level": 11,
+        "items": [{"task_id": code["id"], "code_check": "live"}, {"task_id": short["id"]}],
+    })).json()
+    work = await assign(client, owner, quiz, target_type="student", target_id=str(pupil))
+    auth = student(pupil)
+    attempt = (await client.post(f"/assignments/{work['id']}/start", headers=auth)).json()
+    path = f"/attempts/{attempt['id']}"
+    assert attempt["tasks"][0]["code_check"] == "after"
+    assert (await client.post(f"{path}/tasks/{code['id']}/check", json={"code": "print(42)"}, headers=auth)).status_code == 409
+    assert (await client.get(f"{path}/code/{code['id']}/my-checks", headers=auth)).status_code == 403
+    for value in ("3.5", "99"):
+        response = await answer(client, attempt, short, pupil, text=value)
+        assert response.is_success
+        for item in response.json()["tasks"]:
+            assert item["check"] is item["result"] is item["earned"] is item["practice_correct"] is None
+            assert not item["task"]["answers"] and not item["task"]["explanation"]
+    result = (await client.post(path + "/submit", headers=auth)).json()
+    assert result["tasks"][1]["result"]["status"] == "incorrect"
