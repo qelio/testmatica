@@ -1,5 +1,5 @@
 from unittest.mock import AsyncMock
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import select
 
@@ -9,9 +9,9 @@ from .conftest import bearer, outbox, student
 from .test_assignments import group_of, make_tasks
 
 
-async def setup(client, fakes):
+async def setup(client, fakes, size=12):
     owner = uuid4()
-    pupils = [uuid4() for _ in range(12)]
+    pupils = [uuid4() for _ in range(size)]
     gid = await group_of(fakes, owner, *pupils)
     tasks = await make_tasks(client, owner)
     async with db.sessionmaker() as s, s.begin():
@@ -37,7 +37,7 @@ async def test_issue_and_retry(client, fakes):
     assert "answer" not in res.json()["tasks"][0]
     res = await client.post(path, headers=auth, json=body)
     assert res.status_code == 201, res.text
-    a, b = res.json()["assignments"]
+    a, = res.json()["assignments"]
     assert (await client.post(path, headers=auth, json=body)).json() == res.json()
     assert (await client.post(path, headers=auth, json=body | {"title": "Изменено"})).status_code == 409
     history = (await client.get(path, headers=auth, params={"group": body["group"]})).json()
@@ -46,16 +46,16 @@ async def test_issue_and_retry(client, fakes):
     for row in body["selections"]:
         assert seen[row["student"]] == set(row["tasks"])
     assert (await client.post(path, headers=auth, json=body | {"request_id": str(uuid4())})).status_code == 409
-    assert len(await outbox("assessment.assignment.created")) == 2
+    assert len(await outbox("assessment.assignment.created")) == 1
     for i, uid in enumerate(pupils):
-        target = b if i == 10 else a
+        target = a
         attempt = await client.post(f"/assignments/{target}/start", headers=student(uid))
         if i == 11:
             assert not attempt.is_success
         else:
             assert attempt.is_success, attempt.text
             assert [x["task"]["id"] for x in attempt.json()["tasks"]] == body["selections"][i]["tasks"]
-    assert not (await client.post(f"/assignments/{b}/start", headers=student(pupils[0]))).is_success
+    assert not (await client.post(f"/assignments/{a}/start", headers=student(uuid4()))).is_success
 
 
 async def test_validation(client, fakes, monkeypatch):
@@ -157,7 +157,7 @@ async def test_versions_and_atomic_retry(client, fakes):
     for row in body["selections"]:
         row["versions"] = dict(reversed(list(row["versions"].items())))
     assert (await client.post(path, headers=auth, json=body)).json() == first.json()
-    assert len(await outbox("assessment.assignment.created")) == 2
+    assert len(await outbox("assessment.assignment.created")) == 1
 
 
 async def test_copies_in_different_batches_are_never_sent_twice(client, fakes):
@@ -290,15 +290,15 @@ async def test_ranked_bank_preserves_rare_skills(client, fakes):
     assert chosen["exact"] not in {t["exact"] for t in await get()}
 
 
-async def test_partial_removal_does_not_reopen_request_key(client, fakes):
+async def test_removal_does_not_reopen_request_key(client, fakes):
     path, body, owner, pupils, tasks = await setup(client, fakes)
     auth = bearer(owner)
     result = await client.post(path, headers=auth, json=body)
-    first, _ = result.json()["assignments"]
+    first, = result.json()["assignments"]
     assert (await client.delete(f"/assignments/{first}", headers=auth)).is_success
     retry = await client.post(path, headers=auth, json=body | {"selections": body["selections"][:1]})
     assert retry.status_code == 409 and retry.json()["error"]["code"] == "request_changed"
-    assert len(await outbox("assessment.assignment.created")) == 2
+    assert len(await outbox("assessment.assignment.created")) == 1
 
 
 async def test_other_exam_and_new_number_rejected(client, fakes):
@@ -364,7 +364,8 @@ async def test_monitoring_for_all_parts(client, fakes, monkeypatch):
     monkeypatch.setattr(settings, "ai_pilot_teacher_id", str(owner))
     result = await client.post(path, headers=auth, json=required)
     assert result.status_code == 201, result.text
-    for aid, uid in zip(result.json()["assignments"], (pupils[0], pupils[10]), strict=True):
+    aid, = result.json()["assignments"]
+    for uid in (pupils[0], pupils[10]):
         url = f"/assignments/{aid}"
         info = (await client.get(url, headers=auth)).json()
         assert info["proctoring"] and info["ai_proctoring"] and info["ai_proctoring_required"]
@@ -438,3 +439,41 @@ async def test_old_subtype_cannot_follow_changed_or_private_task(client, fakes):
         task.tags = ["шаблон:сумма длин"]
         await s.flush()
         assert not await previous_subtypes(s, [old], owner)
+
+
+async def test_hundredth_personal_variant(client, fakes):
+    path, body, owner, pupils, _ = await setup(client, fakes, size=101)
+    result = await client.post(path, headers=bearer(owner), json=body)
+    assert result.status_code == 201, result.text
+    assignment, = result.json()["assignments"]
+    attempt = await client.post(f"/assignments/{assignment}/start", headers=student(pupils[99]))
+    assert attempt.is_success, attempt.text
+    assert [t["task"]["id"] for t in attempt.json()["tasks"]] == body["selections"][99]["tasks"]
+    assert len(await outbox("assessment.assignment.created")) == 1
+
+
+async def test_legacy_parts_retry(client, fakes):
+    from app.api.practice import Issue
+
+    path, body, owner, _, _ = await setup(client, fakes)
+    exam_id = UUID(path.split("/")[2])
+    batch = uuid5(owner, "practice/" + body["request_id"])
+    payload = Issue(**body).model_dump_json(exclude={
+        "monitoring": True, "minutes": True, "selections": {"__all__": {"versions"}}})
+    signature = uuid5(batch, str(exam_id) + payload)
+    ids = [uuid5(batch, str(i)) for i in range(2)]
+    async with db.sessionmaker() as s, s.begin():
+        s.add(Quiz(id=signature, owner_id=owner, practice_exam_id=exam_id, title="Личный вариант"))
+        await s.flush()
+        for i, key in enumerate(ids):
+            s.add(Assignment(id=key, teacher_id=owner, test_id=signature if not i else None,
+                             practice_exam_id=exam_id, practice_batch_id=batch, title="Старая выдача",
+                             test_title="Тренировка", kind="test", target_type="group",
+                             target_id=UUID(body["group"]), target_title="Класс", settings={}, items=[]))
+    auth = bearer(owner)
+    result = await client.post(path, headers=auth, json=body)
+    assert result.json() == {"assignments": list(map(str, ids))}
+    async with db.sessionmaker() as s, s.begin():
+        await s.delete(await s.get(Assignment, ids[1]))
+    assert (await client.post(path, headers=auth, json=body)).status_code == 409
+    assert not await outbox("assessment.assignment.created")

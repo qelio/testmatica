@@ -13,7 +13,7 @@ async def test_separate_practice_batch(client, fakes):
     created = await client.post(path, headers=auth, json=body)
     assert created.status_code == 201, created.text
     parts = created.json()["assignments"]
-    assert len(parts) == 2
+    assert len(parts) == 1
     assert [t["id"] for t in (await client.get("/tests", headers=auth)).json()] == [plain["id"]]
     history = "/practice-history"
     result = await client.get(history, headers=auth, params={"limit": 1})
@@ -21,7 +21,7 @@ async def test_separate_practice_batch(client, fakes):
     batch, = result.json()
     assert batch["exam_id"] == path.split("/")[2] and batch["group_id"] == body["group"]
     assert [row["id"] for row in batch["parts"]] == parts
-    assert [row["number"] for row in batch["parts"]] == [1, 2]
+    assert [row["number"] for row in batch["parts"]] == [1]
     endpoint = "/assignments/" + parts[0]
     detail = (await client.get(endpoint, headers=auth)).json()
     mine = (await client.get(endpoint, headers=student(pupils[1]))).json()
@@ -53,13 +53,13 @@ async def test_batch_results_use_owned_graded_first_attempts_and_actual_numbers(
     auth = bearer(owner)
     body["selections"][0]["tasks"] = [tasks[1]["id"]]
     result = await client.post(path, headers=auth, json=body)
-    first, second = result.json()["assignments"]
+    first, = result.json()["assignments"]
     batch, = (await client.get("/practice-history", headers=auth)).json()
     url = "/practice-history/" + batch["id"]
     assert (await client.get(url, headers=auth)).json() == []
     assert (await client.get(url, headers=bearer(uuid4()))).status_code == 404
     assert (await client.get(url, headers=student(pupils[0]))).status_code == 403
-    for i, aid in [(0, first), (10, second), (2, first)]:
+    for i, aid in [(0, first), (10, first), (2, first)]:
         pupil = pupils[i]
         st = student(pupil)
         attempt = (await client.post(f"/assignments/{aid}/start", headers=st)).json()
@@ -74,7 +74,7 @@ async def test_batch_results_use_owned_graded_first_attempts_and_actual_numbers(
     assert "3.5" not in str(report)
 
 
-async def test_header_counts_all_parts_not_just_first_variant(client, fakes):
+async def test_header_counts_all_variants_not_just_first_variant(client, fakes):
     path, body, owner, pupils, tasks = await setup(client, fakes)
     auth = bearer(owner)
     body["selections"][1]["tasks"] = [tasks[1]["id"]]

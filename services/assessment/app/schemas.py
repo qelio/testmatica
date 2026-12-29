@@ -677,7 +677,7 @@ class VariantOut(BaseModel):
 
 
 class VariantSet(BaseModel):
-    variant: int = Field(ge=1, le=10)
+    variant: int = Field(ge=1, le=100)
 
 
 class AssignmentStudentOut(BaseModel):

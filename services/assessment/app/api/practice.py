@@ -104,8 +104,9 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
     # Сериализуем только выдачи этого автора, включая разные группы с общими учениками.
     lock = uuid5(p.user_id, "practice/issue")
     await session.execute(select(func.pg_advisory_xact_lock(lock.int % (2**63))))
-    parts = [body.selections[i:i+10] for i in range(0, len(body.selections), 10)]
-    ids = [uuid5(batch, str(i)) for i in range(len(parts))]
+    # Для прежних пакетов проверяем все части. У нового назначения свой ключ,
+    # чтобы удаление части старой выдачи не превратило её в полную.
+    legacy = [uuid5(batch, str(i)) for i in range((len(body.selections) + 9) // 10)]
     # Порядок свойств в карте версий не меняет смысл запроса. Для старых клиентов
     # оставляем прежнее представление ключа без поля versions.
     # Старые запросы без прокторинга сохраняют прежнюю подпись после обновления.
@@ -117,14 +118,18 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
     else:
         payload = body.model_dump_json(exclude={**exclude, "selections": {"__all__": {"versions"}}})
     signature = uuid5(batch, str(exam_id) + payload)
+    # Ключ теста переживает удаление назначения, ключ назначения учитывает состав.
+    assignment_id = uuid5(batch, "class/" + str(signature))
     # При удалении части назначений старый ключ нельзя использовать заново,
     # в том числе для укороченного пакета с другим составом.
     processed = select(Assignment.id, Assignment.test_id).where(
         Assignment.teacher_id == p.user_id,
-        or_(Assignment.practice_batch_id == batch, Assignment.id.in_(ids)))
+        or_(Assignment.practice_batch_id == batch, Assignment.id.in_([assignment_id, *legacy])))
     existing = dict((await session.execute(processed)).all())
-    if existing or await session.scalar(select(Test.id).where(Test.id == signature)):
-        if set(existing) != set(ids) or existing[ids[0]] != signature:
+    if existing or await session.scalar(select(Test.id).where(Test.id.in_([batch, signature]))):
+        ids = [assignment_id] if assignment_id in existing else legacy
+        expected_test = batch if assignment_id in existing else signature
+        if set(existing) != set(ids) or existing[ids[0]] != expected_test:
             raise ApiError(409, "request_changed", "Этот пакет уже обработан. Проверьте назначения")
         return {"assignments": ids}
     ai = body.monitoring in ("optional", "required")
@@ -159,42 +164,40 @@ async def issue(exam_id: UUID, body: Issue, p=Depends(teacher), session=Depends(
             raise ApiError(409, "already_issued", "Задание уже выдавалось. Обновите подбор")
         if len({texts[k] for k in row.tasks}) != len(row.tasks):
             raise ApiError(422, "duplicate_text", "В варианте нельзя повторять условие")
-    for index, part in enumerate(parts):
-        snapshots = []
-        for n, row in enumerate(part):
-            title = f"{body.title} · Вариант {index*10+n+1}"
-            test = Test(owner_id=p.user_id, practice_exam_id=exam_id)
-            if index == n == 0:
-                test.id = signature
-            quiz = QuizIn(title=title, grade_level=body.grade, subject_id=exam.subject_id,
-                          time_mode="total" if body.minutes else "none",
-                          time_limit_s=60 * body.minutes if body.minutes else None,
-                          subject_name=exam.subject_name, items=[
-                              QuizItemIn(task_id=k, code_check="manual" if tasks[k].type == CODE
-                                         and not tasks[k].tests else "after") for k in row.tasks])
-            await _apply(session, test, quiz, p)
-            session.add(test)
-            await session.flush()
-            snapshot = copy_of(test, "classic")
-            for item in snapshot["items"]:
-                item["practice_exact"] = texts[UUID(item["task_id"])]
-            snapshots.append(snapshot)
-        receivers = [r.student for r in part]
-        settings = AssignIn(kind=body.kind, target_type="group", target_id=body.group, lesson_id=body.lesson,
-                            proctoring=body.monitoring != "off", ai_proctoring=ai,
-                            ai_proctoring_required=body.monitoring == "required",
-                            deadline=body.deadline, title=body.title if len(parts) == 1 else
-                            f"{body.title} · {index+1}/{len(parts)}")
-        variants = [dict(test_id=str(s["test_id"]), test_title=s["test_title"],
-                         items=s["items"], settings=s["settings"]) for s in snapshots] if len(part) > 1 else None
-        if ai:
-            await activity.snapshot(session, snapshots[0]["items"], variants)
-        numbers = {uid: i+1 for i, uid in enumerate(receivers)} if variants else {}
-        await stage_assignment(session, p, settings, snapshots[0], group["title"], receivers,
-                               numbers, variants, assignment_id=ids[index], practice_exam_id=exam_id,
-                               practice_batch_id=batch)
+    snapshots = []
+    for n, row in enumerate(body.selections):
+        title = f"{body.title} · Вариант {n+1}"
+        test = Test(owner_id=p.user_id, practice_exam_id=exam_id)
+        if n == 0:
+            test.id = batch
+        quiz = QuizIn(title=title, grade_level=body.grade, subject_id=exam.subject_id,
+                      time_mode="total" if body.minutes else "none",
+                      time_limit_s=60 * body.minutes if body.minutes else None,
+                      subject_name=exam.subject_name, items=[
+                          QuizItemIn(task_id=k, code_check="manual" if tasks[k].type == CODE
+                                     and not tasks[k].tests else "after") for k in row.tasks])
+        await _apply(session, test, quiz, p)
+        session.add(test)
+        await session.flush()
+        snapshot = copy_of(test, "classic")
+        for item in snapshot["items"]:
+            item["practice_exact"] = texts[UUID(item["task_id"])]
+        snapshots.append(snapshot)
+    receivers = [r.student for r in body.selections]
+    settings = AssignIn(kind=body.kind, target_type="group", target_id=body.group, lesson_id=body.lesson,
+                        proctoring=body.monitoring != "off", ai_proctoring=ai,
+                        ai_proctoring_required=body.monitoring == "required",
+                        deadline=body.deadline, title=body.title)
+    variants = [dict(test_id=str(s["test_id"]), test_title=s["test_title"],
+                     items=s["items"], settings=s["settings"]) for s in snapshots] if len(receivers) > 1 else None
+    if ai:
+        await activity.snapshot(session, snapshots[0]["items"], variants)
+    numbers = {uid: i+1 for i, uid in enumerate(receivers)} if variants else {}
+    await stage_assignment(session, p, settings, snapshots[0], group["title"], receivers,
+                           numbers, variants, assignment_id=assignment_id, practice_exam_id=exam_id,
+                           practice_batch_id=batch)
     await session.commit()
-    return {"assignments": ids}
+    return {"assignments": [assignment_id]}
 
 
 class Suggestion(BaseModel):

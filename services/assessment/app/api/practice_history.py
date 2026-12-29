@@ -101,6 +101,8 @@ async def history(group: UUID | None = None, exam: UUID | None = None,
     # При выдаче идентификатор части зависит от её позиции. Название можно изменить.
     for batch in batches.values():
         positions = {uuid5(batch.id, str(i)): i + 1 for i in range(10)}
+        if len(batch.parts) == 1:
+            positions.setdefault(batch.parts[0].id, 1)
         for part in batch.parts:
             part.number = positions.get(part.id)
         batch.parts.sort(key=lambda part: part.number or 11)
