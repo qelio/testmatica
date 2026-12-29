@@ -161,10 +161,6 @@ export function Reason({
       </section>
       <Trail slot={x} />
       <div className="space-y-1.5 border-t border-line pt-2">
-        <h4 className="font-semibold">
-          {t.title} <span className="text-[11px] font-normal text-fg-soft">· {t.code}</span>
-        </h4>
-        <p className="break-words text-[11px] leading-relaxed text-fg-soft">{t.excerpt}</p>
         <div className="flex flex-wrap gap-1 text-[10px]">
           {skills(t).map((s) => (
             <span

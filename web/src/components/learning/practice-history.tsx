@@ -161,36 +161,40 @@ export function BatchList({
             </summary>
             <div className="space-y-2 bg-muted/40 p-3">
               {active === b.id && <ResultPane batch={b} repeat={repeat} />}
-              {b.parts.map((p, j) => (
-                <div key={p.id} className={box + " p-2.5"}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <b className="flex items-center gap-1">
-                      <UsersRound size={13} />
-                      Часть {p.number ?? j + 1} · {p.students.length} уч.
-                    </b>
-                    <span className="text-fg-soft">
-                      {p.closed
-                        ? "Завершена"
-                        : p.deadline
-                          ? "Сдать до " + fmtDateTime(p.deadline)
-                          : "Без срока"}
-                    </span>
-                    {!demo && (
-                      <Link
-                        className="ml-auto font-medium text-brand-text hover:underline"
-                        href={"/dashboard/assignments/" + p.id}
-                      >
-                        Открыть мониторинг →
-                      </Link>
-                    )}
-                  </div>
-                  <div className="mt-2 grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {p.students.map((s, k) => (
+              <div className={box + " p-2.5"}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <b className="flex items-center gap-1">
+                    <UsersRound size={13} />
+                    Ученики · {recipients.length}
+                  </b>
+                  <span className="text-fg-soft">
+                    {b.parts.every((p) => p.closed)
+                      ? "Завершена"
+                      : b.parts.every((p) => p.deadline === b.parts[0].deadline)
+                        ? b.parts[0].deadline
+                          ? "Сдать до " + fmtDateTime(b.parts[0].deadline)
+                          : "Без срока"
+                        : "Разные сроки"}
+                  </span>
+                  {!demo && b.parts.length === 1 && (
+                    <Link
+                      className="ml-auto font-medium text-brand-text hover:underline"
+                      href={"/dashboard/assignments/" + b.parts[0].id}
+                    >
+                      Открыть мониторинг →
+                    </Link>
+                  )}
+                </div>
+                <div className="mt-2 grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {b.parts
+                    .flatMap((p) => p.students.map((s) => ({ s, p })))
+                    .sort((a, b) => a.s.name.localeCompare(b.s.name, "ru"))
+                    .map(({ s, p }, k) => (
                       <div
                         key={k}
                         className="flex min-w-0 items-center gap-2 border-t border-line py-1 text-[11px]"
                       >
-                        <span className="w-5 text-fg-soft">{s.variant ?? 1}.</span>
+                        <span className="w-5 text-fg-soft">{k + 1}.</span>
                         <span className="flex-1 truncate" title={s.name}>
                           {s.name}
                         </span>
@@ -201,11 +205,20 @@ export function BatchList({
                         >
                           {s.checked ? "Проверено" : s.submitted ? "На проверке" : "Не сдано"}
                         </span>
+                        {!demo && b.parts.length > 1 && (
+                          <Link
+                            className="text-brand-text"
+                            aria-label={"Мониторинг · " + s.name}
+                            title={"Открыть мониторинг · " + s.name}
+                            href={"/dashboard/assignments/" + p.id}
+                          >
+                            Мониторинг ↗
+                          </Link>
+                        )}
                       </div>
                     ))}
-                  </div>
                 </div>
-              ))}
+              </div>
               {!demo && (
                 <Link
                   className={button + " inline-flex items-center gap-1"}

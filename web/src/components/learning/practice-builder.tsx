@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Shuffle, Timer, ListChecks } from "lucide-react";
+import { Modal } from "../ui";
+import { ChevronDown, SlidersHorizontal, Shuffle, Timer, ListChecks } from "lucide-react";
 import { button, box, picked, field } from "./types";
-import { requestedCount, type BuilderSettings, type SubtypeIndex } from "./practice-data";
+import { builderError, requestedCount, type BuilderSettings, type SubtypeIndex } from "./practice-data";
 
 type Props = {
   settings: BuilderSettings;
@@ -40,15 +41,9 @@ function Amount({
 }
 
 export function PracticeBuilder({ settings: s, available, learned, index, title, update }: Props) {
-  const [pickedNumber, pick] = useState<number | null>(null);
+  const [open, toggle] = useState(false);
   const [names, expand] = useState(false);
   const chosen = s.allowed;
-  const n =
-    pickedNumber !== null && chosen.includes(pickedNumber)
-      ? pickedNumber
-      : (chosen.find((x) => s.subtypes[x]?.length) ?? chosen[0]);
-  const options = index.get(n);
-  const selected = s.subtypes[n] ?? [];
   const personal = s.distribution === "individual";
   const total = requestedCount(s);
   function numbers(next: number[]) {
@@ -56,12 +51,6 @@ export function PracticeBuilder({ settings: s, available, learned, index, title,
     const retained = Object.fromEntries(Object.entries(s.subtypes).filter(([id]) => keep.has(+id)));
     const counts = Object.fromEntries(Object.entries(s.counts).filter(([id]) => keep.has(+id)));
     update({ allowed: [...keep].sort((a, b) => a - b), subtypes: retained, counts });
-  }
-  function selectFilters(keys: string[]) {
-    const subtypes = { ...s.subtypes };
-    if (keys.length) subtypes[n] = keys;
-    else delete subtypes[n];
-    update({ subtypes });
   }
   return (
     <section className={box + " space-y-2.5 p-3"} aria-label="Состав тренировки">
@@ -105,6 +94,15 @@ export function PracticeBuilder({ settings: s, available, learned, index, title,
             <b className={total > 30 ? "ml-1 text-danger" : "ml-1 text-brand-text"}>{total} из 30</b>
           </span>
         )}
+        {!!chosen.length && (
+          <button
+            className={button + " inline-flex items-center gap-1.5 text-brand-text"}
+            onClick={() => toggle(true)}
+          >
+            <SlidersHorizontal size={14} />
+            {personal ? "Настроить подтипы" : "Количество и подтипы"}
+          </button>
+        )}
         <button
           className={button + " ml-auto inline-flex items-center gap-1"}
           disabled={!chosen.length}
@@ -139,7 +137,6 @@ export function PracticeBuilder({ settings: s, available, learned, index, title,
                 aria-label={"Номер " + k}
                 aria-pressed={active}
                 onClick={() => {
-                  if (!active) pick(k);
                   numbers(active ? chosen.filter((x) => x !== k) : [...chosen, k]);
                 }}
               >
@@ -179,7 +176,6 @@ export function PracticeBuilder({ settings: s, available, learned, index, title,
                   }
                   aria-pressed={active}
                   onClick={() => {
-                    if (!active) pick(k);
                     numbers(active ? chosen.filter((x) => x !== k) : [...chosen, k]);
                   }}
                 >
@@ -192,93 +188,145 @@ export function PracticeBuilder({ settings: s, available, learned, index, title,
           </div>
         </div>
       )}
-      {!personal && !!chosen.length && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <b className="mr-1">Количество</b>
-          {chosen.map((k) => (
-            <div key={k} className="inline-flex items-center gap-1">
-              <button
-                className={k === n ? "font-semibold text-brand-text" : "text-fg-soft"}
-                onClick={() => pick(k)}
-                title={"Подтипы №" + k}
-              >
-                №{k}
-              </button>
-              <Amount
-                label={"Количество заданий №" + k}
-                value={s.counts[k] ?? 1}
-                max={30}
-                change={(count) => {
-                  pick(k);
-                  update({ counts: { ...s.counts, [k]: count } });
-                }}
-              />
-            </div>
-          ))}
-          <button className="ml-auto px-1 text-brand-text" onClick={() => update({ counts: {} })}>
-            По одному
-          </button>
-        </div>
-      )}
-      {!!chosen.length && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <label className="flex max-w-full flex-wrap items-center gap-2 font-semibold">
-            Подтипы
-            <select
-              className={field + " min-w-0 max-w-56 font-normal"}
-              aria-label="Подтипы номера"
-              value={n}
-              onChange={(e) => pick(+e.target.value)}
-            >
-              {chosen.map((k) => (
-                <option key={k} value={k}>
-                  №{k} · {title(k) || "Задания"}
-                  {s.subtypes[k]?.length ? " •" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className={selected.length ? button : picked}
-            aria-pressed={!selected.length}
-            onClick={() => selectFilters([])}
-          >
-            Любые
-          </button>
-          {[...new Set([...(options?.keys() ?? []), ...selected])].map((key) => {
-            const active = selected.includes(key);
-            return (
-              <button
-                key={key}
-                aria-pressed={active}
-                className={(active ? picked : button) + " max-w-full break-words text-left"}
-                title={"Доступно в банке до исключения выданных · " + (options?.get(key) ?? 0)}
-                onClick={() => selectFilters(active ? selected.filter((x) => x !== key) : [...selected, key])}
-              >
-                {key || "Без подтипа"} <span className="ml-0.5 opacity-75">{options?.get(key) ?? 0}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {chosen.some((k) => s.subtypes[k]?.length) && (
-        <div className="flex flex-wrap gap-2 text-[11px]">
-          {chosen
-            .filter((k) => s.subtypes[k]?.length)
-            .map((k) => (
-              <button
-                key={k}
-                onClick={() => pick(k)}
-                className="max-w-full break-words rounded bg-muted px-2 py-1 text-left"
-              >
-                <b>№{k}</b> · {s.subtypes[k].map((x) => x || "Без подтипа").join(", ")}
-              </button>
-            ))}
-          <button className="text-brand-text" onClick={() => update({ subtypes: {} })}>
-            Снять фильтры подтипов
-          </button>
-        </div>
+      {open && (
+        <Modal
+          compact
+          wide
+          open
+          onClose={() => toggle(false)}
+          title={personal ? "Подтипы заданий" : "Количество и подтипы"}
+        >
+          <Setup settings={s} index={index} title={title} close={() => toggle(false)} update={update} />
+        </Modal>
       )}
     </section>
+  );
+}
+
+function Setup({
+  settings,
+  index,
+  title,
+  close,
+  update,
+}: Omit<Props, "available" | "learned"> & { close: () => void }) {
+  const [draft, set] = useState(settings);
+  const [expanded, expand] = useState<number | null>(null);
+  const common = draft.distribution === "common";
+  const error = builderError({ ...draft, minutes: 1, count: 1 }, index);
+  const grid =
+    "grid items-center gap-2 " + (common ? "grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_70px]" : "grid-cols-2");
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="max-h-[60vh] overflow-y-auto">
+        <div className={grid + " sticky top-0 z-10 rounded-lg bg-muted px-2 py-2 font-semibold"}>
+          <span>Задание</span>
+          <span>Подтип</span>
+          {common && <span>Количество</span>}
+        </div>
+        {draft.allowed.map((n) => {
+          const selected = draft.subtypes[n] ?? [];
+          const options = index.get(n);
+          const label = (v: string) => v || "Без подтипа";
+          const apply = (values: string[]) => set({ ...draft, subtypes: { ...draft.subtypes, [n]: values } });
+          return (
+            <div key={n} className="border-b border-line px-2 py-2">
+              <div className={grid}>
+                <div className="flex flex-wrap gap-x-1.5">
+                  <b>№{n}</b>
+                  <span>{title(n)}</span>
+                </div>
+                <button
+                  aria-expanded={expanded === n}
+                  aria-label={"Подтип №" + n}
+                  onClick={() => expand(expanded === n ? null : n)}
+                  className={
+                    field +
+                    " flex min-w-0 items-center justify-between gap-1 text-left hover:border-brand-text"
+                  }
+                >
+                  <span className="truncate" title={selected.map(label).join(", ")}>
+                    {selected.length > 1
+                      ? "Выбрано · " + selected.length
+                      : selected.length
+                        ? label(selected[0])
+                        : "Любые"}
+                  </span>
+                  <ChevronDown size={14} className="shrink-0" />
+                </button>
+                {common && (
+                  <Amount
+                    label={"Количество заданий №" + n}
+                    value={draft.counts[n] ?? 1}
+                    max={30}
+                    change={(v) => set({ ...draft, counts: { ...draft.counts, [n]: v } })}
+                  />
+                )}
+              </div>
+              {expanded === n && (
+                <div className="mt-1 rounded-lg border border-line bg-muted/40 p-1 sm:ml-[35%]">
+                  <button
+                    className="w-full rounded-md p-1.5 text-left font-medium text-brand-text hover:bg-surface"
+                    onClick={() => {
+                      apply([]);
+                      expand(null);
+                    }}
+                  >
+                    Любые подтипы
+                  </button>
+                  {[...new Set([...(options?.keys() ?? []), ...selected])].map((v) => (
+                    <label
+                      key={v}
+                      className="flex cursor-pointer items-center gap-2 rounded-md p-1.5 hover:bg-surface"
+                    >
+                      <input
+                        type="checkbox"
+                        className="accent-brand"
+                        checked={selected.includes(v)}
+                        onChange={(e) =>
+                          apply(e.target.checked ? [...selected, v] : selected.filter((x) => x !== v))
+                        }
+                      />
+                      <span className="flex-1">{label(v)}</span>
+                      <span className="text-fg-soft">{options?.get(v) ?? 0}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {common && <b>На ученика · {requestedCount(draft)}</b>}
+        <button
+          className="mr-auto text-brand-text"
+          onClick={() => {
+            set({ ...draft, counts: common ? {} : draft.counts, subtypes: {} });
+            expand(null);
+          }}
+        >
+          Сбросить
+        </button>
+        <button className={button} onClick={close}>
+          Отмена
+        </button>
+        <button
+          disabled={!!error}
+          className={picked + " disabled:opacity-50"}
+          onClick={() => {
+            if (draft !== settings) update({ counts: draft.counts, subtypes: draft.subtypes });
+            close();
+          }}
+        >
+          Применить
+        </button>
+      </div>
+    </div>
   );
 }

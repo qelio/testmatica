@@ -8,34 +8,23 @@ import { button, box, picked, field, day } from "./types";
 import type { Classroom, Person } from "./class-data";
 import {
   rankPractice,
-  skills,
   subtypeIndex,
   builderError,
-  requestedCount,
   type Bank,
   type BuilderSettings,
   type PracticeSelection,
 } from "./practice-data";
 import type { Repeat } from "./practice-results";
 import guide from "./practice-guide.json";
-import {
-  preparePractice,
-  variant,
-  commonNeeds,
-  createBuilder,
-  variantProblem,
-  replacements,
-} from "./practice-support";
+import { preparePractice, variant, createBuilder, variantProblem } from "./practice-support";
 import { PracticeBuilder } from "./practice-builder";
-import { Reason } from "./practice-reason";
+import { PracticeMatrix } from "./practice-matrix";
 import { MonitoringPicker, MonitoringOptions } from "../monitoring-picker";
 import type { Monitoring } from "@/lib/api";
-import { usePage } from "./paging";
+
 import { examUrl } from "./exam-links";
 
 const root = (id: string) => "/api/assessment/exams/" + id + "/practice";
-const levels = ["", "Базовая", "Средняя", "Высокая"];
-const compactLevels = ["", "баз.", "сред.", "выс."];
 const empty: Classroom = { works: [], rows: [], students: [], limited: false, incomplete: false };
 type Catalog = { id: string; name: string };
 export function PracticeDirectory({
@@ -204,7 +193,6 @@ export function Practice(props: Props) {
   );
   const index = useMemo(() => subtypeIndex(bank.tasks), [bank]);
   const problem = builderError(settings, index);
-  const target = requestedCount(settings);
   const recipients = props.repeat?.students ?? props.selection?.students;
   const plans = useMemo(
     () => rankPractice(history, exam.id, bank, settings),
@@ -214,8 +202,6 @@ export function Practice(props: Props) {
     [disabled, exclude] = useState<string[]>(() =>
       recipients ? bank.students.filter((s) => !recipients.includes(s.id)).map((s) => s.id) : [],
     ),
-    [who, focus] = useState(""),
-    [position, slot] = useState(0),
     [query, search] = useState(""),
     [checkout, review] = useState(false);
   const [busy, start] = useState(false),
@@ -232,7 +218,6 @@ export function Practice(props: Props) {
     set({ ...settings, ...patch });
     if (Object.keys(patch).every((k) => k === "minutes")) return;
     edit({});
-    slot(0);
   };
   const list = useMemo(
     () =>
@@ -242,21 +227,11 @@ export function Practice(props: Props) {
       }),
     [plans, edits, settings],
   );
-  const needs = useMemo(
-    () => commonNeeds(plans.filter((p) => !disabled.includes(p.person.id))),
-    [plans, disabled],
-  );
   const chosen = list.filter((x) => !disabled.includes(x.person.id));
   const enough = (x: (typeof list)[number]) => !x.problem;
   const short = chosen.filter((x) => !enough(x));
   const overtime = chosen.filter((x) => x.minutes > settings.minutes && enough(x));
   const [filter, show] = useState(recipients ? "selected" : "all");
-  const [prior, remember] = useState<{
-    settings: BuilderSettings;
-    disabled: string[];
-    edits: typeof edits;
-    name: string;
-  } | null>(null);
   const filtered = list.filter(
     (x) =>
       x.person.name.toLowerCase().includes(query.trim().toLowerCase()) &&
@@ -267,21 +242,11 @@ export function Practice(props: Props) {
         (filter === "changes" && x.changes > 0) ||
         (filter === "diagnostic" && x.slots.some((s) => !s.last))),
   );
-  const page = usePage(filtered, "Получатели", 30);
-  const active = page.visible.find((x) => x.person.id === who) ?? page.visible[0] ?? list[0];
-  const activePosition = active?.tasks[position] ? position : 0;
-  const current = active?.tasks[activePosition];
-  const info = active?.slots[activePosition];
   const candidates = chosen.flatMap((x) => x.tasks);
   const unique = new Set(candidates.map((x) => x.exact)).size;
   const subtypeCount = new Set(
     chosen.flatMap((x) => x.slots.filter((s) => s.subtype).map((s) => s.n + "|" + s.subtype)),
   ).size;
-  const alternatives = active ? replacements(active, activePosition, settings) : [];
-  const replacementNumbers = [...new Set(alternatives.map((s) => s.n))].sort((a, b) => a - b);
-  const replacementSubtypes = alternatives.filter((s) => s.n === current?.number);
-  const options = replacementSubtypes.find((s) => s.subtype === info?.subtype)?.candidates ?? [];
-  const parts = Math.ceil(chosen.length / 10);
   const range = (values: number[]) =>
     !values.length
       ? "—"
@@ -353,7 +318,7 @@ export function Practice(props: Props) {
         </Link>
         {result.map((id, i) => (
           <Link className={button + " inline-block mr-2"} key={id} href={"/dashboard/assignments/" + id}>
-            Назначение {i + 1} ↗
+            Открыть мониторинг{result.length > 1 ? " " + (i + 1) : ""} ↗
           </Link>
         ))}
       </section>
@@ -436,30 +401,15 @@ export function Practice(props: Props) {
         )}
         <p className="rounded-lg bg-muted p-3">
           Получателей · {chosen.length}　Задач на ученика · {range(chosen.map((x) => x.tasks.length))}　Оценка
-          времени · {duration} мин. Тренировка появится в разделе «ЕГЭ и ОГЭ» в одной строке. Частей · {parts}{" "}
-          (до 10 вариантов в каждой). Одна попытка, таймер на {settings.minutes} мин, по одному баллу за
-          задачу, без выставления в журнал.
+          времени · {duration} мин. Одна попытка, таймер на {settings.minutes} мин, по одному баллу за задачу,
+          без выставления в журнал.
         </p>
         {!!overtime.length && (
           <p className="rounded-lg bg-sun/15 px-3 py-2" role="status">
             Прогноз превышает таймер у {overtime.length} уч. По истечении времени попытка завершится.
           </p>
         )}
-        <div className="max-h-96 divide-y divide-line overflow-auto">
-          {chosen.map((x, i) => (
-            <div className="flex flex-wrap gap-2 py-2" key={x.person.id}>
-              <b className="w-44 truncate">
-                {i + 1}. {x.person.name}
-              </b>
-              <span className="w-16 text-fg-soft">{x.minutes} мин</span>
-              {x.tasks.map((t, i) => (
-                <span className="rounded bg-muted px-2" key={t.id} title={x.slots[i].subtype || t.title}>
-                  №{t.number} · {t.code}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
+        <PracticeMatrix rows={chosen} exam={exam} settings={settings} demo={demo} />
         {error && (
           <p role="alert" className="text-danger">
             {error}
@@ -510,8 +460,8 @@ export function Practice(props: Props) {
       )}
       {builder}
       <p className="text-[11px] leading-relaxed text-fg-soft">
-        Исключены ранее выданные ученику задания и копии условий. Цифры у подтипов показывают запас в банке до
-        исключения. {history.limited && "Для оценки навыков учтены последние 60 назначений. "}
+        Ученики получат только новые условия.{" "}
+        {history.limited && "Для оценки навыков учтены последние 60 назначений. "}
         {history.incomplete && "История неполная. "}
         {unknown > 0 && "У задач №27 не подтверждена кластеризация · " + unknown + ". "}
         {archived > 0 && "Исключено задач старого формата · " + archived + ". "}
@@ -582,7 +532,7 @@ export function Practice(props: Props) {
           </option>
           <option value="short">Не хватает задач · {list.filter((x) => !enough(x)).length}</option>
         </select>
-        {page.controls}
+
         <button
           className={picked + " ml-auto inline-flex items-center gap-1 disabled:opacity-50"}
           disabled={invalid}
@@ -595,56 +545,6 @@ export function Practice(props: Props) {
           <ArrowRight size={14} />
         </button>
       </div>
-      {prior && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand/10 px-3 py-2">
-          <b>Тренировка для группы</b>
-          <span>Перед выдачей проверьте получателей и номера.</span>
-          <button
-            className="ml-auto font-medium text-brand-text"
-            onClick={() => {
-              set(prior.settings);
-              exclude(prior.disabled);
-              edit(prior.edits);
-              rename(prior.name);
-              remember(null);
-              show("all");
-              focus("");
-              search("");
-              slot(0);
-            }}
-          >
-            Вернуть исходный подбор
-          </button>
-        </div>
-      )}
-      {!prior && needs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <b className="text-fg-soft">Подобрать для группы</b>
-          {needs.slice(0, 4).map((n) => (
-            <button
-              key={JSON.stringify([n.n, n.subtype, n.focus])}
-              className="max-w-full truncate rounded-md border border-line bg-surface px-2 py-1 hover:bg-muted"
-              title={"Оставить только этих учеников · " + n.focus}
-              onClick={() => {
-                remember({ settings, disabled, edits, name });
-                rename("Тренировка · " + exam.title + " №" + n.n);
-                update({
-                  allowed: [n.n],
-                  count: 1,
-                  counts: { [n.n]: 1 },
-                  subtypes: n.subtype ? { [n.n]: [n.subtype] } : settings.subtypes,
-                });
-                exclude(list.filter((x) => !n.people.has(x.person.id)).map((x) => x.person.id));
-                show("selected");
-                search("");
-                focus("");
-              }}
-            >
-              №{n.n} · {n.subtype || n.focus} <b className="ml-1 text-brand-text">{n.people.size}</b>
-            </button>
-          ))}
-        </div>
-      )}
       {invalid && !problem && (
         <p role="status">
           {!chosen.length
@@ -675,251 +575,22 @@ export function Practice(props: Props) {
           )}
         </p>
       )}
-      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_375px]">
-        <section id="practice-list" tabIndex={-1} className={box + " min-w-0 overflow-hidden scroll-mt-20"}>
-          <div className="max-h-[650px] overflow-auto scroll-pt-10">
-            <table className="w-full whitespace-nowrap text-left text-[11px]">
-              <thead className="sticky top-0 z-10 bg-muted text-fg-soft">
-                <tr>
-                  {["Ученик", "Вариант · номер и уровень", "Номеров", "План", "Задач"].map((h) => (
-                    <th key={h} className="px-2 py-2 font-medium">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {page.visible.map((x) => {
-                  const slots = x.slots;
-                  const complete = enough(x);
-                  return (
-                    <tr
-                      key={x.person.id}
-                      className={"border-t border-line hover:bg-muted " + (active === x ? "bg-muted" : "")}
-                    >
-                      <td className="px-2 py-1.5">
-                        <label className="flex w-36 items-center gap-2">
-                          <input
-                            className="accent-brand"
-                            type="checkbox"
-                            checked={!disabled.includes(x.person.id)}
-                            onChange={(e) =>
-                              exclude(
-                                e.target.checked
-                                  ? disabled.filter((k) => k !== x.person.id)
-                                  : [...disabled, x.person.id],
-                              )
-                            }
-                          />
-                          <span className="truncate" title={x.person.name}>
-                            {x.person.name}
-                          </span>
-                        </label>
-                      </td>
-                      <td className="px-2">
-                        <div className="flex min-w-56 flex-wrap gap-y-1 py-1">
-                          {x.tasks.map((t, i) => (
-                            <button
-                              key={t.id}
-                              title={
-                                (slots[i].subtype || t.title) +
-                                " · " +
-                                levels[t.level] +
-                                " сложность · " +
-                                slots[i].reason +
-                                " · " +
-                                (slots[i].focus ?? "первичная диагностика")
-                              }
-                              aria-label={
-                                x.person.name +
-                                " · Задание " +
-                                (i + 1) +
-                                " · №" +
-                                t.number +
-                                " · " +
-                                slots[i].reason
-                              }
-                              aria-pressed={active === x && current === t}
-                              className={
-                                "mr-1 rounded px-2 py-1 font-medium " +
-                                (active === x && current === t
-                                  ? "bg-brand-text text-on-brand"
-                                  : slots[i].wrong
-                                    ? "bg-danger/10"
-                                    : slots[i].reason === "Диагностика"
-                                      ? "bg-sun/20"
-                                      : "bg-brand/15")
-                              }
-                              onClick={() => {
-                                focus(x.person.id);
-                                slot(i);
-                                if (matchMedia("(width < 80rem)").matches)
-                                  requestAnimationFrame(() =>
-                                    document.getElementById("practice-card")?.focus(),
-                                  );
-                              }}
-                            >
-                              №{t.number} · {compactLevels[t.level]}
-                            </button>
-                          ))}
-                        </div>
-                        {!complete && !problem && (
-                          <p className="max-w-80 whitespace-normal pb-1 text-[11px] text-danger">
-                            {x.problem}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-2">{new Set(slots.map((s) => s.n)).size}</td>
-                      <td className="px-2">
-                        <div className="w-16 tabular-nums">{x.minutes} мин</div>
-                        {settings.minutes > 0 && (
-                          <div className="h-1 w-16 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className={
-                                "h-full rounded-full " +
-                                (x.minutes > settings.minutes ? "bg-sun" : "bg-brand")
-                              }
-                              style={{ width: Math.min(100, (100 * x.minutes) / settings.minutes) + "%" }}
-                            />
-                          </div>
-                        )}
-                      </td>
-                      <td className={"px-2 " + (complete ? "text-brand-text" : "text-danger")}>
-                        {slots.length}
-                        {!problem && "/" + target}
-                        {x.changes > 0 && " *"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {!filtered.length && <p className="p-3">Никого не нашли</p>}
-          </div>
-          <footer className="flex flex-wrap gap-3 border-t border-line p-2 text-[11px] text-fg-soft">
-            <span className="text-danger">● Ошибка или пропуск</span>
-            <span>
-              <span className="text-sun">●</span> Диагностика
-            </span>
-            <span className="text-brand-text">● Закрепление и повторение</span>
-            <span>* Ручная замена</span>
-          </footer>
-        </section>
-        <aside
-          hidden={!page.visible.length}
-          id="practice-card"
-          tabIndex={-1}
-          className={box + " min-w-0 scroll-mt-20 space-y-3 p-3"}
-        >
-          <button
-            className="text-brand-text xl:hidden"
-            onClick={() => document.getElementById("practice-list")?.focus()}
-          >
-            ↑ К вариантам
-          </button>
-          <div className="flex items-center justify-between gap-1">
-            <h3 className="font-semibold">{active.person.name}</h3>
-            {active.changes > 0 && (
-              <button
-                className="text-[11px] text-brand-text"
-                onClick={() => {
-                  const next = { ...edits };
-                  delete next[active.person.id];
-                  edit(next);
-                  slot(0);
-                }}
-              >
-                Вернуть подбор
-              </button>
-            )}
-            <span className="text-fg-soft">{active.minutes} мин</span>
-          </div>
-          {current && info ? (
-            <>
-              <div className="flex flex-wrap gap-1">
-                {active.tasks.map((t, i) => (
-                  <button
-                    className={current === t ? picked : button}
-                    onClick={() => slot(i)}
-                    key={t.id}
-                    aria-pressed={current === t}
-                    title={active.slots[i].subtype || t.title}
-                  >
-                    {i + 1} · №{t.number}
-                  </button>
-                ))}
-              </div>
-              <Reason
-                key={active.person.id + current.id}
-                info={info}
-                current={current}
-                exam={exam}
-                timer={settings.minutes}
-                personal={settings.distribution === "individual"}
-                edited={current.id !== active.assigned[activePosition]?.candidates[0].task.id}
-                count={active.tasks.filter((t) => t.number === current.number).length}
-              />
-              <div className="space-y-2 border-t border-line pt-3">
-                <h4 className="font-semibold">Замена задания</h4>
-                {settings.distribution === "individual" && (
-                  <select
-                    className={field + " w-full"}
-                    aria-label="Заменить номер"
-                    value={current.number}
-                    onChange={(e) =>
-                      replace(alternatives.find((s) => s.n === +e.target.value)!.candidates[0].task.id)
-                    }
-                  >
-                    {replacementNumbers.map((n) => (
-                      <option key={n} value={n}>
-                        №{n} · {entry(n)?.title || "Задания"}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {replacementSubtypes.length > 1 && (
-                  <select
-                    className={field + " w-full"}
-                    aria-label="Заменить подтип"
-                    value={info.subtype}
-                    onChange={(e) =>
-                      replace(
-                        replacementSubtypes.find((s) => s.subtype === e.target.value)!.candidates[0].task.id,
-                      )
-                    }
-                  >
-                    {replacementSubtypes.map((s) => (
-                      <option key={s.subtype} value={s.subtype}>
-                        {s.subtype || "Без подтипа"} · {s.reason} · {s.candidates[0].minutes} мин
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <select
-                  className={field + " w-full"}
-                  aria-label="Заменить задачу"
-                  value={current.id}
-                  onChange={(e) => replace(e.target.value)}
-                >
-                  {options.map((c) => (
-                    <option key={c.task.id} value={c.task.id}>
-                      {c.task.code} · {levels[c.task.level]} · {skills(c.task).join(", ") || c.task.title}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-[11px] text-fg-soft">
-                  Других условий в этом подтипе · {Math.max(0, options.length - 1)}
-                </span>
-              </div>
-            </>
-          ) : (
-            <p>{problem || active.problem || "Нет новых задач по выбранным номерам."}</p>
-          )}
-        </aside>
-      </div>
+      <PracticeMatrix
+        rows={filtered}
+        exam={exam}
+        settings={settings}
+        demo={demo}
+        disabled={disabled}
+        toggle={(id) => exclude((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
+        replace={(row, i, id) =>
+          edit({ ...edits, [row.person.id]: row.tasks.map((t, j) => (i === j ? id : t.id)) })
+        }
+        regenerate={(row) => {
+          const next = { ...edits };
+          delete next[row.person.id];
+          edit(next);
+        }}
+      />
     </>
   );
-  function replace(key: string) {
-    edit({ ...edits, [active.person.id]: active.tasks.map((t) => (t === current ? key : t.id)) });
-  }
 }

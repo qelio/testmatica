@@ -168,6 +168,9 @@ body {
 .prose-tm blockquote { border-left: 3px solid var(--line); padding-left: 1em; color: var(--fg-soft); }
 .prose-tm table { border-collapse: collapse; }
 .prose-tm th, .prose-tm td { border: 1px solid var(--line); padding: 0.35em 0.7em; }
+@media (max-width: 640px) {
+  .practice-statement .prose-tm :is(th, td) { padding-inline: 4px; }
+}
 .prose-tm img { max-width: 100%; border-radius: 10px; }
 .prose-tm .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.3em 0; }
 

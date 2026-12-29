@@ -72,7 +72,7 @@ async def test_import_edition(client,fakes):
                   kind="test",selections=selections)
         issued=await client.post(path,headers=bearer(teacher),json=data)
         assert issued.is_success,issued.text[:250]
-        assert len(issued.json()["assignments"])==3
+        assert len(issued.json()["assignments"])==1
         data["request_id"]=str(uuid4())
         assert (await client.post(path,headers=bearer(teacher),json=data)).status_code==409
         for n in range(1,last+1):

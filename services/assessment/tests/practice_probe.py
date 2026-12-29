@@ -60,4 +60,4 @@ async def test_growth(client, fakes):
     result = await client.post(path, headers=bearer(owner), json=body)
     print(f"POST за {perf_counter()-start:.3f} с, статус {result.status_code}")
     assert result.is_success, result.text[:500]
-    assert len(result.json()["assignments"]) == 3
+    assert len(result.json()["assignments"]) == 1
